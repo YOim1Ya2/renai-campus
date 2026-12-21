@@ -1,44 +1,49 @@
 # 仁爱校园（renai-campus）
 
-面向**天津仁爱学院**的一站式校园 Android 应用（Flutter），基于开源项目 [`adnogpu/newclass`](https://github.com/adnogpu/newclass)（MIT 许可）进行二次开发。
+面向**天津仁爱学院**的 Android 一站式校园应用（Flutter），基于 [`adnogpu/newclass`](https://github.com/adnogpu/newclass)（MIT 许可）二次开发。
 
-## 路线与目标
+## 功能（第四阶段 MVP）
 
-- **当前阶段（第四阶段 MVP）**
-  - 教务登录：通过内置 WebView 承载官方登录页（`http://jwgl.tjrac.edu.cn`）由用户手动登录，App 不自建密码表单、不保存用户密码，仅在登录成功后提取会话 Cookie（`JSESSIONID` + `route`）并存入系统安全存储。
-  - 核心教务查询：个人课表、考试安排、成绩查询（均支持本地缓存与断网查看、学期切换与空学期自动回退、会话过期自动检测并重登）。
-  - 保留骨架：今日页、课表页、校园页、学习/待办页、课表类桌面小组件与主题系统。
-  - 易校园入口：先接入付款码深链（`pay.xiaofubao.com://school?pageId=payCode`），用水码/电费深链留占位。
-- **后续阶段**
-  - 易校园用水码、电费等深链与更多校园实用工具。
-  - 按需配置仅限 Android、手动/Tag 触发的 GitHub Actions 自动构建。
+- **教务只读查询**：个人课表、成绩、考试安排。通过官方 WebView（`http://jwgl.tjrac.edu.cn`）由用户手动登录，应用不包含账号密码表单，也不保存学号或密码；只把登录后的 `JSESSIONID`、`route` Cookie 保存到系统安全存储。
+- **课表**：仁爱正方 `POST /kbcx/xskbcx_cxXsgrkb.html`，`xnm` + `xqm`（`3` 第一学期 / `12` 第二学期），默认 1–12 节，支持在设置里自定义每节作息时间。
+- **成绩**：`POST /cjcx/cjcx_cxXsgrcj.html?doType=query`，每页 100 条并循环翻页直到 `totalCount`，支持各学期/全部学期。
+- **考试**：`POST /kwgl/kscx_cxXsksxxIndex.html?doType=query`，同样 100 条翻页。
+- **空学期回退**：默认按开学月份推算当前学期；默认学期无数据自动请求上一学期并在页面顶部提示。手动选择学期时不回退。
+- **缓存与离线**：三类数据均落本地 SharedPreferences；断网或杀进程重开后显示上次缓存。后台每日最多一次仅用 Cookie 尝试刷新课表，失效时静默跳过，不清缓存。
+- **会话过期**：统一识别 302/901、登录页 Location、HTML 响应、非 JSON 或缺少预期字段，置会话过期并弹 WebView 重登。手动刷新任何时间均可用（无夜间禁窗）。
+- **校园入口**：易校园付款码深链 `pay.xiaofubao.com://school?pageId=payCode`；未安装时友好提示。用水码/电费为后续占位。
+- **保留骨架**：今日、课表、学习/待办、校园、设置、桌面课表小组件、主题配色系统。
 
-## 开发环境要求
+## 已移除的上游耦合模块
 
-- Flutter `3.50.1+`（Dart SDK `^3.14.0`）
-- JDK `17`
-- Android SDK `36`（项目使用 Gradle `9.5.0` / AGP `9.3.1` / Kotlin `2.4.20`）
+宿舍电费/电表组件与快捷方式、外卖柜、离线泰州校园地图与资产、空教室、泰州校历数据源与远程抓取、官网使用统计、原项目自动更新、泰州天气坐标（已停用天气模块）、旧自动登录与本地验证码 OCR（含 onnxruntime 与 ddddocr.onnx）。
+
+## 环境与构建
+
+- Flutter `3.50.3`（要求 >= 3.50.1），Dart `3.14.3`
+- JDK 17
+- Android SDK 36 / Build-Tools 36.0.0（部分上游插件还要求 platform 35）
+- Gradle `9.5.0`、AGP `9.3.1`、Kotlin `2.4.20`
 
 ```bash
 flutter pub get
-flutter run
+flutter build apk --debug
 flutter build apk --release
+flutter test
 ```
 
-## 仓库与分支规范
+## 隐私与安全红线
 
-- `origin`：`https://github.com/YOim1Ya2/renai-campus.git`（本项目主仓库）
-- `upstream`：`https://github.com/adnogpu/newclass.git`（只读上游参考，已禁用 push）
-- 分支策略：
-  - `main`：稳定主分支，仅合入已完成真机验收的代码；
-  - `feat/phase4-tjrac-mvp`：第四阶段开发分支，按里程碑小步提交，验收后合并回 `main`。
+- 只请求上述三个只读查询接口；不调用选课、退课、评教、改密等写操作。
+- 不保存、不记录账号密码，不把 Cookie、成绩/课表原始抓包、签名私钥提交到仓库或写到日志。
+- 明文 HTTP 仅精确放行 `jwgl.tjrac.edu.cn`（`network_security_config.xml`），禁止全局 `usesCleartextTraffic`。
 
-## 隐私与红线
+## 仓库与分支
 
-- 不请求选课、退课、评教、改密等任何写接口；
-- 不保存用户教务账号密码，不将账号、密码、Cookie、个人课表/成绩原始数据或签名私钥提交到仓库或写入日志；
-- 请求频率克制，不做后台高频轮询。
+- origin: `https://github.com/YOim1Ya2/renai-campus.git`；upstream: `adnogpu/newclass`（no_push）
+- 当前开发分支：`feat/phase4-tjrac-mvp`；真机验收通过前不合并到 `main`。
+- 上游 `.github/workflows/` 与 `website/` 已移除。
 
-## 开源许可与致谢
+## 许可与致谢
 
-本项目基于 [`adnogpu/newclass`](https://github.com/adnogpu/newclass) 二次开发，继续遵循原仓库的 [MIT License](LICENSE)，完整保留原作者版权声明。
+继续遵循 MIT License，完整保留 `LICENSE` 中 `Copyright (c) 2026 adnogpu`。感谢 newclass 作者提供的课表模型、主题系统与 Android 小组件基础。

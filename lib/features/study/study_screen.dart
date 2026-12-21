@@ -1,297 +1,151 @@
-import 'dart:async';
+import 'dart:convert';
 
-import 'package:material_ui/material_ui.dart';
-import 'package:provider/provider.dart';
+import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
-import '../../core/storage/settings_store.dart';
-import '../../core/ui/app_ui.dart';
-import '../calendar/campus_calendar.dart';
-import '../classrooms/classrooms.dart';
-import '../friends/friends.dart';
-import '../report/semester_report.dart';
-import '../schedule/insights.dart';
-import '../schedule/schedule_preferences.dart';
-import '../search/global_search.dart';
-import '../tasks/task_store.dart';
-import '../tasks/tasks.dart';
+import '../../core/app_state.dart';
+import '../../core/ui/portal_widgets.dart';
+
+class TodoItem {
+  const TodoItem({required this.id, required this.title, required this.done, this.due});
+  final String id;
+  final String title;
+  final bool done;
+  final String? due;
+
+  Map<String, dynamic> toJson() => {'id': id, 'title': title, 'done': done, if (due != null) 'due': due};
+  factory TodoItem.fromJson(Map<String, dynamic> j) => TodoItem(id: '${j['id']}', title: '${j['title']}', done: j['done'] == true, due: j['due'] as String?);
+  TodoItem copyWith({bool? done, String? title}) => TodoItem(id: id, title: title ?? this.title, done: done ?? this.done, due: due);
+}
+
+class TodoStore extends ChangeNotifier {
+  TodoStore(this.prefs) {
+    _load();
+  }
+  static const _key = 'renai.todos.v1';
+  final SharedPreferences prefs;
+  List<TodoItem> items = const [];
+
+  void _load() {
+    try {
+      final raw = prefs.getString(_key);
+      if (raw != null) items = (jsonDecode(raw) as List).whereType<Map>().map((e) => TodoItem.fromJson(Map<String, dynamic>.from(e))).toList();
+    } catch (_) {
+      items = const [];
+    }
+  }
+
+  Future<void> _save() async {
+    await prefs.setString(_key, jsonEncode(items.map((e) => e.toJson()).toList()));
+    notifyListeners();
+  }
+
+  Future<void> add(String title) async {
+    final value = title.trim();
+    if (value.isEmpty) return;
+    final now = DateTime.now();
+    items = [...items, TodoItem(id: '${now.microsecondsSinceEpoch}', title: value, done: false, due: '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}')];
+    await _save();
+  }
+
+  Future<void> toggle(TodoItem item) async {
+    items = [for (final t in items) if (t.id == item.id) t.copyWith(done: !t.done) else t];
+    await _save();
+  }
+
+  Future<void> remove(TodoItem item) async {
+    items = [for (final t in items) if (t.id != item.id) t];
+    await _save();
+  }
+}
 
 class StudyScreen extends StatefulWidget {
-  const StudyScreen({super.key, this.now = DateTime.now});
-
-  final DateTime Function() now;
+  const StudyScreen({super.key, required this.state});
+  final AppState state;
 
   @override
   State<StudyScreen> createState() => _StudyScreenState();
 }
 
 class _StudyScreenState extends State<StudyScreen> {
-  Timer? _tick;
+  TodoStore? _todos;
+
+  void _onTodos() {
+    if (mounted) setState(() {});
+  }
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _tick?.cancel();
-    if (ModalRoute.isCurrentOf(context) == true) {
-      _tick = Timer.periodic(
-        const Duration(minutes: 1),
-        (_) => setState(() {}),
-      );
-      final tasks = TaskStore.of(context.watch<SettingsStore>());
-      if (!tasks.ready) unawaited(tasks.ensureLoaded());
-    }
+  void initState() {
+    super.initState();
+    SharedPreferences.getInstance().then((prefs) {
+      final store = TodoStore(prefs)..addListener(_onTodos);
+      if (mounted) setState(() => _todos = store);
+    });
   }
 
   @override
   void dispose() {
-    _tick?.cancel();
+    _todos?.removeListener(_onTodos);
     super.dispose();
   }
 
+  Future<void> _add() async {
+    final controller = TextEditingController();
+    final title = await showDialog<String>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('添加待办'),
+        content: TextField(controller: controller, autofocus: true, maxLength: 80, decoration: const InputDecoration(hintText: '例如：复习高数第三章'), onSubmitted: (v) => Navigator.pop(dialog, v)),
+        actions: [TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('取消')), FilledButton(onPressed: () => Navigator.pop(dialog, controller.text), child: const Text('保存'))],
+      ),
+    );
+    controller.dispose();
+    if (title != null) await _todos?.add(title);
+  }
+
   @override
   Widget build(BuildContext context) {
-    final settings = context.watch<SettingsStore>();
-    final tasks = TaskStore.of(settings);
-    final colors = Theme.of(context).colorScheme;
-    final now = widget.now();
-    final stats = settings.schedule == null
-        ? null
-        : courseStatistics(settings, now);
-    final summaries = [
-      ListenableBuilder(
-        listenable: tasks,
-        builder: (context, _) {
-          final pending = tasks.items.where((item) => !item.done);
-          final due = pending.where(
-            (item) => DateUtils.isSameDay(item.due, now),
-          );
-          return _Summary(
-            title: '作业与待办',
-            icon: Icons.checklist_rounded,
-            color: colors.primary,
-            value: !tasks.ready
-                ? '读取中…'
-                : tasks.failed
-                ? '读取失败'
-                : '${pending.length} 项待完成',
-            detail: tasks.ready && !tasks.failed
-                ? '今日到期 ${due.length} 项'
-                : '查看待办',
-            page: const TasksPage(),
-          );
-        },
-      ),
-      _Summary(
-        title: '课程统计',
-        icon: Icons.bar_chart_rounded,
-        color: colors.secondary,
-        value: stats == null ? '暂无课表' : '本周剩 ${stats.thisWeek.remaining} 次',
-        detail: stats == null
-            ? '同步或添加后查看'
-            : '学期进度 ${(stats.progress * 100).floor()}%',
-        page: const StatisticsPage(),
-      ),
-    ];
+    final todos = _todos;
+    final pending = todos?.items.where((e) => !e.done).length ?? 0;
     return SafeArea(
-      child: LayoutBuilder(
-        builder: (context, bounds) {
-          final scaler = MediaQuery.textScalerOf(context);
-          final available = bounds.maxWidth - 40;
-          final narrow = available < 12 + 2 * (72 + scaler.scale(15) * 5);
-          final wide = available >= 16 + 2 * (102 + scaler.scale(16) * 9);
-          return ListView(
-            key: const PageStorageKey('study'),
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-            children: [
-              PageHeader(
-                title: '学习',
-                actions: [
-                  IconButton.filled(
-                    style: IconButton.styleFrom(
-                      backgroundColor: colors.surfaceContainerLowest,
-                      foregroundColor: colors.onSurface,
-                    ),
-                    tooltip: '全局搜索',
-                    onPressed: () => showGlobalSearch(context),
-                    icon: const Icon(Icons.search_rounded),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              if (narrow)
-                Column(
-                  spacing: 10,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: summaries,
-                )
-              else
-                IntrinsicHeight(
-                  child: Row(
-                    spacing: 12,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      for (final card in summaries) Expanded(child: card),
-                    ],
-                  ),
-                ),
-              const SizedBox(height: 24),
-              Flex(
-                direction: wide ? Axis.horizontal : Axis.vertical,
-                crossAxisAlignment: wide
-                    ? CrossAxisAlignment.start
-                    : CrossAxisAlignment.stretch,
-                spacing: wide ? 16 : 24,
-                children: [
-                  for (final group in const [
-                    _Group('日程与自习', [
-                      (
-                        '校历与倒计时',
-                        Icons.event_available_outlined,
-                        CalendarPage(),
-                      ),
-                      ('空教室查询', Icons.meeting_room_outlined, ClassroomsPage()),
-                      ('好友课表', Icons.people_outline_rounded, FriendsPage()),
-                    ]),
-                    _Group('课表与学期', [
-                      ('课表变动', Icons.swap_horiz_rounded, ChangesPage()),
-                      (
-                        '学期回顾',
-                        Icons.auto_stories_outlined,
-                        SemesterReportPage(),
-                      ),
-                      (
-                        '课表偏好与学期存档',
-                        Icons.tune_rounded,
-                        SchedulePreferencesPage(),
-                      ),
-                    ]),
-                  ])
-                    if (wide) Expanded(child: group) else group,
-                ],
-              ),
-            ],
-          );
-        },
-      ),
-    );
-  }
-}
-
-void _open(BuildContext context, Widget page) => Navigator.push<void>(
-  context,
-  MaterialPageRoute<void>(builder: (_) => page),
-);
-
-class _Summary extends StatelessWidget {
-  const _Summary({
-    required this.title,
-    required this.icon,
-    required this.color,
-    required this.value,
-    required this.detail,
-    required this.page,
-  });
-
-  final String title, value, detail;
-  final IconData icon;
-  final Color color;
-  final Widget page;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: () => _open(context, page),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Icon(icon, color: color, size: 21),
-                  const SizedBox(width: 7),
-                  Expanded(
-                    child: Text(title, style: theme.textTheme.titleSmall),
-                  ),
-                  Icon(
-                    Icons.chevron_right_rounded,
-                    color: colors.outline,
-                    size: 18,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              Text(
-                value,
-                style: theme.textTheme.titleLarge?.copyWith(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                detail,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: colors.onSurfaceVariant,
-                  fontSize: 13,
-                ),
-              ),
-            ],
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 12, 8),
+            child: Row(children: [
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('学习与待办', style: Theme.of(context).textTheme.headlineSmall),
+                Text(todos == null ? '正在读取…' : '共 ${todos.items.length} 项 · 待完成 $pending 项', style: Theme.of(context).textTheme.bodySmall),
+              ])),
+              IconButton.filledTonal(key: const ValueKey('add-todo'), tooltip: '添加待办', onPressed: todos == null ? null : _add, icon: const Icon(Icons.add_task_rounded)),
+            ]),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _Group extends StatelessWidget {
-  const _Group(this.title, this.links);
-  final String title;
-  final List<(String, IconData, Widget)> links;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context), colors = theme.colorScheme;
-    final accents = [colors.primary, colors.secondary, colors.tertiary];
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(left: 3, bottom: 12),
-          child: SectionLabel(text: title),
-        ),
-        Card(
-          clipBehavior: Clip.antiAlias,
-          child: Column(
-            children: [
-              for (final (i, (label, icon, page)) in links.indexed) ...[
-                if (i != 0) const Divider(height: 1, indent: 66, endIndent: 16),
-                ListTile(
-                  contentPadding: const EdgeInsets.fromLTRB(16, 4, 12, 4),
-                  horizontalTitleGap: 12,
-                  leading: IconBadge(
-                    icon: icon,
-                    size: 38,
-                    radius: 12,
-                    background: accents[i].withValues(alpha: .11),
-                    color: accents[i],
+          const Padding(padding: EdgeInsets.fromLTRB(20, 4, 20, 8), child: NoticeBanner(text: '待办仅保存在本机，不依赖教务会话；断网也可查看和勾选。')),
+          Expanded(
+            child: todos == null
+                ? const Center(child: CircularProgressIndicator())
+                : todos.items.isEmpty
+                ? const Center(child: Text('还没有待办，点右上角添加'))
+                : ListView.separated(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                    itemCount: todos.items.length,
+                    separatorBuilder: (_, __) => const SizedBox(height: 6),
+                    itemBuilder: (_, i) {
+                      final t = todos.items[i];
+                      return Card(
+                        child: ListTile(
+                          leading: Checkbox(value: t.done, onChanged: (_) => todos.toggle(t)),
+                          title: Text(t.title, style: TextStyle(decoration: t.done ? TextDecoration.lineThrough : null)),
+                          subtitle: t.due == null ? null : Text('创建于 ${t.due}'),
+                          trailing: IconButton(tooltip: '删除', onPressed: () => todos.remove(t), icon: const Icon(Icons.delete_outline_rounded)),
+                          onTap: () => todos.toggle(t),
+                        ),
+                      );
+                    },
                   ),
-                  title: Text(label, style: theme.textTheme.titleMedium),
-                  trailing: Icon(
-                    Icons.chevron_right_rounded,
-                    size: 20,
-                    color: colors.outline,
-                  ),
-                  onTap: () => _open(context, page),
-                ),
-              ],
-            ],
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }

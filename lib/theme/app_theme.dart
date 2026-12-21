@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 import 'palette.dart';
 
@@ -219,3 +219,4 @@ abstract final class AppTheme {
     );
   }
 }
+

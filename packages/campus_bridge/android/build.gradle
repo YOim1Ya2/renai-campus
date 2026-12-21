@@ -1,9 +1,0 @@
-plugins {
-    id 'com.android.library'
-}
-
-android {
-    namespace 'com.adnogpu.bridge'
-    compileSdk 36
-    defaultConfig { minSdk 26 }
-}

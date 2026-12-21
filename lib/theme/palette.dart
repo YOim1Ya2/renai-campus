@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 /// The same six roles are used by Android's WidgetPalette and the live preview.
 class PaletteColors {
@@ -57,3 +57,4 @@ enum AppPalette {
   static AppPalette? lookup(String? key) =>
       values.where((palette) => palette.name == key).firstOrNull;
 }
+
