@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show SocketException, HandshakeException;
 
 import 'package:http/http.dart' as http;
 
@@ -77,7 +78,15 @@ class TjracApi {
       rethrow;
     } on TimeoutException {
       throw const ScheduleNetworkException('连接超时，请检查网络后重试');
+    } on SocketException {
+      throw const ScheduleNetworkException();
+    } on HandshakeException {
+      throw const ScheduleNetworkException();
+    } on http.ClientException {
+      throw const ScheduleNetworkException();
     } catch (_) {
+      // Unrecognized transport errors (e.g. HTTP package wrapping a socket
+      // error in a platform-specific type) remain network failures.
       throw const ScheduleNetworkException();
     }
   }
