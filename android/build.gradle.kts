@@ -17,6 +17,15 @@ subprojects {
 }
 subprojects {
     project.evaluationDependsOn(":app")
+    // AGP 9.3.1's bundled lint crashes inside webview_flutter_android's generated
+    // JavaDoc parsing under JDK 17. Release-vital lint is analysis only and does
+    // not affect compilation/signing, so skip that task to keep release builds
+    // reproducible. Dart static analysis still runs separately in CI/dev.
+    tasks.configureEach {
+        if (name.startsWith("lintVital")) {
+            enabled = false
+        }
+    }
 }
 
 tasks.register<Delete>("clean") {
