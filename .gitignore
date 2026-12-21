@@ -68,3 +68,17 @@ app.*.map.json
 *.xcarchive/
 *.mobileprovision
 *.p8
+
+# Android signing & local secrets (defense-in-depth)
+**/key.properties
+*.jks
+*.keystore
+
+# Local recon, cookies, and personal student data dumps
+*cookie*
+*cookies*
+*.har
+/recon/
+/debug_dumps/
+/tmp_dumps/
+
