@@ -63,11 +63,18 @@ class TodayScheduleWidgetProvider : AppWidgetProvider() {
                         if (name.isEmpty()) continue
                         val time = c.optString("time").trim()
                         val room = c.optString("room").trim()
-                        val teacher = c.optString("teacher").trim()
-                        val detail = listOf(room, teacher).filter { it.isNotEmpty() }.joinToString(" · ")
-                        out.add((if (time.isNotEmpty()) "$time  " else "") + name + if (detail.isNotEmpty()) "\n$detail" else "")
+                        // The launcher widget is compact: keep each lesson on
+                        // one line (no teacher) so a normal-height widget shows
+                        // all three lessons instead of clipping the last one.
+                        val shortName = if (name.length > 11) name.take(10) + "…" else name
+                        val shortRoom = if (room.length > 8) room.take(7) + "…" else room
+                        out.add((if (time.isNotEmpty()) "$time  " else "") + shortName +
+                            if (shortRoom.isNotEmpty()) "  @$shortRoom" else "")
                     }
-                    if (out.isEmpty()) message = "今天没有课程，好好休息" else lines = out.joinToString("\n")
+                    if (out.isEmpty()) message = "今天没有课程，好好休息" else {
+                        lines = if (out.size <= 3) out.joinToString("\n")
+                            else out.take(2).joinToString("\n") + "\n另有 ${out.size - 2} 门课，点开查看"
+                    }
                 }
             } catch (_: Exception) {
                 message = "课表缓存读取失败，请打开应用刷新"

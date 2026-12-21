@@ -73,7 +73,7 @@ class ExamScreen extends StatelessWidget {
                                     const SizedBox(height: 6),
                                     Text('时间：${e.time.isEmpty ? '待通知' : e.time}', style: const TextStyle(fontWeight: FontWeight.w600)),
                                     Text('地点：${e.room.isEmpty ? '待通知' : e.room}'),
-                                    if (e.seat.isNotEmpty) Text('座位/考场：${e.seat}'),
+                                    if (e.seat.isNotEmpty) Text('考场说明：${e.seat}'),
                                   ],
                                 ),
                               ),

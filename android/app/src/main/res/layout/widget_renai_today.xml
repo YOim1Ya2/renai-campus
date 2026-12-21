@@ -5,7 +5,7 @@
     android:layout_height="match_parent"
     android:background="@drawable/widget_renai_bg"
     android:orientation="vertical"
-    android:padding="14dp">
+    android:padding="12dp">
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -20,7 +20,7 @@
             android:maxLines="1"
             android:text="仁爱校园 · 今日课表"
             android:textColor="#172541"
-            android:textSize="15sp"
+            android:textSize="14sp"
             android:textStyle="bold" />
         <TextView
             android:id="@+id/widget_refresh"
@@ -35,17 +35,17 @@
         android:id="@+id/widget_courses"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:lineSpacingExtra="3dp"
-        android:maxLines="12"
+        android:layout_marginTop="5dp"
+        android:ellipsize="end"
+        android:maxLines="3"
         android:textColor="#283853"
-        android:textSize="13sp" />
+        android:textSize="11.5sp" />
     <TextView
         android:id="@+id/widget_empty"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="10dp"
+        android:layout_marginTop="7dp"
         android:text="尚未同步课表，打开应用登录教务并刷新"
         android:textColor="#596B86"
-        android:textSize="13sp" />
+        android:textSize="12sp" />
 </LinearLayout>
