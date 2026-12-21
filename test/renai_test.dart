@@ -92,6 +92,32 @@ void main() {
     });
   });
 
+  test('exams use the same 100-row pagination and stop at totalCount', () async {
+    final pages = <String>[];
+    final api = TjracApi(
+      session: CookieSession(
+        client: MockClient((request) async {
+          final body = Uri.splitQueryString(request.body);
+          expect(request.url.path, '/kwgl/kscx_cxXsksxxIndex.html');
+          expect(body['queryModel.showCount'], '100');
+          expect(body['xnm'], '');
+          expect(body['xqm'], '');
+          pages.add(body['queryModel.currentPage']!);
+          final page = int.parse(body['queryModel.currentPage']!);
+          final count = page == 1 ? 100 : 17;
+          return http.Response(
+            jsonEncode({'items': [for (var i = 0; i < count; i++) {'kcmc': '考试$page-$i', 'ksmc': '结课考试'}], 'totalCount': 117}),
+            200,
+            headers: {'content-type': 'application/json; charset=utf-8'},
+          );
+        }),
+      ),
+    )..loadCookies('JSESSIONID=unit-test; route=unit-route');
+    final rows = await api.fetchExams(null);
+    expect(rows, hasLength(117));
+    expect(pages, ['1', '2']);
+  });
+
   test('grades use 100-row pages and stop when totalCount reached', () async {
     final pages = <String>[];
     final api = TjracApi(
