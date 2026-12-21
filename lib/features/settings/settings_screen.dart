@@ -31,6 +31,21 @@ class SettingsScreen extends StatelessWidget {
     await state.updateSlot(section, fmt(start), fmt(end));
   }
 
+  Future<void> _clearEverything(BuildContext context) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('清除会话与本地缓存'),
+        content: const Text('将删除保存的教务 Cookie 以及课表、成绩、考试缓存。待办不受影响。确定继续？'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('取消')),
+          FilledButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('确认清除')),
+        ],
+      ),
+    );
+    if (confirmed == true) await state.clearSession(clearCache: true);
+  }
+
   Future<void> _pin(BuildContext context) async {
     final ok = await state.pinSchedule();
     if (!context.mounted) return;
@@ -62,6 +77,7 @@ class SettingsScreen extends StatelessWidget {
                   Wrap(spacing: 8, runSpacing: 8, children: [
                     FilledButton.icon(key: const ValueKey('settings-login'), onPressed: () => openPortalLogin(context, state), icon: const Icon(Icons.login_rounded), label: Text(state.hasSession ? '重新登录教务' : '登录教务')),
                     OutlinedButton.icon(key: const ValueKey('settings-clear-session'), onPressed: state.hasSession ? () => state.clearSession() : null, icon: const Icon(Icons.logout_rounded), label: const Text('清除会话 Cookie')),
+                    TextButton(onPressed: state.hasSession || state.schedule != null || state.gradeMeta != null || state.examMeta != null ? () => _clearEverything(context) : null, child: const Text('退出并清除本地缓存')),
                     TextButton(onPressed: state.hasSession && !state.busy ? () => openPortalLogin(context, state) : null, child: const Text('刷新全部数据')),
                   ]),
                 ],
