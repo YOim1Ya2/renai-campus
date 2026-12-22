@@ -70,10 +70,41 @@ class _HomeShellState extends State<HomeShell> {
     }
   }
 
+  void _selectTab(int index) => setState(() => _index = index);
+
+  void _openTodayDestination(TodayDestination destination) {
+    switch (destination) {
+      case TodayDestination.timetable:
+        _selectTab(1);
+      case TodayDestination.study:
+        _selectTab(2);
+      case TodayDestination.campus:
+        _selectTab(3);
+      case TodayDestination.settings:
+        _selectTab(4);
+      case TodayDestination.grades:
+      case TodayDestination.exams:
+        Navigator.of(context).push<void>(
+          MaterialPageRoute(
+            builder: (_) => ListenableBuilder(
+              listenable: state,
+              builder: (context, child) => destination == TodayDestination.grades
+                  ? GradesScreen(state: state)
+                  : ExamScreen(state: state),
+            ),
+          ),
+        );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final pages = [
-      TodayScreen(state: state),
+      TodayScreen(
+        state: state,
+        active: _index == 0,
+        onOpen: _openTodayDestination,
+      ),
       TimetableScreen(state: state),
       StudyScreen(state: state),
       CampusScreen(state: state),
@@ -83,7 +114,7 @@ class _HomeShellState extends State<HomeShell> {
       body: IndexedStack(index: _index, children: pages),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _index,
-        onDestinationSelected: (value) => setState(() => _index = value),
+        onDestinationSelected: _selectTab,
         destinations: const [
           NavigationDestination(icon: Icon(Icons.today_outlined), selectedIcon: Icon(Icons.today_rounded), label: '今日'),
           NavigationDestination(icon: Icon(Icons.grid_view_outlined), selectedIcon: Icon(Icons.grid_view_rounded), label: '课表'),

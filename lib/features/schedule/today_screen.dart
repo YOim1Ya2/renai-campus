@@ -1,81 +1,170 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../core/app_state.dart';
+import '../../core/models/course.dart';
+import '../../core/ui/actions.dart';
 import '../../core/ui/portal_widgets.dart';
+import '../../data/tjrac_models.dart';
+import '../../theme/palette.dart';
 
-class TodayScreen extends StatelessWidget {
-  const TodayScreen({super.key, required this.state});
+part 'today_dashboard_widgets.dart';
+
+enum TodayDestination {
+  timetable('完整课表', Icons.grid_view_outlined),
+  grades('成绩查询', Icons.assessment_outlined),
+  exams('考试安排', Icons.event_note_outlined),
+  study('学习待办', Icons.checklist_outlined),
+  campus('校园服务', Icons.account_balance_outlined),
+  settings('应用设置', Icons.settings_outlined);
+
+  const TodayDestination(this.label, this.icon);
+  final String label;
+  final IconData icon;
+}
+
+class TodayScreen extends StatefulWidget {
+  const TodayScreen({
+    super.key,
+    required this.state,
+    required this.active,
+    required this.onOpen,
+  });
+
   final AppState state;
+  final bool active;
+  final ValueChanged<TodayDestination> onOpen;
+
+  @override
+  State<TodayScreen> createState() => _TodayScreenState();
+}
+
+class _TodayScreenState extends State<TodayScreen> {
+  Timer? _timer;
+  late final AppLifecycleListener _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(
+      onResume: _updateClock,
+      onPause: () => _timer?.cancel(),
+    );
+    _scheduleTick();
+  }
+
+  @override
+  void didUpdateWidget(TodayScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.active != widget.active) _scheduleTick();
+  }
+
+  // Recompute the cards at minute boundaries without refreshing portal data.
+  void _scheduleTick() {
+    _timer?.cancel();
+    if (!widget.active) return;
+    final now = widget.state.now();
+    final delay = Duration(seconds: 60 - now.second, milliseconds: -now.millisecond);
+    _timer = Timer(delay, _updateClock);
+  }
+
+  void _updateClock() {
+    if (!mounted || !widget.active) return;
+    setState(() {});
+    _scheduleTick();
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _lifecycle.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final schedule = state.schedule;
+    final state = widget.state;
     final now = state.now();
-    final week = state.currentWeek;
-    final courses = schedule == null ? const [] : (schedule.coursesFor(week: week, day: now.weekday)..sort((a, b) => a.startSection.compareTo(b.startSection)));
+    final schedule = state.schedule;
     const weekdays = ['星期一', '星期二', '星期三', '星期四', '星期五', '星期六', '星期日'];
     final date = '${now.month}月${now.day}日 ${weekdays[now.weekday - 1]}';
+    final colors = Theme.of(context).colorScheme;
+
     return SafeArea(
-      child: Column(
-        children: [
-          PortalPageHeader(
-            title: '今日',
-            subtitle: '$date · 第 $week 周',
-            state: state,
-            refresh: () => state.refreshSchedule(),
-          ),
-          if (!state.hasSession) const NoticeBanner(text: '尚未登录教务。当前显示本地缓存；登录后可刷新真实课表。'),
-          if (schedule?.notes.isNotEmpty ?? false) PracticeNoticeBanner(notes: schedule!.notes),
-          Expanded(
-            child: schedule == null
-                ? LoginHint(state: state, message: '还没有课表缓存，登录教务并刷新即可查看今日课程')
-                : courses.isEmpty
-                ? const EmptyHint(icon: Icons.free_breakfast_outlined, title: '今天没有课程', detail: '可以在课表页查看其他星期或切换学期')
-                : ListView.separated(
-                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
-                    itemCount: courses.length + 1,
-                    separatorBuilder: (_, __) => const SizedBox(height: 10),
-                    itemBuilder: (context, index) {
-                      if (index == 0) {
-                        return Padding(
-                          padding: const EdgeInsets.only(bottom: 4),
-                          child: Text('${schedule.semester} · 共 ${courses.length} 门课', style: Theme.of(context).textTheme.titleMedium),
-                        );
-                      }
-                      final c = courses[index - 1];
-                      final colors = Theme.of(context).colorScheme;
-                      return Card(
-                        child: Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Container(
-                                width: 4,
-                                height: 62,
-                                decoration: BoxDecoration(color: colors.primary, borderRadius: BorderRadius.circular(4)),
-                              ),
-                              const SizedBox(width: 14),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(c.name, style: Theme.of(context).textTheme.titleMedium),
-                                    const SizedBox(height: 6),
-                                    Text('第 ${c.sections.join('、')} 节  ${state.timeRangeFor(c)}'),
-                                    const SizedBox(height: 4),
-                                    Text([c.room, c.teacher].where((e) => e.isNotEmpty).join(' · ')),
-                                  ],
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.only(bottom: 20),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 720),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                PortalPageHeader(
+                  title: '今日',
+                  subtitle: schedule == null ? date : '$date · 第 ${state.currentWeek} 周',
+                  state: state,
+                  refresh: () => state.refreshSchedule(),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 10, 20, 16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _CardPair(
+                        left: _QuickCode(
+                          icon: Icons.water_drop_outlined,
+                          title: '用水码',
+                          subtitle: '直达易校园',
+                          background: colors.primary,
+                          foreground: colors.onPrimary,
+                        ),
+                        right: _QuickCode(
+                          icon: Icons.qr_code_2_rounded,
+                          title: '付款码',
+                          subtitle: '校园卡支付',
+                          background: colors.primaryContainer,
+                          foreground: colors.onPrimaryContainer,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      _CardPair(
+                        left: _lessonCard(state, now, widget.onOpen),
+                        right: _examCard(state, now, widget.onOpen),
+                      ),
+                      if (!state.hasSession)
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                schedule == null && state.examMeta == null
+                                    ? '登录教务后可同步课程和考试'
+                                    : '当前显示本地缓存',
+                                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                                  color: colors.onSurfaceVariant,
                                 ),
                               ),
-                            ],
-                          ),
+                            ),
+                            TextButton(
+                              key: const ValueKey('login-button'),
+                              onPressed: state.busy ? null : () => openPortalLogin(context, state),
+                              child: const Text('登录教务'),
+                            ),
+                          ],
                         ),
-                      );
-                    },
+                      SizedBox(height: state.hasSession ? 24 : 8),
+                      Text('校园功能', style: Theme.of(context).textTheme.titleLarge),
+                      const SizedBox(height: 12),
+                      _CampusGrid(onOpen: widget.onOpen),
+                    ],
                   ),
+                ),
+                if (schedule != null && schedule.notes.isNotEmpty)
+                  PracticeNoticeBanner(notes: schedule.notes),
+              ],
+            ),
           ),
-        ],
+        ),
       ),
     );
   }

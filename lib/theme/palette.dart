@@ -20,9 +20,25 @@ class PaletteColors {
   Color get error => Color(_error);
 }
 
+abstract final class WarmPaper {
+  static const card = Color(0xFFFCFBF8);
+  static const border = Color(0xFFE5E2D9);
+  static const lesson = Color(0xFF15803D);
+  static const lessonBackground = Color(0xFFE7F3EC);
+  static const exam = Color(0xFFC2410C);
+  static const examBackground = Color(0xFFF9ECE6);
+}
+
+const _monoDark = PaletteColors(
+  0xFF191919, 0xFF343434, 0xFFFFFFFF, 0xFFCCCCCC, 0xFFF5F5F5, 0xFFFFB4AB,
+);
+
 enum AppPalette {
   // Keep the persisted names stable across application and widget upgrades.
   // dart format off
+  warmPaper('暖纸白', '暖白',
+    PaletteColors(0xFFF6F5F0, 0xFFEAE8E1, 0xFF181816, 0xFF6E6C66, 0xFF181816, 0xFFA52E2A),
+    _monoDark),
   cream('奶油橘猫', '奶油',
     PaletteColors(0xFFFFFCF3, 0xFFFFE6B4, 0xFF412C20, 0xFF745C47, 0xFF994617, 0xFFAC3028),
     PaletteColors(0xFF31291F, 0xFF503923, 0xFFFFF3DF, 0xFFD0BCA6, 0xFFFFA958, 0xFFFFA59F)),
@@ -40,10 +56,10 @@ enum AppPalette {
     PaletteColors(0xFF272137, 0xFF42335E, 0xFFF1EAFF, 0xFFCEC0E5, 0xFFD2AEFF, 0xFFFFB3BA)),
   mono('极简黑白', '黑白',
     PaletteColors(0xFFFFFFFF, 0xFFE6E6E6, 0xFF101010, 0xFF565656, 0xFF202020, 0xFFA52E2A),
-    PaletteColors(0xFF191919, 0xFF343434, 0xFFFFFFFF, 0xFFCCCCCC, 0xFFF5F5F5, 0xFFFFB4AB));
+    _monoDark);
   // dart format on
 
-  static const standard = AppPalette.sky;
+  static const standard = AppPalette.warmPaper;
 
   const AppPalette(this.label, this.shortLabel, this.light, this.dark);
   final String label;
