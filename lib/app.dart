@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'core/app_state.dart';
+import 'core/ui/actions.dart';
+import 'features/auth/tjrac_login_screen.dart';
 import 'features/shell/home_shell.dart';
 import 'theme/app_theme.dart';
 
@@ -21,7 +23,35 @@ class RenaiApp extends StatelessWidget {
       locale: const Locale('zh', 'CN'),
       supportedLocales: const [Locale('zh', 'CN')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
-      home: HomeShell(state: state),
+      home: _StartupPage(state: state),
     ),
   );
+}
+
+class _StartupPage extends StatefulWidget {
+  const _StartupPage({required this.state});
+  final AppState state;
+
+  @override
+  State<_StartupPage> createState() => _StartupPageState();
+}
+
+class _StartupPageState extends State<_StartupPage> {
+  // AppState.load has finished. Check once: in-app sign-in clears the old
+  // session before pushing its own route and must not replace the shell.
+  late bool _needsLogin =
+      !widget.state.hasSession || widget.state.sessionExpired;
+
+  void _enterHome() {
+    if (!_needsLogin) return;
+    setState(() => _needsLogin = false);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) refreshAfterLogin(context, widget.state);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => _needsLogin
+      ? TjracLoginScreen(state: widget.state, onSignedIn: _enterHome)
+      : HomeShell(state: widget.state);
 }

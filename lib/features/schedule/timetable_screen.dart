@@ -134,11 +134,23 @@ class _TimetableScreenState extends State<TimetableScreen> {
                           final courses = schedule.coursesFor(week: week, day: i + 1)..sort((a, b) => a.startSection.compareTo(b.startSection));
                           return _DayColumn(day: i + 1, courses: courses, state: state, onTap: _showCourse, compact: compact);
                         });
-                        if (!compact) return Row(children: [for (final day in days) Expanded(child: day)]);
+                        final weekGrid = IntrinsicHeight(
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              for (final day in days)
+                                if (compact) SizedBox(width: 146, child: day) else Expanded(child: day),
+                            ],
+                          ),
+                        );
                         return SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
-                          child: IntrinsicHeight(child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [for (final day in days) SizedBox(width: 146, child: day)])),
+                          child: compact
+                              ? SingleChildScrollView(
+                                  scrollDirection: Axis.horizontal,
+                                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+                                  child: weekGrid,
+                                )
+                              : weekGrid,
                         );
                       },
                     ),

@@ -4,7 +4,6 @@ import '../../core/models/schedule_data.dart';
 import '../../theme/palette.dart';
 import '../../core/app_state.dart';
 import '../../core/ui/actions.dart';
-import '../../core/ui/portal_widgets.dart';
 import '../campus/campus_screen.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -36,7 +35,7 @@ class SettingsScreen extends StatelessWidget {
       context: context,
       builder: (dialog) => AlertDialog(
         title: const Text('清除会话与本地缓存'),
-        content: const Text('将删除保存的教务 Cookie 以及课表、成绩、考试缓存。待办不受影响。确定继续？'),
+        content: const Text('将删除保存的教务 Cookie 以及课表、成绩、考试缓存。确定继续？'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('取消')),
           FilledButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('确认清除')),
@@ -55,8 +54,9 @@ class SettingsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SafeArea(
+      bottom: false,
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+        padding: EdgeInsets.fromLTRB(20, 16, 20, MediaQuery.paddingOf(context).bottom + 4),
         children: [
           Text('设置', style: Theme.of(context).textTheme.headlineSmall),
           const SizedBox(height: 16),
@@ -75,7 +75,7 @@ class SettingsScreen extends StatelessWidget {
                   const Text('仅保存官方 WebView 登录后的 JSESSIONID 与 route 两个会话 Cookie；不保存学号、密码，不记录个人查询结果。'),
                   const SizedBox(height: 12),
                   Wrap(spacing: 8, runSpacing: 8, children: [
-                    FilledButton.icon(key: const ValueKey('settings-login'), onPressed: () => openPortalLogin(context, state), icon: const Icon(Icons.login_rounded), label: Text(state.hasSession ? '重新登录教务' : '登录教务')),
+                    FilledButton.icon(key: const ValueKey('settings-login'), onPressed: () => openPortalLogin(context, state, showBack: state.hasSession), icon: const Icon(Icons.login_rounded), label: Text(state.hasSession ? '重新登录教务' : '登录教务')),
                     OutlinedButton.icon(key: const ValueKey('settings-clear-session'), onPressed: state.hasSession ? () => state.clearSession() : null, icon: const Icon(Icons.logout_rounded), label: const Text('清除会话 Cookie')),
                     TextButton(onPressed: state.hasSession || state.schedule != null || state.gradeMeta != null || state.examMeta != null ? () => _clearEverything(context) : null, child: const Text('退出并清除本地缓存')),
                     TextButton(onPressed: state.hasSession && !state.busy ? () => openPortalLogin(context, state) : null, child: const Text('刷新全部数据')),
