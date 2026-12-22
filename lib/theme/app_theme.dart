@@ -9,6 +9,34 @@ abstract final class AppTheme {
 
   static ColorScheme _scheme(Brightness brightness, AppPalette palette) {
     final dark = brightness == Brightness.dark;
+    if (!dark && palette == AppPalette.warmPaper) {
+      final tone = palette.light;
+      return ColorScheme.fromSeed(
+        seedColor: tone.ink,
+        dynamicSchemeVariant: DynamicSchemeVariant.monochrome,
+      ).copyWith(
+        primary: tone.ink,
+        onPrimary: tone.paper,
+        primaryContainer: tone.header,
+        onPrimaryContainer: tone.ink,
+        secondary: tone.ink,
+        onSecondary: tone.paper,
+        secondaryContainer: tone.header,
+        onSecondaryContainer: tone.ink,
+        surface: tone.paper,
+        onSurface: tone.ink,
+        onSurfaceVariant: tone.muted,
+        surfaceContainerLowest: WarmPaper.card,
+        surfaceContainerLow: WarmPaper.card,
+        surfaceContainer: WarmPaper.card,
+        surfaceContainerHigh: tone.header,
+        surfaceContainerHighest: tone.header,
+        surfaceTint: Colors.transparent,
+        outline: tone.muted,
+        outlineVariant: WarmPaper.border,
+        error: tone.error,
+      );
+    }
     if (palette == AppPalette.sky) {
       Color tone(int day, int night) => Color(dark ? night : day);
       return ColorScheme.fromSeed(
@@ -92,10 +120,9 @@ abstract final class AppTheme {
   }
 
   static ThemeData _build(Brightness brightness, String? palette) {
-    final colors = _scheme(
-      brightness,
-      AppPalette.lookup(palette) ?? AppPalette.standard,
-    );
+    final selected = AppPalette.lookup(palette) ?? AppPalette.standard;
+    final warm = selected == AppPalette.warmPaper && brightness == Brightness.light;
+    final colors = _scheme(brightness, selected);
     final base = ThemeData(useMaterial3: true, colorScheme: colors);
     final text = base.textTheme.apply(
       bodyColor: colors.onSurface,
@@ -133,10 +160,26 @@ abstract final class AppTheme {
         margin: EdgeInsets.zero,
         color: colors.surfaceContainerLowest,
         surfaceTintColor: Colors.transparent,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-        shadowColor: colors.shadow.withValues(alpha: .18),
-        elevation: 2,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(warm ? 18 : 22),
+          side: warm ? BorderSide(color: colors.outlineVariant) : BorderSide.none,
+        ),
+        shadowColor: warm ? Colors.transparent : colors.shadow.withValues(alpha: .18),
+        elevation: warm ? 0 : 2,
       ),
+      navigationBarTheme: warm
+          ? NavigationBarThemeData(
+              elevation: 0,
+              backgroundColor: colors.surface,
+              indicatorColor: colors.primaryContainer,
+              surfaceTintColor: Colors.transparent,
+              iconTheme: WidgetStateProperty.resolveWith((states) => IconThemeData(
+                color: states.contains(WidgetState.selected)
+                    ? colors.onSurface
+                    : colors.onSurfaceVariant,
+              )),
+            )
+          : null,
       popupMenuTheme: PopupMenuThemeData(
         color: colors.surfaceContainerLowest,
         surfaceTintColor: Colors.transparent,

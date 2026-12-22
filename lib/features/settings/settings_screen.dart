@@ -4,7 +4,6 @@ import '../../core/models/schedule_data.dart';
 import '../../theme/palette.dart';
 import '../../core/app_state.dart';
 import '../../core/ui/actions.dart';
-import '../../core/ui/portal_widgets.dart';
 import '../campus/campus_screen.dart';
 
 class SettingsScreen extends StatelessWidget {

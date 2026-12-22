@@ -91,17 +91,20 @@ class _PracticeNoticeBannerState extends State<PracticeNoticeBanner> {
     final items = _normalizedItems();
     if (items.isEmpty) return const SizedBox.shrink();
     final colors = Theme.of(context).colorScheme;
-    final dividerColor = colors.onSecondaryContainer.withValues(alpha: 0.12);
+    final dividerColor = colors.outlineVariant;
     final itemStyle = TextStyle(
-      color: colors.onSecondaryContainer,
+      color: colors.onSurfaceVariant,
       fontSize: 13,
       height: 1.35,
     );
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
       child: Material(
-        color: colors.secondaryContainer,
-        borderRadius: BorderRadius.circular(14),
+        color: colors.surfaceContainerLowest,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: colors.outlineVariant),
+        ),
         clipBehavior: Clip.antiAlias,
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -116,19 +119,19 @@ class _PracticeNoticeBannerState extends State<PracticeNoticeBanner> {
                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                   child: Row(
                     children: [
-                      Icon(Icons.info_outline_rounded, size: 18, color: colors.onSecondaryContainer),
+                      Icon(Icons.info_outline_rounded, size: 18, color: colors.onSurfaceVariant),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
                           '实践教学 · ${items.length} 门',
-                          style: TextStyle(color: colors.onSecondaryContainer),
+                          style: TextStyle(color: colors.onSurface, fontWeight: FontWeight.w600),
                         ),
                       ),
                       AnimatedRotation(
                         turns: _expanded ? 0.5 : 0,
                         duration: const Duration(milliseconds: 200),
                         curve: Curves.easeInOut,
-                        child: Icon(Icons.expand_more_rounded, size: 20, color: colors.onSecondaryContainer),
+                        child: Icon(Icons.expand_more_rounded, size: 20, color: colors.onSurfaceVariant),
                       ),
                     ],
                   ),

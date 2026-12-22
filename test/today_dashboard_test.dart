@@ -1,0 +1,223 @@
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:renai_campus/app.dart';
+import 'package:renai_campus/core/app_state.dart';
+import 'package:renai_campus/core/models/course.dart';
+import 'package:renai_campus/core/models/schedule_data.dart';
+import 'package:renai_campus/data/tjrac_models.dart';
+import 'package:renai_campus/features/campus/campus_screen.dart';
+import 'package:renai_campus/features/exams/exam_screen.dart';
+import 'package:renai_campus/features/grades/grades_screen.dart';
+import 'package:renai_campus/features/schedule/timetable_screen.dart';
+import 'package:renai_campus/features/schedule/today_screen.dart';
+import 'package:renai_campus/features/settings/settings_screen.dart';
+import 'package:renai_campus/features/study/study_screen.dart';
+import 'package:renai_campus/theme/app_theme.dart';
+import 'package:renai_campus/theme/palette.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() {
+  late AppState state;
+  late DateTime now;
+
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({});
+    now = DateTime(2026, 12, 22, 8, 19);
+    state = AppState(await SharedPreferences.getInstance(), clock: () => now);
+  });
+
+  Future<void> render(WidgetTester tester, {double width = 420}) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = Size(width, 1000);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(RenaiApp(state: state));
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> tap(WidgetTester tester, Finder target) async {
+    await tester.ensureVisible(target);
+    await tester.tap(target);
+    await tester.pumpAndSettle();
+  }
+
+  void schedule({List<Course> courses = const [], List<String> notes = const []}) {
+    state.schedule = ScheduleData(
+      semester: '2026-2027-1',
+      timeModeId: 'renai',
+      weekdays: ScheduleData.weekdayNames,
+      slots: state.slots,
+      courses: courses,
+      notes: notes,
+      fetchedAt: now,
+    );
+  }
+
+  void exams(List<ExamRecord> items) {
+    state.examMeta = CacheMeta(
+      termKey: '2026-2027-1',
+      termLabel: '第一学期',
+      allTerms: false,
+      notice: null,
+      fetchedAt: now,
+    );
+    state.exams = items;
+  }
+
+  ExamRecord exam(String course, String time) => ExamRecord(
+    name: '期末考试',
+    courseName: course,
+    time: time,
+    room: '东楼 201',
+    seat: '',
+  );
+
+  test('warm paper is the light default and saved palettes still resolve', () {
+    expect(state.palette, AppPalette.warmPaper);
+    expect(AppPalette.lookup('sky'), AppPalette.sky);
+    final theme = AppTheme.light();
+    expect(theme.scaffoldBackgroundColor, const Color(0xFFF6F5F0));
+    expect(theme.cardTheme.color, const Color(0xFFFCFBF8));
+    expect(theme.cardTheme.elevation, 0);
+    expect(theme.colorScheme.outlineVariant, const Color(0xFFE5E2D9));
+    expect(theme.colorScheme.primary, const Color(0xFF181816));
+  });
+
+  testWidgets('the empty dashboard keeps login and both code placeholders', (tester) async {
+    await render(tester);
+    expect(find.text('课表尚未同步'), findsOneWidget);
+    expect(find.text('考试尚未同步'), findsOneWidget);
+    expect(find.text('校园功能'), findsOneWidget);
+    expect(find.text('登录教务'), findsOneWidget);
+    for (final code in ['用水码', '付款码']) {
+      await tap(tester, find.text(code));
+      expect(find.text('$code快捷入口即将开放，请先在易校园中使用'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      expect(find.byType(TodayScreen), findsOneWidget);
+    }
+  });
+
+  testWidgets('six grid destinations reuse the tabs and secondary routes', (tester) async {
+    await render(tester);
+    const pages = {
+      TodayDestination.timetable: TimetableScreen,
+      TodayDestination.grades: GradesScreen,
+      TodayDestination.exams: ExamScreen,
+      TodayDestination.study: StudyScreen,
+      TodayDestination.campus: CampusScreen,
+      TodayDestination.settings: SettingsScreen,
+    };
+    expect(pages.length, TodayDestination.values.length);
+    Finder tile(TodayDestination page) => find.byKey(ValueKey('today-${page.name}'));
+    final positions = pages.keys.map((page) => tester.getTopLeft(tile(page)));
+    expect(positions.map((p) => p.dx).toSet(), hasLength(3));
+    expect(positions.map((p) => p.dy).toSet(), hasLength(2));
+    for (final entry in pages.entries) {
+      await tap(tester, tile(entry.key));
+      expect(find.byType(entry.value), findsOneWidget);
+      if (entry.key == TodayDestination.grades || entry.key == TodayDestination.exams) {
+        expect(await tester.binding.handlePopRoute(), isTrue);
+        await tester.pumpAndSettle();
+      } else {
+        await tap(tester, find.text('今日'));
+      }
+      expect(find.byType(TodayScreen), findsOneWidget);
+    }
+  });
+
+  testWidgets('the two summaries open the full timetable and exam page', (tester) async {
+    await render(tester);
+    await tap(tester, find.text('下一节课'));
+    expect(find.byType(TimetableScreen), findsOneWidget);
+    await tap(tester, find.text('今日'));
+    await tap(tester, find.text('近期考试'));
+    expect(find.byType(ExamScreen), findsOneWidget);
+  });
+
+  testWidgets('custom periods update at the start and end of a lesson', (tester) async {
+    state.slots = const [
+      ScheduleSlot(label: '1', sections: [1], timeRange: '08:20-09:05'),
+      ScheduleSlot(label: '2', sections: [2], timeRange: '09:15-09:55'),
+    ];
+    schedule(courses: const [
+      Course(name: '高等数学', room: '西楼 305', day: 2, sections: [1, 2], weeks: []),
+      Course(name: '明日课程', day: 3, sections: [1], weeks: []),
+    ]);
+    await render(tester);
+    expect(find.text('下一节课'), findsOneWidget);
+    expect(find.text('高等数学'), findsOneWidget);
+    expect(find.text('08:20-09:55'), findsOneWidget);
+    expect(find.text('西楼 305'), findsOneWidget);
+    expect(find.text('今日共 2 节'), findsOneWidget);
+    now = DateTime(2026, 12, 22, 8, 20);
+    await tester.pump(const Duration(minutes: 1));
+    expect(find.text('进行中'), findsOneWidget);
+    now = DateTime(2026, 12, 22, 9, 55);
+    await tester.pump(const Duration(minutes: 1));
+    expect(find.text('今日课程已结束'), findsOneWidget);
+  });
+
+  testWidgets('nearest future exam wins without sorting the shared list', (tester) async {
+    final records = [
+      exam('稍后考试', '2026-12-25 10:00-12:00'),
+      exam('过期考试', '2026-12-22 08:00-10:00'),
+      exam('无效日期', '2026-11-53 08:00'),
+      exam('专业英语', '2026年12月23日（星期三）09：00-11：00'),
+      exam('时间未知', '待安排'),
+    ];
+    exams(List.unmodifiable(records));
+    await render(tester);
+    expect(find.text('专业英语'), findsOneWidget);
+    expect(find.text('12/23 09:00'), findsOneWidget);
+    expect(find.text('东楼 201'), findsOneWidget);
+    expect(find.text('还有 1 天'), findsOneWidget);
+    expect(state.exams, orderedEquals(records));
+    now = DateTime(2026, 12, 23);
+    await tester.pump(const Duration(minutes: 1));
+    expect(find.text('今天考试'), findsOneWidget);
+    now = DateTime(2026, 12, 23, 9);
+    await tester.pump(const Duration(minutes: 1));
+    expect(find.text('稍后考试'), findsOneWidget);
+  });
+
+  testWidgets('empty, past and unparseable records have distinct fallbacks', (tester) async {
+    schedule(notes: ['  ', '实践教学： ']);
+    exams([]);
+    await render(tester);
+    expect(find.text('今天没有课程'), findsOneWidget);
+    expect(find.text('暂无近期考试'), findsOneWidget);
+    expect(find.byKey(const ValueKey('practice-banner-toggle')), findsNothing);
+    exams([exam('已结束', '2026/12/21 14:00')]);
+    await tester.pump(const Duration(minutes: 1));
+    expect(find.text('暂无近期考试'), findsOneWidget);
+    exams([exam('待定', '2026-02-30 09:30')]);
+    await tester.pump(const Duration(minutes: 1));
+    expect(find.text('考试时间待确认'), findsOneWidget);
+  });
+
+  testWidgets('practice banner starts folded and strips only leading prefixes', (tester) async {
+    schedule(notes: [' 实践教学： 金工实习 ', '  ', '实践教学：', '课程实践教学：实验']);
+    await render(tester);
+    final toggle = find.byKey(const ValueKey('practice-banner-toggle'));
+    expect(find.text('实践教学 · 2 门'), findsOneWidget);
+    expect(find.text('金工实习'), findsNothing);
+    expect(tester.getTopLeft(toggle).dy, greaterThan(tester.getBottomLeft(find.text('应用设置')).dy));
+    await tap(tester, toggle);
+    expect(find.text('金工实习'), findsOneWidget);
+    expect(find.text('课程实践教学：实验'), findsOneWidget);
+    await tap(tester, toggle);
+    expect(find.text('金工实习'), findsNothing);
+  });
+
+  testWidgets('small screens and scaled text keep long summaries scrollable', (tester) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    exams([exam('计算机科学与技术专业综合实验课程期末考试', '2026-12-22 13:30')]);
+    await render(tester, width: 320);
+    expect(tester.takeException(), isNull);
+    await tester.ensureVisible(find.byKey(const ValueKey('today-settings')));
+    await tester.pumpAndSettle();
+    expect(find.text('应用设置').hitTestable(), findsOneWidget);
+  });
+}
