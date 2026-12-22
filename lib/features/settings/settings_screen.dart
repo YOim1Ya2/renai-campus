@@ -36,7 +36,7 @@ class SettingsScreen extends StatelessWidget {
       context: context,
       builder: (dialog) => AlertDialog(
         title: const Text('清除会话与本地缓存'),
-        content: const Text('将删除保存的教务 Cookie 以及课表、成绩、考试缓存。待办不受影响。确定继续？'),
+        content: const Text('将删除保存的教务 Cookie 以及课表、成绩、考试缓存。确定继续？'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('取消')),
           FilledButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('确认清除')),

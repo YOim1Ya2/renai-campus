@@ -8,7 +8,6 @@ import '../grades/grades_screen.dart';
 import '../schedule/timetable_screen.dart';
 import '../schedule/today_screen.dart';
 import '../settings/settings_screen.dart';
-import '../study/study_screen.dart';
 
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key, required this.state});
@@ -75,7 +74,6 @@ class _HomeShellState extends State<HomeShell> {
     final pages = [
       TodayScreen(state: state),
       TimetableScreen(state: state),
-      StudyScreen(state: state),
       CampusScreen(state: state),
       SettingsScreen(state: state),
     ];
@@ -87,7 +85,6 @@ class _HomeShellState extends State<HomeShell> {
         destinations: const [
           NavigationDestination(icon: Icon(Icons.today_outlined), selectedIcon: Icon(Icons.today_rounded), label: '今日'),
           NavigationDestination(icon: Icon(Icons.grid_view_outlined), selectedIcon: Icon(Icons.grid_view_rounded), label: '课表'),
-          NavigationDestination(icon: Icon(Icons.menu_book_outlined), selectedIcon: Icon(Icons.menu_book_rounded), label: '学习'),
           NavigationDestination(icon: Icon(Icons.account_balance_outlined), selectedIcon: Icon(Icons.account_balance_rounded), label: '校园'),
           NavigationDestination(icon: Icon(Icons.settings_outlined), selectedIcon: Icon(Icons.settings_rounded), label: '设置'),
         ],
