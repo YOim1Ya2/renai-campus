@@ -91,7 +91,7 @@ void main() {
     expect(find.text('登录教务'), findsOneWidget);
     for (final code in ['用水码', '付款码']) {
       await tap(tester, find.text(code));
-      expect(find.text('${code}快捷入口即将开放，请先在易校园中使用'), findsOneWidget);
+      expect(find.text('$code快捷入口即将开放，请先在易校园中使用'), findsOneWidget);
       await tester.pump(const Duration(seconds: 5));
       await tester.pumpAndSettle();
       expect(find.byType(TodayScreen), findsOneWidget);
@@ -109,11 +109,15 @@ void main() {
       TodayDestination.settings: SettingsScreen,
     };
     expect(pages.length, TodayDestination.values.length);
+    Finder tile(TodayDestination page) => find.byKey(ValueKey('today-${page.name}'));
+    final positions = pages.keys.map((page) => tester.getTopLeft(tile(page)));
+    expect(positions.map((p) => p.dx).toSet(), hasLength(3));
+    expect(positions.map((p) => p.dy).toSet(), hasLength(2));
     for (final entry in pages.entries) {
-      await tap(tester, find.byKey(ValueKey('today-${entry.key.name}')));
+      await tap(tester, tile(entry.key));
       expect(find.byType(entry.value), findsOneWidget);
       if (entry.key == TodayDestination.grades || entry.key == TodayDestination.exams) {
-        await tester.pageBack();
+        expect(await tester.binding.handlePopRoute(), isTrue);
         await tester.pumpAndSettle();
       } else {
         await tap(tester, find.text('今日'));

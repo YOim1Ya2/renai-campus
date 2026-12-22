@@ -165,7 +165,7 @@ class _QuickCode extends StatelessWidget {
       color: background,
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: () => showMessage(context, '${title}快捷入口即将开放，请先在易校园中使用'),
+        onTap: () => showMessage(context, '$title快捷入口即将开放，请先在易校园中使用'),
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
