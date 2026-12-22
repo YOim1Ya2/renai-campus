@@ -25,7 +25,7 @@ class TodayScreen extends StatelessWidget {
             refresh: () => state.refreshSchedule(),
           ),
           if (!state.hasSession) const NoticeBanner(text: '尚未登录教务。当前显示本地缓存；登录后可刷新真实课表。'),
-          if (schedule?.notes.isNotEmpty ?? false) NoticeBanner(text: schedule!.notes.join('  ')),
+          if (schedule?.notes.isNotEmpty ?? false) PracticeNoticeBanner(notes: schedule!.notes),
           Expanded(
             child: schedule == null
                 ? LoginHint(state: state, message: '还没有课表缓存，登录教务并刷新即可查看今日课程')
