@@ -4,7 +4,6 @@ import '../../core/models/schedule_data.dart';
 import '../../theme/palette.dart';
 import '../../core/app_state.dart';
 import '../../core/ui/actions.dart';
-import '../../core/ui/portal_widgets.dart';
 import '../campus/campus_screen.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -55,8 +54,9 @@ class SettingsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SafeArea(
+      bottom: false,
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+        padding: EdgeInsets.fromLTRB(20, 16, 20, MediaQuery.paddingOf(context).bottom + 4),
         children: [
           Text('设置', style: Theme.of(context).textTheme.headlineSmall),
           const SizedBox(height: 16),
