@@ -5,6 +5,7 @@ import '../../core/ui/actions.dart';
 import '../../core/ui/prism_liquid_dock.dart';
 import '../campus/campus_screen.dart';
 import '../exams/exam_screen.dart';
+import '../express/express_dock.dart';
 import '../grades/grades_screen.dart';
 import '../schedule/timetable_screen.dart';
 import '../schedule/today_screen.dart';
@@ -110,11 +111,8 @@ class _HomeShellState extends State<HomeShell> {
     return Scaffold(
       extendBody: true,
       body: IndexedStack(index: _index, children: pages),
-      // Scaffold passes this height (24 + 64 + 12) and the system inset
-      // to each page via MediaQuery.padding.bottom.
-      bottomNavigationBar: Padding(
-        padding: const EdgeInsets.only(top: 24),
-        child: PrismLiquidDock(
+      bottomNavigationBar: ExpressDock(
+        dock: PrismLiquidDock(
           index: _index,
           onChanged: _selectTab,
           items: const [
