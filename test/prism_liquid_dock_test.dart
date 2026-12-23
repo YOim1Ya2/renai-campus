@@ -40,7 +40,28 @@ void main() {
     );
 
     expect(tester.getSize(find.byType(PrismLiquidDock)).height, 64 + 12 + 24);
-    for (final label in ['课表', '校园', '设置', '今日']) {
+    final lens = find.byKey(const ValueKey('dock-lens'));
+    double scale(int axis) =>
+        tester.widget<Transform>(lens).transform.entry(axis, axis);
+    Color labelColor(String label) =>
+        tester.widget<Text>(find.text(label)).style!.color!;
+    final selected = labelColor('今日');
+    final muted = labelColor('课表');
+    await tester.tap(find.text('课表'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 52));
+    expect(scale(0), inInclusiveRange(1.06, 1.12));
+    expect(scale(0), greaterThan(scale(1)));
+    expect(labelColor('课表'), isNot(anyOf(selected, muted)));
+    expect(
+      tester.widgetList<Icon>(find.byType(Icon)).elementAt(1).color,
+      labelColor('课表'),
+    );
+    await tester.pumpAndSettle();
+    expect(scale(0), 1);
+    expect(scale(1), 1);
+    expect(labelColor('课表'), selected);
+    for (final label in ['校园', '设置', '今日']) {
       await tester.tap(find.text(label));
       await tester.pumpAndSettle();
     }
@@ -50,6 +71,7 @@ void main() {
     final end = tester.getCenter(find.text('校园'));
     final drag = await tester.startGesture(start);
     await tester.pumpAndSettle();
+    expect(scale(0), closeTo(1.07, .001));
     await drag.moveTo(end + const Offset(22, 0));
     await tester.pumpAndSettle();
     expect(changes.last, 0);

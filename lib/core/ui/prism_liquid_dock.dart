@@ -1,6 +1,8 @@
 import 'dart:ui' show ImageFilter;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart' show kPrimaryButton;
+import 'package:flutter/physics.dart';
 import 'package:flutter/scheduler.dart' show SchedulerBinding;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -9,18 +11,35 @@ const kPopCurve = Cubic(0.23, 1.42, 0.35, 1.0);
 const _ink = Color(0xFF181816);
 const _pill = BorderRadius.all(Radius.circular(55));
 const _trackTime = Duration(milliseconds: 65);
-const _snapTime = Duration(milliseconds: 480);
+const _muted = Color(0xFF6E6C66);
+final _spring = SpringDescription.withDurationAndBounce(
+  duration: const Duration(milliseconds: 240),
+  bounce: .18,
+);
 
 class PrismLiquidDock extends StatefulWidget {
   const PrismLiquidDock({
     super.key,
-    required this.index,
+    required int index,
     required this.items,
     required this.onChanged,
-  }) : assert(items.length == 4),
+  }) : _index = index,
+       selection = null,
+       assert(items.length == 4),
        assert(index >= 0 && index < 4);
 
-  final int index;
+  // The shell can change tabs without rebuilding the glass or its host.
+  const PrismLiquidDock.controlled({
+    super.key,
+    required ValueListenable<int> this.selection,
+    required this.items,
+    required this.onChanged,
+  }) : _index = null,
+       assert(items.length == 4);
+
+  final int? _index;
+  final ValueListenable<int>? selection;
+  int get index => selection?.value ?? _index!;
   final List<({IconData icon, String label})> items;
   final ValueChanged<int> onChanged;
 
@@ -53,6 +72,16 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
   bool get _held => _pointer != null;
 
   @override
+  void initState() {
+    super.initState();
+    widget.selection?.addListener(_onSelection);
+  }
+
+  void _onSelection() {
+    if (!_held) _snap(widget.index);
+  }
+
+  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     _disableAnimations = MediaQuery.disableAnimationsOf(context);
@@ -66,11 +95,16 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
   @override
   void didUpdateWidget(PrismLiquidDock oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!_held && widget.index != oldWidget.index) _snap(widget.index);
+    if (widget.selection != oldWidget.selection) {
+      oldWidget.selection?.removeListener(_onSelection);
+      widget.selection?.addListener(_onSelection);
+    }
+    if (widget.index != oldWidget.index) _onSelection();
   }
 
   @override
   void dispose() {
+    widget.selection?.removeListener(_onSelection);
     _position.dispose();
     _pop.dispose();
     _icons.dispose();
@@ -82,10 +116,14 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
       _position.value = index.toDouble();
       return;
     }
-    _position.animateTo(
-      index.toDouble(),
-      duration: _snapTime,
-      curve: kPopCurve,
+    _position.animateWith(
+      SpringSimulation(
+        _spring,
+        _position.value,
+        index.toDouble(),
+        _position.velocity.clamp(-10.0, 10.0),
+        snapToEnd: true,
+      ),
     );
   }
 
@@ -116,7 +154,7 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
 
   void _start(PointerDownEvent event, double width) {
     if (_held || event.buttons != kPrimaryButton) return;
-    setState(() => _pointer = event.pointer);
+    _pointer = event.pointer;
     _nearest = widget.index;
     _track(event, width);
     if (_disableAnimations) return;
@@ -131,7 +169,7 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
   void _end(PointerEvent event, double width, {bool cancel = false}) {
     if (event.pointer != _pointer) return;
     if (!cancel) _track(event, width);
-    setState(() => _pointer = null);
+    _pointer = null;
     if (!_disableAnimations) {
       _pop.animateTo(
         0,
@@ -141,8 +179,11 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
       _icons.reverse();
     }
     final target = cancel ? widget.index : _nearest;
-    _snap(target);
-    if (!cancel && target != widget.index) widget.onChanged(target);
+    if (target == widget.index) {
+      _snap(target);
+    } else {
+      widget.onChanged(target);
+    }
   }
 
   @override
@@ -209,8 +250,13 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
     final left = n * width;
     final blend = _icons.value;
 
-    final scaleX = 1 + .25 * _pop.value;
-    final scaleY = 1 + .32 * _pop.value;
+    final speed = (_position.velocity.abs() / 10).clamp(0.0, 1.0);
+    final swell = .07 * _pop.value;
+    final scaleX = 1 + swell + (.11 - swell) * speed;
+    final scaleY = 1 + swell + (.06 - swell) * speed;
+
+    Color color(int i) =>
+        Color.lerp(_muted, _ink, (1 - (n - i).abs()).clamp(0.0, 1.0))!;
 
     // Magnify around each glyph's centre. Fading at the rim keeps an icon
     // straddling two tabs from being cut in half or painted twice.
@@ -227,7 +273,7 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
           child: Transform.scale(
             scaleX: base + (scaleX - base) * mix,
             scaleY: base + (scaleY - base) * mix,
-            child: Icon(widget.items[i].icon, size: 22, color: _ink),
+            child: Icon(widget.items[i].icon, size: 22, color: color(i)),
           ),
         ),
       );
@@ -243,6 +289,7 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
           bottom: 0,
           width: width,
           child: Transform.scale(
+            key: const ValueKey('dock-lens'),
             scaleX: scaleX,
             scaleY: scaleY,
             child: _Glass(blend: blend),
@@ -251,7 +298,7 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
         Row(
           children: [
             for (var i = 0; i < widget.items.length; i++)
-              Expanded(child: _tab(i, icon(i))),
+              Expanded(child: _tab(i, icon(i), color(i))),
           ],
         ),
         // The copy moves in the opposite direction within the lens, so
@@ -288,7 +335,7 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
     );
   }
 
-  Widget _tab(int i, Widget icon) {
+  Widget _tab(int i, Widget icon, Color color) {
     final item = widget.items[i];
     final selected = i == widget.index;
     return Semantics(
@@ -305,7 +352,7 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
           Positioned(
             bottom: 5,
             child: AnimatedOpacity(
-              opacity: _held && !_disableAnimations ? 0 : (selected ? 1 : .55),
+              opacity: _held && !_disableAnimations ? 0 : 1,
               duration: _disableAnimations
                   ? Duration.zero
                   : const Duration(milliseconds: 150),
@@ -313,8 +360,8 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
                 item.label,
                 textScaler: MediaQuery.textScalerOf(context)
                     .clamp(maxScaleFactor: 1.3),
-                style: const TextStyle(
-                  color: _ink,
+                style: TextStyle(
+                  color: color,
                   fontSize: 10,
                   height: 1.2,
                   fontWeight: FontWeight.w500,

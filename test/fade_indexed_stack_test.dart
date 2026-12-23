@@ -39,17 +39,28 @@ void main() {
     ),
   );
 
-  double opacity(WidgetTester t) =>
-      t.widget<FadeTransition>(find.byType(FadeTransition)).opacity.value;
-  Offset offset(WidgetTester t) =>
-      t.widget<SlideTransition>(find.byType(SlideTransition)).position.value;
+  Finder tab(int index) => find.byWidgetPredicate(
+    (widget) => widget is _Counter && widget.tab == index,
+  );
+  double opacity(WidgetTester t, int index) => t
+      .widget<FadeTransition>(
+        find.ancestor(of: tab(index), matching: find.byType(FadeTransition)),
+      )
+      .opacity
+      .value;
+  double scale(WidgetTester t, int index) => t
+      .widget<ScaleTransition>(
+        find.ancestor(of: tab(index), matching: find.byType(ScaleTransition)),
+      )
+      .scale
+      .value;
 
   testWidgets('only the selected tab is painted, interactive and ticking', (
     t,
   ) async {
     await render(t, 0);
-    expect(opacity(t), 1);
-    expect(offset(t), Offset.zero);
+    expect(opacity(t, 0), 1);
+    expect(scale(t, 0), 1);
     expect(find.byType(_Counter), findsOneWidget);
     final tabs = find.byType(_Counter, skipOffstage: false);
     expect(tabs, findsNWidgets(4));
@@ -65,45 +76,75 @@ void main() {
     expect(find.text('0:1'), findsOneWidget);
   });
 
-  testWidgets('a 220 ms entrance keeps the previous tab state alive', (
+  testWidgets('240 ms crossfade scales both retained pages in place', (
     t,
   ) async {
     await render(t, 0);
-    final state = t.state(find.byType(_Counter));
+    final state = t.state(tab(0));
     await t.tap(find.text('0:0'));
     await t.pump();
     await render(t, 1);
-    expect(opacity(t), 0);
-    expect(offset(t), const Offset(0, 0.015));
-    await t.pump(const Duration(milliseconds: 110));
-    final half = Curves.easeOutCubic.transform(0.5);
-    expect(opacity(t), closeTo(half, 0.001));
-    expect(offset(t).dy, closeTo(0.015 * (1 - half), 0.0001));
-    await t.pumpAndSettle();
-    expect(opacity(t), 1);
-    expect(offset(t), Offset.zero);
+    expect(opacity(t, 0), 1);
+    expect(opacity(t, 1), 0);
+    expect(scale(t, 1), .985);
+    expect(find.byType(SlideTransition), findsNothing);
+    await t.pump(const Duration(milliseconds: 120));
+    final half = Curves.easeOutCubic.transform(.5);
+    expect(opacity(t, 1), closeTo(half, .001));
+    expect(scale(t, 1), closeTo(.985 + .015 * half, .0001));
+    expect(opacity(t, 0), closeTo(1 - Curves.easeOutQuad.transform(.5), .001));
+    expect(scale(t, 0), inInclusiveRange(.99, 1));
+    expect(t.getCenter(tab(0)), t.getCenter(tab(1)));
+    expect(find.text('0:1').hitTestable(), findsNothing);
     expect(find.text('1:0').hitTestable(), findsOneWidget);
+    await t.pump(const Duration(milliseconds: 120));
+    expect(opacity(t, 1), 1);
+    expect(opacity(t, 0), 0);
+    expect(scale(t, 1), 1);
+    // Flutter completes its interpolation on the first tick after duration.
+    await t.pump(const Duration(milliseconds: 1));
+    expect(find.byType(_Counter), findsOneWidget);
     await render(t, 0);
     await t.pumpAndSettle();
-    expect(t.state(find.byType(_Counter)), same(state));
+    expect(t.state(tab(0)), same(state));
     expect(find.text('0:1'), findsOneWidget);
   });
 
-  testWidgets(
-    'rapid selection restarts one transition and settles on the last tab',
-    (t) async {
-      await render(t, 0);
-      for (final index in [1, 2, 0, 3]) {
-        await render(t, index);
-        expect(opacity(t), 0);
-        await t.pump(const Duration(milliseconds: 32));
-        expect(opacity(t), inExclusiveRange(0, 1));
-      }
-      await t.pumpAndSettle();
-      expect(find.text('3:0').hitTestable(), findsOneWidget);
-      expect(t.takeException(), isNull);
-    },
-  );
+  testWidgets('reversal continues from the in-flight opacity and scale', (
+    t,
+  ) async {
+    await render(t, 0);
+    await render(t, 1);
+    await t.pump(const Duration(milliseconds: 60));
+    final before = [
+      for (final i in [0, 1]) (opacity(t, i), scale(t, i)),
+    ];
+    await render(t, 0);
+    for (final i in [0, 1]) {
+      expect((opacity(t, i), scale(t, i)), before[i]);
+    }
+    await t.pumpAndSettle();
+    expect(tab(0), findsOneWidget);
+    expect(tab(1), findsNothing);
+  });
+
+  testWidgets('rapid selections never stack a third page or blank the view', (
+    t,
+  ) async {
+    await render(t, 0);
+    for (final index in [1, 2, 0, 3]) {
+      await render(t, index);
+      expect(find.byType(_Counter), findsNWidgets(2));
+      final fades = t.widgetList<FadeTransition>(find.byType(FadeTransition));
+      expect(fades.any((fade) => fade.opacity.value > .45), isTrue);
+      await t.pump(const Duration(milliseconds: 32));
+      expect(opacity(t, index), inExclusiveRange(0, 1));
+    }
+    await t.pumpAndSettle();
+    expect(find.byType(_Counter), findsOneWidget);
+    expect(find.text('3:0').hitTestable(), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
 
   testWidgets(
     'reduced motion finishes an ongoing switch and skips later ones',
@@ -112,10 +153,10 @@ void main() {
       await render(t, 2);
       await t.pump(const Duration(milliseconds: 40));
       await render(t, 2, disabled: true);
-      expect(opacity(t), 1);
+      expect(opacity(t, 2), 1);
       await render(t, 3, disabled: true);
-      expect(opacity(t), 1);
-      expect(offset(t), Offset.zero);
+      expect(opacity(t, 3), 1);
+      expect(scale(t, 3), 1);
       expect(find.text('3:0').hitTestable(), findsOneWidget);
       expect(t.binding.transientCallbackCount, 0);
     },
@@ -136,8 +177,8 @@ void main() {
     await t.pumpWidget(stack(0));
     await t.pumpWidget(stack(1));
     await t.pump(const Duration(milliseconds: 100));
-    expect(opacity(t), closeTo(0.25, 0.001));
+    expect(opacity(t, 1), closeTo(0.25, 0.001));
     await t.pumpAndSettle();
-    expect(opacity(t), 1);
+    expect(opacity(t, 1), 1);
   });
 }

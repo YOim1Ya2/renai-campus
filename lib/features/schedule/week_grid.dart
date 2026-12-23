@@ -115,109 +115,211 @@ class _WeekHeader extends StatelessWidget {
   }
 }
 
-class _WeekGrid extends StatefulWidget {
+class _WeekPager extends StatefulWidget {
+  const _WeekPager({
+    super.key,
+    required this.week,
+    required this.count,
+    required this.onSelect,
+    required this.buildWeek,
+  });
+
+  final int week;
+  final int count;
+  final ValueChanged<int> onSelect;
+  final Widget Function(int week) buildWeek;
+
+  @override
+  State<_WeekPager> createState() => _WeekPagerState();
+}
+
+class _WeekPagerState extends State<_WeekPager> {
+  late final _pages = PageController(
+    initialPage: widget.week - 1,
+    keepPage: false,
+  );
+  bool _reduced = false;
+  double _drag = 0;
+  double _start = 0;
+  bool _cancelled = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _reduced = MediaQuery.disableAnimationsOf(context);
+    if (_reduced && _pages.hasClients) _settle();
+  }
+
+  @override
+  void didUpdateWidget(_WeekPager oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.week != widget.week) _settle();
+  }
+
+  @override
+  void dispose() {
+    _pages.dispose();
+    super.dispose();
+  }
+
+  // Only the requested week drives the toolbar. Intermediate pages during
+  // a long jump must never overwrite the target of a subsequent tap.
+  void _settle() {
+    final page = widget.week - 1;
+    if (_reduced) {
+      _pages.jumpToPage(page);
+    } else {
+      _pages.animateToPage(
+        page,
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOutCubic,
+      );
+    }
+  }
+
+  void _updateDrag(DragUpdateDetails event) {
+    _drag += event.delta.dx;
+    if (_reduced) return;
+    final position = _pages.position;
+    _pages.jumpTo(
+      (_start - _drag).clamp(
+        position.minScrollExtent,
+        position.maxScrollExtent,
+      ),
+    );
+  }
+
+  void _finishSwipe(DragEndDetails event) {
+    if (_cancelled) {
+      _settle();
+      return;
+    }
+    final speed = event.primaryVelocity ?? 0;
+    final direction = speed.abs() >= 260
+        ? speed
+        : _drag.abs() >= 40
+        ? _drag
+        : 0;
+    final origin = (_start / _pages.position.viewportDimension).round() + 1;
+    final target = (origin - direction.sign.toInt()).clamp(1, widget.count);
+    if (target == widget.week) {
+      _settle();
+    } else {
+      widget.onSelect(target);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ClipRect(
+    // An accepted horizontal drag also receives onDragEnd for pointer
+    // cancellation. In that case return to the last committed week.
+    child: Listener(
+      onPointerCancel: (_) => _cancelled = true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onHorizontalDragStart: (_) {
+          _cancelled = false;
+          _start = _pages.offset;
+          _drag = 0;
+        },
+        onHorizontalDragUpdate: _updateDrag,
+        onHorizontalDragEnd: _finishSwipe,
+        child: PageView.builder(
+          controller: _pages,
+          // Keep the existing short swipe threshold and use the same easing
+          // on release as for the toolbar and picker.
+          physics: const NeverScrollableScrollPhysics(),
+          pageSnapping: false,
+          itemCount: widget.count,
+          itemBuilder: (_, index) => widget.buildWeek(index + 1),
+        ),
+      ),
+    ),
+  );
+}
+
+class _WeekGrid extends StatelessWidget {
   const _WeekGrid({
     required this.courses,
     required this.slots,
     required this.bottom,
-    required this.onSwipe,
     required this.onCourse,
   });
 
   final List<Course> courses;
   final List<ScheduleSlot> slots;
   final double bottom;
-  final ValueChanged<int> onSwipe;
   final ValueChanged<Course> onCourse;
 
   @override
-  State<_WeekGrid> createState() => _WeekGridState();
-}
-
-class _WeekGridState extends State<_WeekGrid> {
-  double _drag = 0;
-
-  void _finishSwipe(DragEndDetails event) {
-    final speed = event.primaryVelocity ?? 0;
-    if (_drag.abs() < 40 && speed.abs() < 260) return;
-    final direction = speed.abs() >= 260 ? speed : _drag;
-    widget.onSwipe(direction < 0 ? 1 : -1);
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final blocks = CourseBlock.layout(widget.courses);
+    final blocks = CourseBlock.layout(courses);
     final rows = blocks.any((block) => block.end > 10) ? 12 : 10;
-    return GestureDetector(
+    return LayoutBuilder(
       key: const ValueKey('schedule-grid'),
-      behavior: HitTestBehavior.opaque,
-      onHorizontalDragStart: (_) => _drag = 0,
-      onHorizontalDragUpdate: (event) => _drag += event.delta.dx,
-      onHorizontalDragEnd: _finishSwipe,
-      child: LayoutBuilder(
-        builder: (context, bounds) {
-          final dayWidth = (bounds.maxWidth - _axisWidth) / 7;
-          return SingleChildScrollView(
-            padding: EdgeInsets.only(bottom: widget.bottom),
-            child: SizedBox(
-              height: rows * CourseBlock.rowHeight,
-              child: CustomPaint(
-                painter: const _GridLines(),
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
+      builder: (context, bounds) {
+        final dayWidth = (bounds.maxWidth - _axisWidth) / 7;
+        return SingleChildScrollView(
+          primary: false,
+          padding: EdgeInsets.only(bottom: bottom),
+          child: SizedBox(
+            height: rows * CourseBlock.rowHeight,
+            child: CustomPaint(
+              painter: const _GridLines(),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  Positioned(
+                    left: 0,
+                    top: 0,
+                    width: _axisWidth,
+                    child: Column(
+                      children: [
+                        for (var n = 1; n <= rows; n++)
+                          _Period(
+                            number: n,
+                            range: ScheduleSlot.rangeFor(slots, [n]),
+                          ),
+                      ],
+                    ),
+                  ),
+                  for (final block in blocks)
                     Positioned(
-                      left: 0,
-                      top: 0,
-                      width: _axisWidth,
-                      child: Column(
-                        children: [
-                          for (var n = 1; n <= rows; n++)
-                            _Period(
-                              number: n,
-                              range: ScheduleSlot.rangeFor(widget.slots, [n]),
-                            ),
-                        ],
+                      left:
+                          _axisWidth +
+                          (block.course.day - 1 + block.lane / block.lanes) *
+                              dayWidth +
+                          CourseBlock.gap,
+                      width: math.max(
+                        0,
+                        dayWidth / block.lanes - 2 * CourseBlock.gap,
+                      ),
+                      top: block.top,
+                      height: block.height,
+                      child: _CourseTile(
+                        block: block,
+                        onTap: () => onCourse(block.course),
                       ),
                     ),
-                    for (final block in blocks)
-                      Positioned(
-                        left:
-                            _axisWidth +
-                            (block.course.day - 1 + block.lane / block.lanes) *
-                                dayWidth +
-                            CourseBlock.gap,
-                        width: math.max(
-                          0,
-                          dayWidth / block.lanes - 2 * CourseBlock.gap,
-                        ),
-                        top: block.top,
-                        height: block.height,
-                        child: _CourseTile(
-                          block: block,
-                          onTap: () => widget.onCourse(block.course),
-                        ),
-                      ),
-                    if (blocks.isEmpty)
-                      const Center(
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(color: _paper),
-                          child: Padding(
-                            padding: EdgeInsets.all(12),
-                            child: Text(
-                              '本周无排课',
-                              style: TextStyle(color: _muted, fontSize: 14),
-                            ),
+                  if (blocks.isEmpty)
+                    const Center(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(color: _paper),
+                        child: Padding(
+                          padding: EdgeInsets.all(12),
+                          child: Text(
+                            '本周无排课',
+                            style: TextStyle(color: _muted, fontSize: 14),
                           ),
                         ),
                       ),
-                  ],
-                ),
+                    ),
+                ],
               ),
             ),
-          );
-        },
-      ),
+          ),
+        );
+      },
     );
   }
 }

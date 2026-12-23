@@ -21,7 +21,7 @@ class HomeShell extends StatefulWidget {
 }
 
 class _HomeShellState extends State<HomeShell> {
-  int _index = 0;
+  final _index = ValueNotifier(0);
   bool _expiryDialogOpen = false;
 
   AppState get state => widget.state;
@@ -34,6 +34,7 @@ class _HomeShellState extends State<HomeShell> {
 
   @override
   void dispose() {
+    _index.dispose();
     state.removeListener(_onState);
     super.dispose();
   }
@@ -72,7 +73,7 @@ class _HomeShellState extends State<HomeShell> {
     }
   }
 
-  void _selectTab(int index) => setState(() => _index = index);
+  void _selectTab(int index) => _index.value = index;
 
   void _openTodayDestination(TodayDestination destination) {
     switch (destination) {
@@ -100,21 +101,29 @@ class _HomeShellState extends State<HomeShell> {
   @override
   Widget build(BuildContext context) {
     final pages = [
-      TodayScreen(
-        state: state,
-        active: _index == 0,
-        onOpen: _openTodayDestination,
-      ),
       TimetableScreen(state: state),
       CampusScreen(state: state),
       SettingsScreen(state: state),
     ];
     return Scaffold(
       extendBody: true,
-      body: FadeIndexedStack(index: _index, children: pages),
+      body: ValueListenableBuilder<int>(
+        valueListenable: _index,
+        builder: (context, index, _) => FadeIndexedStack(
+          index: index,
+          children: [
+            TodayScreen(
+              state: state,
+              active: index == 0,
+              onOpen: _openTodayDestination,
+            ),
+            ...pages,
+          ],
+        ),
+      ),
       bottomNavigationBar: ExpressDock(
-        dock: PrismLiquidDock(
-          index: _index,
+        dock: PrismLiquidDock.controlled(
+          selection: _index,
           onChanged: _selectTab,
           items: const [
             (icon: Icons.today_outlined, label: '今日'),

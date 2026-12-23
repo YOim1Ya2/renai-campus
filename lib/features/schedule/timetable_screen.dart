@@ -220,6 +220,7 @@ class _TimetableScreenState extends State<TimetableScreen> {
     final schedule = state.schedule;
     final term = _term;
     final week = _weekShown;
+    final maxWeek = _maxWeek;
     final away = term != state.defaultSemester || week != state.currentWeek;
     final bottom = math.max(100.0, MediaQuery.paddingOf(context).bottom + 8);
     return Material(
@@ -245,25 +246,33 @@ class _TimetableScreenState extends State<TimetableScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Row(
-                              children: [
-                                Flexible(
-                                  child: Text(
-                                    '第 $week 周',
-                                    maxLines: 1,
-                                    style: const TextStyle(
-                                      fontSize: 22,
-                                      height: 1.25,
-                                      fontWeight: FontWeight.w800,
-                                      color: _ink,
+                            SizedBox(
+                              height:
+                                  MediaQuery.textScalerOf(context).scale(22) *
+                                  1.25,
+                              child: Row(
+                                children: [
+                                  Flexible(
+                                    child: FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: Text(
+                                        '第 $week 周',
+                                        maxLines: 1,
+                                        style: const TextStyle(
+                                          fontSize: 22,
+                                          height: 1.25,
+                                          fontWeight: FontWeight.w800,
+                                          color: _ink,
+                                        ),
+                                      ),
                                     ),
                                   ),
-                                ),
-                                const Icon(
-                                  Icons.arrow_drop_down_rounded,
-                                  color: _ink,
-                                ),
-                              ],
+                                  const Icon(
+                                    Icons.arrow_drop_down_rounded,
+                                    color: _ink,
+                                  ),
+                                ],
+                              ),
                             ),
                             Text(
                               '${term.label}${schedule != null && !state.hasSession ? ' · 离线' : ''}',
@@ -279,6 +288,24 @@ class _TimetableScreenState extends State<TimetableScreen> {
                       ),
                     ),
                   ),
+                  if (schedule != null) ...[
+                    IconButton(
+                      key: const ValueKey('schedule-previous-week'),
+                      tooltip: '上一周',
+                      onPressed: week > 1
+                          ? () => _selectWeek(_weekShown - 1)
+                          : null,
+                      icon: const Icon(Icons.chevron_left_rounded),
+                    ),
+                    IconButton(
+                      key: const ValueKey('schedule-next-week'),
+                      tooltip: '下一周',
+                      onPressed: week < maxWeek
+                          ? () => _selectWeek(_weekShown + 1)
+                          : null,
+                      icon: const Icon(Icons.chevron_right_rounded),
+                    ),
+                  ],
                   IconButton(
                     key: const ValueKey('schedule-current-term'),
                     tooltip: '回到本周',
@@ -321,23 +348,36 @@ class _TimetableScreenState extends State<TimetableScreen> {
                   ],
                 ),
               )
-            else ...[
-              _WeekHeader(
-                semester: schedule.semester,
-                week: week,
-                now: state.now(),
-                isCurrentWeek: !away,
-              ),
+            else
               Expanded(
-                child: _WeekGrid(
-                  courses: schedule.coursesFor(week: week),
-                  slots: state.slots,
-                  bottom: bottom,
-                  onSwipe: (delta) => _selectWeek(week + delta),
-                  onCourse: _showCourse,
+                child: _WeekPager(
+                  key: ValueKey((term, maxWeek)),
+                  week: week,
+                  count: maxWeek,
+                  onSelect: _selectWeek,
+                  buildWeek: (pageWeek) => Column(
+                    key: ValueKey('schedule-page-$pageWeek'),
+                    children: [
+                      _WeekHeader(
+                        semester: schedule.semester,
+                        week: pageWeek,
+                        now: state.now(),
+                        isCurrentWeek:
+                            term == state.defaultSemester &&
+                            pageWeek == state.currentWeek,
+                      ),
+                      Expanded(
+                        child: _WeekGrid(
+                          courses: schedule.coursesFor(week: pageWeek),
+                          slots: state.slots,
+                          bottom: bottom,
+                          onCourse: _showCourse,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
-            ],
           ],
         ),
       ),

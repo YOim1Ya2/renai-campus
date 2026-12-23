@@ -56,6 +56,7 @@ void main() {
     room: '东楼201',
     rawWeeks: '第2周',
   );
+  const nextLesson = Course(day: 4, name: '大学物理', sections: [1, 2], weeks: [3]);
   late _ScheduleState state;
 
   setUp(() async {
@@ -139,6 +140,119 @@ void main() {
     for (final text in ['东楼201', '任课教师', '第2周']) {
       expect(find.text(text), findsOneWidget);
     }
+  });
+
+  testWidgets(
+    'week buttons slide dates and lessons together in both directions',
+    (t) async {
+      await render(t, lessons: const [lesson, nextLesson]);
+      final picker = key('schedule-week-picker');
+      final controls = t.getRect(picker);
+      final width = t.getSize(key('schedule-grid')).width;
+      for (final forward in [true, false]) {
+        final from = forward ? 2 : 3;
+        final to = forward ? 3 : 2;
+        final oldPage = key('schedule-page-$from');
+        final newPage = key('schedule-page-$to');
+        final button = key(
+          forward ? 'schedule-next-week' : 'schedule-previous-week',
+        );
+        await t.tap(button);
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 125));
+        expect(find.text('第 $to 周'), findsOneWidget);
+        expect(t.getRect(picker), controls);
+        final progress = Curves.easeOutCubic.transform(.5);
+        final distance = forward ? width : -width;
+        expect(t.getTopLeft(oldPage).dx, closeTo(-distance * progress, .01));
+        expect(
+          t.getTopLeft(newPage).dx,
+          closeTo(distance * (1 - progress), .01),
+        );
+        for (final page in [oldPage, newPage]) {
+          final x = t.getTopLeft(page).dx;
+          final monday = find.descendant(of: page, matching: key('weekday-1'));
+          final grid = find.descendant(
+            of: page,
+            matching: key('schedule-grid'),
+          );
+          expect(t.getTopLeft(monday).dx, closeTo(x + 40, .01));
+          expect(t.getTopLeft(grid).dx, closeTo(x, .01));
+        }
+        await t.pump(const Duration(milliseconds: 125));
+        expect(t.getTopLeft(newPage).dx, closeTo(0, .01));
+        await t.pumpAndSettle();
+        expect(oldPage, findsNothing);
+        expect(
+          find.text(forward ? nextLesson.name : lesson.name),
+          findsOneWidget,
+        );
+        expect(
+          find.text(forward ? lesson.name : nextLesson.name),
+          findsNothing,
+        );
+      }
+      expect(state.refreshes, isEmpty);
+    },
+  );
+
+  testWidgets('rapid taps retarget the moving grid without losing a week', (
+    t,
+  ) async {
+    await render(
+      t,
+      lessons: const [
+        lesson,
+        Course(name: '线性代数', day: 2, sections: [2], weeks: [5]),
+      ],
+    );
+    for (var week = 3; week <= 5; week++) {
+      await t.tap(key('schedule-next-week'));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 36));
+      expect(find.text('第 $week 周'), findsOneWidget);
+      expect(key('schedule-grid'), findsWidgets);
+    }
+    await t.pumpAndSettle();
+    expect(key('schedule-grid'), findsOneWidget);
+    expect(key('schedule-page-5'), findsOneWidget);
+    expect(find.text('线性代数'), findsOneWidget);
+    expect(t.getTopLeft(key('schedule-grid')).dx, 0);
+    expect(state.refreshes, isEmpty);
+  });
+
+  testWidgets('date row follows the finger and a cancelled drag snaps back', (
+    t,
+  ) async {
+    await render(t);
+    final drag = await t.startGesture(t.getCenter(key('weekday-4')));
+    await drag.moveBy(const Offset(-30, 0));
+    await drag.moveBy(const Offset(-80, 0));
+    await t.pump();
+    expect(t.getTopLeft(key('schedule-page-2')).dx, lessThan(0));
+    expect(t.getTopLeft(key('schedule-page-3')).dx, greaterThan(0));
+    await drag.cancel();
+    await t.pumpAndSettle();
+    expect(find.text('第 2 周'), findsOneWidget);
+    expect(t.getTopLeft(key('schedule-page-2')).dx, 0);
+    expect(key('schedule-page-3'), findsNothing);
+  });
+
+  testWidgets('reduced motion switches the week in a single frame', (t) async {
+    state.show(state.defaultSemester, [lesson, nextLesson]);
+    await t.pumpWidget(
+      MediaQuery(
+        data: const MediaQueryData(disableAnimations: true),
+        child: RenaiApp(state: state),
+      ),
+    );
+    await tap(t, find.text('课表'));
+    await t.tap(key('schedule-next-week'));
+    await t.pump();
+    expect(find.text('第 3 周'), findsOneWidget);
+    expect(find.text(nextLesson.name), findsOneWidget);
+    expect(find.text(lesson.name), findsNothing);
+    expect(t.getTopLeft(key('schedule-page-3')).dx, 0);
   });
 
   testWidgets(
