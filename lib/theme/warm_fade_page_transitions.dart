@@ -9,7 +9,7 @@ class WarmFadePageTransitionsBuilder extends PageTransitionsBuilder {
   // until its reverse animation finishes.
   @override
   Duration get transitionDuration =>
-      disableAnimations ? Duration.zero : super.transitionDuration;
+      disableAnimations ? Duration.zero : const Duration(milliseconds: 160);
 
   @override
   Widget buildTransitions<T>(
@@ -67,9 +67,6 @@ class _WarmFadeTransitionState extends State<WarmFadeTransition> {
   @override
   Widget build(BuildContext context) => FadeTransition(
     opacity: _progress,
-    child: ScaleTransition(
-      scale: Tween<double>(begin: 0.985, end: 1).animate(_progress),
-      child: widget.child,
-    ),
+    child: widget.child,
   );
 }

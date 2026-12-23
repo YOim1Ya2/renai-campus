@@ -2,20 +2,14 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart' show kPrimaryButton;
-import 'package:flutter/physics.dart';
 import 'package:flutter/scheduler.dart' show SchedulerBinding;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-const kPopCurve = Cubic(0.23, 1.42, 0.35, 1.0);
 const _ink = Color(0xFF181816);
 const _pill = BorderRadius.all(Radius.circular(55));
 const _trackTime = Duration(milliseconds: 65);
 const _muted = Color(0xFF6E6C66);
-final _spring = SpringDescription.withDurationAndBounce(
-  duration: const Duration(milliseconds: 240),
-  bounce: .18,
-);
 
 class PrismLiquidDock extends StatefulWidget {
   const PrismLiquidDock({
@@ -55,15 +49,11 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
     value: widget.index.toDouble(),
     animationBehavior: AnimationBehavior.normal,
   );
-  late final _pop = AnimationController.unbounded(
-    vsync: this,
-    animationBehavior: AnimationBehavior.normal,
-  );
   late final _icons = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 180),
   );
-  late final _motion = Listenable.merge([_position, _pop, _icons]);
+  late final _motion = Listenable.merge([_position, _icons]);
   int? _pointer;
   int _nearest = 0;
   double _target = 0;
@@ -87,7 +77,6 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
     _disableAnimations = MediaQuery.disableAnimationsOf(context);
     if (_disableAnimations) {
       _position.value = widget.index.toDouble();
-      _pop.value = 0;
       _icons.value = 0;
     }
   }
@@ -106,7 +95,6 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
   void dispose() {
     widget.selection?.removeListener(_onSelection);
     _position.dispose();
-    _pop.dispose();
     _icons.dispose();
     super.dispose();
   }
@@ -116,14 +104,10 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
       _position.value = index.toDouble();
       return;
     }
-    _position.animateWith(
-      SpringSimulation(
-        _spring,
-        _position.value,
-        index.toDouble(),
-        _position.velocity.clamp(-10.0, 10.0),
-        snapToEnd: true,
-      ),
+    _position.animateTo(
+      index.toDouble(),
+      duration: const Duration(milliseconds: 160),
+      curve: Curves.easeOutCubic,
     );
   }
 
@@ -158,11 +142,6 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
     _nearest = widget.index;
     _track(event, width);
     if (_disableAnimations) return;
-    _pop.animateTo(
-      1,
-      duration: const Duration(milliseconds: 360),
-      curve: kPopCurve,
-    );
     _icons.forward();
   }
 
@@ -171,11 +150,6 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
     if (!cancel) _track(event, width);
     _pointer = null;
     if (!_disableAnimations) {
-      _pop.animateTo(
-        0,
-        duration: const Duration(milliseconds: 350),
-        curve: kPopCurve,
-      );
       _icons.reverse();
     }
     final target = cancel ? widget.index : _nearest;
@@ -245,13 +219,12 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
   }
 
   Widget _trackView(double width) {
-    // Bound spring overshoot at the two ends of the dock.
-    final n = _position.value.clamp(-.08, 3.08);
+    final n = _position.value;
     final left = n * width;
     final blend = _icons.value;
 
-    final speed = (_position.velocity.abs() / 10).clamp(0.0, 1.0);
-    final swell = .07 * _pop.value;
+    final speed = _held ? (_position.velocity.abs() / 10).clamp(0.0, 1.0) : 0.0;
+    final swell = .07 * blend;
     final scaleX = 1 + swell + (.11 - swell) * speed;
     final scaleY = 1 + swell + (.06 - swell) * speed;
 

@@ -21,6 +21,7 @@ class HomeShell extends StatefulWidget {
 }
 
 class _HomeShellState extends State<HomeShell> {
+  final _express = GlobalKey<ExpressDockState>();
   final _index = ValueNotifier(0);
   bool _expiryDialogOpen = false;
 
@@ -79,10 +80,8 @@ class _HomeShellState extends State<HomeShell> {
     switch (destination) {
       case TodayDestination.timetable:
         _selectTab(1);
-      case TodayDestination.campus:
-        _selectTab(2);
-      case TodayDestination.settings:
-        _selectTab(3);
+      case TodayDestination.express:
+        _express.currentState?.open();
       case TodayDestination.grades:
       case TodayDestination.exams:
         Navigator.of(context).push<void>(
@@ -122,6 +121,7 @@ class _HomeShellState extends State<HomeShell> {
         ),
       ),
       bottomNavigationBar: ExpressDock(
+        key: _express,
         dock: PrismLiquidDock.controlled(
           selection: _index,
           onChanged: _selectTab,

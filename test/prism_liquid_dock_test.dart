@@ -50,8 +50,8 @@ void main() {
     await tester.tap(find.text('课表'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 52));
-    expect(scale(0), inInclusiveRange(1.06, 1.12));
-    expect(scale(0), greaterThan(scale(1)));
+    expect(scale(0), 1);
+    expect(scale(1), 1);
     expect(labelColor('课表'), isNot(anyOf(selected, muted)));
     expect(
       tester.widgetList<Icon>(find.byType(Icon)).elementAt(1).color,

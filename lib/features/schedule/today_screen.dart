@@ -16,8 +16,7 @@ enum TodayDestination {
   timetable('完整课表', Icons.grid_view_outlined),
   grades('成绩查询', Icons.assessment_outlined),
   exams('考试安排', Icons.event_note_outlined),
-  campus('校园服务', Icons.account_balance_outlined),
-  settings('应用设置', Icons.settings_outlined);
+  express('快递取件', Icons.inventory_2_outlined);
 
   const TodayDestination(this.label, this.icon);
   final String label;
@@ -94,7 +93,7 @@ class _TodayScreenState extends State<TodayScreen> {
     return SafeArea(
       bottom: false,
       child: SingleChildScrollView(
-        padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom + 4),
+        padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 720),
@@ -108,7 +107,7 @@ class _TodayScreenState extends State<TodayScreen> {
                   refresh: () => state.refreshSchedule(),
                 ),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 10, 20, 16),
+                  padding: const EdgeInsets.fromLTRB(20, 10, 20, 12),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -145,8 +144,6 @@ class _TodayScreenState extends State<TodayScreen> {
                     ],
                   ),
                 ),
-                if (schedule != null && schedule.notes.isNotEmpty)
-                  PracticeNoticeBanner(notes: schedule.notes),
               ],
             ),
           ),

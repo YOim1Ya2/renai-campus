@@ -48,19 +48,11 @@ void main() {
       )
       .opacity
       .value;
-  double scale(WidgetTester t, int index) => t
-      .widget<ScaleTransition>(
-        find.ancestor(of: tab(index), matching: find.byType(ScaleTransition)),
-      )
-      .scale
-      .value;
-
   testWidgets('only the selected tab is painted, interactive and ticking', (
     t,
   ) async {
     await render(t, 0);
     expect(opacity(t, 0), 1);
-    expect(scale(t, 0), 1);
     expect(find.byType(_Counter), findsOneWidget);
     final tabs = find.byType(_Counter, skipOffstage: false);
     expect(tabs, findsNWidgets(4));
@@ -76,9 +68,7 @@ void main() {
     expect(find.text('0:1'), findsOneWidget);
   });
 
-  testWidgets('240 ms crossfade scales both retained pages in place', (
-    t,
-  ) async {
+  testWidgets('160 ms crossfade retains pages without transforms', (t) async {
     await render(t, 0);
     final state = t.state(tab(0));
     await t.tap(find.text('0:0'));
@@ -86,21 +76,19 @@ void main() {
     await render(t, 1);
     expect(opacity(t, 0), 1);
     expect(opacity(t, 1), 0);
-    expect(scale(t, 1), .985);
+    expect(find.byType(ScaleTransition), findsNothing);
+    expect(TickerMode.valuesOf(t.element(tab(0))).enabled, isFalse);
     expect(find.byType(SlideTransition), findsNothing);
-    await t.pump(const Duration(milliseconds: 120));
+    await t.pump(const Duration(milliseconds: 80));
     final half = Curves.easeOutCubic.transform(.5);
     expect(opacity(t, 1), closeTo(half, .001));
-    expect(scale(t, 1), closeTo(.985 + .015 * half, .0001));
     expect(opacity(t, 0), closeTo(1 - Curves.easeOutQuad.transform(.5), .001));
-    expect(scale(t, 0), inInclusiveRange(.99, 1));
     expect(t.getCenter(tab(0)), t.getCenter(tab(1)));
     expect(find.text('0:1').hitTestable(), findsNothing);
     expect(find.text('1:0').hitTestable(), findsOneWidget);
-    await t.pump(const Duration(milliseconds: 120));
+    await t.pump(const Duration(milliseconds: 80));
     expect(opacity(t, 1), 1);
     expect(opacity(t, 0), 0);
-    expect(scale(t, 1), 1);
     // Flutter completes its interpolation on the first tick after duration.
     await t.pump(const Duration(milliseconds: 1));
     expect(find.byType(_Counter), findsOneWidget);
@@ -110,18 +98,16 @@ void main() {
     expect(find.text('0:1'), findsOneWidget);
   });
 
-  testWidgets('reversal continues from the in-flight opacity and scale', (
-    t,
-  ) async {
+  testWidgets('reversal continues from the in-flight opacity', (t) async {
     await render(t, 0);
     await render(t, 1);
     await t.pump(const Duration(milliseconds: 60));
     final before = [
-      for (final i in [0, 1]) (opacity(t, i), scale(t, i)),
+      for (final i in [0, 1]) opacity(t, i),
     ];
     await render(t, 0);
     for (final i in [0, 1]) {
-      expect((opacity(t, i), scale(t, i)), before[i]);
+      expect(opacity(t, i), before[i]);
     }
     await t.pumpAndSettle();
     expect(tab(0), findsOneWidget);
@@ -156,7 +142,6 @@ void main() {
       expect(opacity(t, 2), 1);
       await render(t, 3, disabled: true);
       expect(opacity(t, 3), 1);
-      expect(scale(t, 3), 1);
       expect(find.text('3:0').hitTestable(), findsOneWidget);
       expect(t.binding.transientCallbackCount, 0);
     },

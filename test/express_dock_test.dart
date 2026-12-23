@@ -32,7 +32,8 @@ void main() {
     ('全部快递', 1, null),
     ('账号设置', 2, null),
   ];
-  final handle = find.byKey(const ValueKey('express-handle'));
+  final trigger = find.byKey(const ValueKey('today-express'));
+  final anchor = GlobalKey<ExpressDockState>();
   final panel = find.byKey(const ValueKey('express-panel'));
   final drag = find.byKey(const ValueKey('express-drag'));
   final dock = find.byType(PrismLiquidDock);
@@ -85,14 +86,27 @@ void main() {
             update = setState;
             return Scaffold(
               extendBody: true,
-              body: ListView.builder(
-                itemCount: 60,
-                itemBuilder: (_, i) => SizedBox(height: 60, child: Text('行$i')),
+              body: Column(
+                children: [
+                  TextButton(
+                    key: const ValueKey('today-express'),
+                    onPressed: () => anchor.currentState?.open(),
+                    child: const Text('快递取件'),
+                  ),
+                  Expanded(
+                    child: ListView.builder(
+                      itemCount: 60,
+                      itemBuilder: (_, i) =>
+                          SizedBox(height: 60, child: Text('行$i')),
+                    ),
+                  ),
+                ],
               ),
               bottomNavigationBar: visible
                   ? Padding(
                       padding: EdgeInsets.only(bottom: above),
                       child: ExpressDock(
+                        key: anchor,
                         bridge: bridge,
                         dock: PrismLiquidDock(
                           index: selected,
@@ -117,7 +131,7 @@ void main() {
   }
 
   Future<void> open(WidgetTester t) async {
-    await t.tap(handle);
+    await t.tap(trigger);
     await t.pumpAndSettle();
     expect(panel, findsOneWidget);
   }
@@ -134,15 +148,14 @@ void main() {
     (t) async {
       await render(t);
       final dockTop = t.getTopLeft(dock);
-      expect(t.getSize(handle), const Size(56, 48));
-      expect(t.getBottomLeft(handle).dy, dockTop.dy);
-      expect(find.bySemanticsLabel('打开取件工具'), findsOneWidget);
-      final spot = t.getCenter(handle);
+      expect(find.byKey(const ValueKey('express-handle')), findsNothing);
+      expect(t.getTopLeft(find.byType(ExpressDock)), dockTop);
+      final spot = t.getCenter(trigger);
       await t.tapAt(spot);
       await t.tapAt(spot);
       await t.pumpAndSettle();
       expect(haptics, 1);
-      expect(handle, findsNothing);
+      expect(trigger.hitTestable(), findsNothing);
       expect(panel, findsOneWidget);
       expect(t.getTopLeft(dock), dockTop);
       checkAnchor(t);
@@ -173,7 +186,7 @@ void main() {
       await t.pumpAndSettle();
       expect(panel, findsNothing);
       expect(selected, 0);
-      expect(t.widget<InkWell>(handle).focusNode!.hasFocus, isTrue);
+      expect(trigger.hitTestable(), findsOneWidget);
     },
   );
 
@@ -185,20 +198,7 @@ void main() {
       await t.pumpAndSettle();
       expect(selected, 2);
       expect(panel, findsNothing);
-      await t.timedDrag(
-        handle,
-        const Offset(0, -22),
-        const Duration(milliseconds: 600),
-      );
-      await t.pumpAndSettle();
-      expect(panel, findsNothing);
-      await t.timedDrag(
-        handle,
-        const Offset(0, -30),
-        const Duration(milliseconds: 600),
-      );
-      await t.pumpAndSettle();
-      expect(panel, findsOneWidget);
+      await open(t);
       await t.timedDrag(
         drag,
         const Offset(0, 38),
@@ -293,8 +293,8 @@ void main() {
         await t.pump();
         await t.binding.handlePopRoute();
         await t.pumpAndSettle();
-        expect(handle, findsOneWidget);
-        await t.tap(handle);
+        expect(trigger, findsOneWidget);
+        await t.tap(trigger);
         await t.pump();
         await t.pump(const Duration(milliseconds: 300));
         expect(panel, findsOneWidget);
@@ -415,7 +415,7 @@ void main() {
   ) async {
     disabled = true;
     await render(t);
-    await t.tap(handle);
+    await t.tap(trigger);
     await t.pump();
     await t.pump();
     checkAnchor(t);
@@ -449,41 +449,27 @@ void main() {
     expect(panel, findsNothing);
   });
 
-  testWidgets('non Android keeps the original layout and no trigger', (
-    t,
-  ) async {
+  testWidgets('non Android has no reserved dock gap', (t) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     try {
       await render(t);
-      expect(handle, findsNothing);
+      expect(find.byKey(const ValueKey('express-handle')), findsNothing);
       expect(
         t.getTopLeft(dock).dy - t.getTopLeft(find.byType(ExpressDock)).dy,
-        24,
+        0,
       );
     } finally {
       debugDefaultTargetPlatformOverride = null;
     }
   });
-  testWidgets(
-    'short slow motion is not a tap, a fast flick can clear either threshold',
-    (t) async {
-      await render(t);
-      await t.timedDrag(
-        handle,
-        const Offset(0, -14),
-        const Duration(milliseconds: 450),
-      );
-      await t.pumpAndSettle();
-      expect(panel, findsNothing);
-      await t.fling(handle, const Offset(0, -22), 900);
-      await t.pumpAndSettle();
-      expect(panel, findsOneWidget);
-      await t.fling(drag, const Offset(0, 35), 1000);
-      await t.pumpAndSettle();
-      expect(panel, findsNothing);
-      expect(haptics, 1);
-    },
-  );
+  testWidgets('a fast flick can dismiss the panel', (t) async {
+    await render(t);
+    await open(t);
+    await t.fling(drag, const Offset(0, 35), 1000);
+    await t.pumpAndSettle();
+    expect(panel, findsNothing);
+    expect(haptics, 1);
+  });
 
   testWidgets(
     'the app shell reaches the Android channel, retry works after an exception',

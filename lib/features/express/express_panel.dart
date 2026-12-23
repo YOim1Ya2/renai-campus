@@ -197,7 +197,6 @@ class _PanelSurface extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   _VerticalGesture(
-                    opening: false,
                     onTrigger: onClose,
                     child: SizedBox(
                       key: const ValueKey('express-drag'),

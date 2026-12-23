@@ -31,7 +31,7 @@ class _Launcher implements ExternalAppLauncher {
 }
 
 void main() {
-  const codes = '用水码 / 付款码';
+  const codes = '付款码';
   const power = '宿舍电费';
   const install = '前往应用商店下载';
   const manual = '请手动在应用商店搜索“易校园”下载';
@@ -135,7 +135,7 @@ void main() {
         const BorderRadius.vertical(top: Radius.circular(20)),
       );
       expect(find.text('未检测到易校园'), findsOneWidget);
-      expect(find.text('用水码与宿舍电费需通过易校园使用'), findsOneWidget);
+      expect(find.text('付款码与宿舍电费需通过易校园使用'), findsOneWidget);
       expect(launcher.markets, isEmpty);
       await tap(tester, install);
       expect(launcher.markets, [yixiaoyuanPackageName]);

@@ -24,17 +24,15 @@ class ExpressDock extends StatefulWidget {
   final ExpressModuleBridge bridge;
 
   @override
-  State<ExpressDock> createState() => _ExpressDockState();
+  State<ExpressDock> createState() => ExpressDockState();
 }
 
-class _ExpressDockState extends State<ExpressDock> {
-  final _dock = GlobalKey();
-  final _handle = FocusNode(debugLabel: 'express handle');
+class ExpressDockState extends State<ExpressDock> {
   final _pending = ValueNotifier<_Destination?>(null);
   RawDialogRoute<void>? _panel;
 
   double? _dockTop(NavigatorState navigator) {
-    final dock = _dock.currentContext?.findRenderObject();
+    final dock = context.findRenderObject();
     final overlay = navigator.overlay?.context.findRenderObject();
     if (dock is! RenderBox ||
         !dock.attached ||
@@ -48,7 +46,7 @@ class _ExpressDockState extends State<ExpressDock> {
     return top.isFinite ? top : null;
   }
 
-  Future<void> _open() async {
+  Future<void> open() async {
     if (_panel != null || ModalRoute.isCurrentOf(context) == false) return;
     final navigator = Navigator.of(context);
     final top = _dockTop(navigator);
@@ -69,14 +67,13 @@ class _ExpressDockState extends State<ExpressDock> {
         onSelect: (context, item) => _launch(context, route, item),
       ),
     );
-    setState(() => _panel = route);
+    _panel = route;
     navigator.push(route);
     unawaited(HapticFeedback.lightImpact());
     // Keep the trigger locked until the reverse transition leaves the overlay.
     await route.completed;
     if (!mounted || _panel != route) return;
-    setState(() => _panel = null);
-    if (ModalRoute.isCurrentOf(context) == true) _handle.requestFocus();
+    _panel = null;
   }
 
   Future<void> _launch(
@@ -116,68 +113,18 @@ class _ExpressDockState extends State<ExpressDock> {
   @override
   void dispose() {
     _pending.dispose();
-    _handle.dispose();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) {
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
-      return Padding(
-        padding: const EdgeInsets.only(top: 24),
-        child: widget.dock,
-      );
-    }
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        SizedBox(
-          width: 56,
-          height: 48,
-          child: _panel != null
-              ? null
-              : Semantics(
-                  label: '打开取件工具',
-                  hint: '轻点或上滑查看取件码',
-                  button: true,
-                  child: _VerticalGesture(
-                    opening: true,
-                    onTrigger: _open,
-                    child: InkWell(
-                      key: const ValueKey('express-handle'),
-                      focusNode: _handle,
-                      borderRadius: BorderRadius.circular(24),
-                      onTap: _open,
-                      child: Center(
-                        child: Container(
-                          width: 44,
-                          height: 18,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: const Color(0xCCFCFBF8),
-                            borderRadius: BorderRadius.circular(18),
-                            border: Border.all(color: WarmPaper.border),
-                          ),
-                          child: const _Grip(width: 26),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-        ),
-        SizedBox(key: _dock, child: widget.dock),
-      ],
-    );
-  }
+  Widget build(BuildContext context) => RepaintBoundary(child: widget.dock);
 }
 
 class _VerticalGesture extends StatefulWidget {
   const _VerticalGesture({
-    required this.opening,
     required this.onTrigger,
     required this.child,
   });
-  final bool opening;
   final VoidCallback onTrigger;
   final Widget child;
 
@@ -202,9 +149,7 @@ class _VerticalGestureState extends State<_VerticalGesture> {
       onVerticalDragUpdate: (event) => _distance += event.delta.dy,
       onVerticalDragEnd: (event) {
         final velocity = event.primaryVelocity ?? 0;
-        if (widget.opening
-            ? _distance <= -24 || velocity <= -500
-            : _distance >= 48 || velocity >= 600) {
+        if (_distance >= 48 || velocity >= 600) {
           widget.onTrigger();
         }
       },

@@ -6,7 +6,7 @@ class FadeIndexedStack extends StatefulWidget {
     super.key,
     required this.index,
     required this.children,
-    this.duration = const Duration(milliseconds: 240),
+    this.duration = const Duration(milliseconds: 160),
     this.curve = Curves.easeOutCubic,
   }) : assert(index >= 0);
 
@@ -31,8 +31,6 @@ class _FadeIndexedStackState extends State<FadeIndexedStack>
   int? _previous;
   Animation<double> _enter = const AlwaysStoppedAnimation(1);
   Animation<double> _exit = const AlwaysStoppedAnimation(0);
-  Animation<double> _scaleIn = const AlwaysStoppedAnimation(1);
-  Animation<double> _scaleOut = const AlwaysStoppedAnimation(1);
 
   @override
   void didChangeDependencies() {
@@ -47,25 +45,21 @@ class _FadeIndexedStackState extends State<FadeIndexedStack>
     _controller.duration = widget.duration;
     if (widget.index == oldWidget.index || _disableAnimations) return;
 
-    // A reversal keeps both pages at their current opacity and scale. For
+    // A reversal keeps both pages at their current opacity. For
     // a third destination retain the more visible page with the combined
     // coverage, so repeated interruptions cannot fade the whole stack away.
     final reversing = widget.index == _previous;
     final keepExit = !reversing && _exit.value > _enter.value;
     final opacity = reversing ? _exit.value : 0.0;
-    final scale = reversing ? _scaleOut.value : .985;
     final coverage = reversing
         ? _enter.value
         : _enter.value + (1 - _enter.value) * _exit.value;
-    final outgoingScale = keepExit ? _scaleOut.value : _scaleIn.value;
     _previous = keepExit ? _previous : oldWidget.index;
 
     final incoming = _controller.drive(CurveTween(curve: widget.curve));
     final outgoing = _controller.drive(CurveTween(curve: Curves.easeOutQuad));
     _enter = Tween(begin: opacity, end: 1.0).animate(incoming);
-    _scaleIn = Tween(begin: scale, end: 1.0).animate(incoming);
     _exit = Tween(begin: coverage, end: 0.0).animate(outgoing);
-    _scaleOut = Tween(begin: outgoingScale, end: .99).animate(outgoing);
     _controller.forward(from: 0);
   }
 
@@ -93,15 +87,15 @@ class _FadeIndexedStackState extends State<FadeIndexedStack>
   Widget _page(int index, Widget child) {
     final active = index == widget.index;
     final visible = active || index == _previous;
-    final (opacity, scale) = switch (index) {
-      _ when active => (_enter, _scaleIn),
-      _ when visible => (_exit, _scaleOut),
-      _ => const (AlwaysStoppedAnimation(0.0), AlwaysStoppedAnimation(1.0)),
-    };
+    final opacity = active
+        ? _enter
+        : visible
+        ? _exit
+        : const AlwaysStoppedAnimation(0.0);
     return Offstage(
       offstage: !visible,
       child: TickerMode(
-        enabled: visible,
+        enabled: active,
         child: IgnorePointer(
           ignoring: !active,
           child: ExcludeFocus(
@@ -110,10 +104,7 @@ class _FadeIndexedStackState extends State<FadeIndexedStack>
               excluding: !active,
               child: FadeTransition(
                 opacity: opacity,
-                child: ScaleTransition(
-                  scale: scale,
-                  child: RepaintBoundary(child: child),
-                ),
+                child: RepaintBoundary(child: child),
               ),
             ),
           ),

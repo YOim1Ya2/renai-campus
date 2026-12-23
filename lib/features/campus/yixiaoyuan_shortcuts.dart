@@ -65,7 +65,7 @@ class _YixiaoyuanShortcutsState extends State<YixiaoyuanShortcuts> {
   @override
   Widget build(BuildContext context) {
     final codes = _Shortcut(
-      title: '用水码 / 付款码',
+      title: '付款码',
       icon: Icons.qr_code_rounded,
       primary: true,
       onTap: _open,
@@ -79,8 +79,7 @@ class _YixiaoyuanShortcutsState extends State<YixiaoyuanShortcuts> {
     final fontSize = MediaQuery.textScalerOf(context).scale(15);
     return LayoutBuilder(
       builder: (context, bounds) {
-        // Each label needs up to seven characters plus its horizontal insets.
-        final minimumCardWidth = 32 + 7 * fontSize;
+        final minimumCardWidth = 48 + 6 * fontSize;
         if (bounds.maxWidth < 2 * minimumCardWidth + 12) {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -126,7 +125,7 @@ class _Shortcut extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(14),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -137,7 +136,7 @@ class _Shortcut extends StatelessWidget {
                   Icon(Icons.north_east_rounded, size: 16, color: secondary),
                 ],
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 10),
               Text(
                 title,
                 style: TextStyle(
@@ -147,8 +146,6 @@ class _Shortcut extends StatelessWidget {
                   color: foreground,
                 ),
               ),
-              const SizedBox(height: 4),
-              Text('易校园', style: TextStyle(color: secondary, fontSize: 12)),
             ],
           ),
         ),
@@ -179,7 +176,7 @@ class _InstallSheet extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             const Text(
-              '用水码与宿舍电费需通过易校园使用',
+              '付款码与宿舍电费需通过易校园使用',
               style: TextStyle(fontSize: 14, height: 1.5, color: _muted),
             ),
             const SizedBox(height: 24),

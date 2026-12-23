@@ -38,18 +38,19 @@ void main() {
     return route;
   }
 
-  testWidgets('push and pop follow route timing, easing and scale', (t) async {
+  testWidgets('push and pop follow 160 ms fade without movement', (t) async {
     final route = await push(t);
     final second = find.text('second');
     Finder wrapping(Type type) =>
         find.ancestor(of: second, matching: find.byType(type));
     void check(double value) {
       final fade = t.widget<FadeTransition>(wrapping(FadeTransition));
-      final scale = t.widget<ScaleTransition>(wrapping(ScaleTransition));
+      expect(wrapping(ScaleTransition), findsNothing);
       expect(fade.opacity.value, closeTo(value, 0.001));
-      expect(scale.scale.value, closeTo(0.985 + 0.015 * value, 0.0001));
+      expect(wrapping(SlideTransition), findsNothing);
     }
 
+    expect(route.transitionDuration, const Duration(milliseconds: 160));
     check(0);
     await t.pump(route.transitionDuration ~/ 2);
     check(Curves.easeOutCubic.transform(0.5));
