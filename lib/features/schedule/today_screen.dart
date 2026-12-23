@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/app_state.dart';
 import '../../core/ui/portal_widgets.dart';
+import '../campus/yixiaoyuan_shortcuts.dart';
 
 class TodayScreen extends StatelessWidget {
   const TodayScreen({super.key, required this.state});
@@ -29,6 +30,12 @@ class TodayScreen extends StatelessWidget {
           Expanded(
             child: CustomScrollView(
               slivers: [
+                const SliverToBoxAdapter(
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(20, 8, 20, 12),
+                    child: YixiaoyuanShortcuts(),
+                  ),
+                ),
                 if (!state.hasSession)
                   const SliverToBoxAdapter(
                     child: NoticeBanner(text: '尚未登录教务。当前显示本地缓存；登录后可刷新真实课表。'),
