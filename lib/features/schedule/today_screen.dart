@@ -30,11 +30,13 @@ class TodayScreen extends StatefulWidget {
     required this.state,
     required this.active,
     required this.onOpen,
+    this.onRecentExams,
   });
 
   final AppState state;
   final bool active;
   final ValueChanged<TodayDestination> onOpen;
+  final VoidCallback? onRecentExams;
 
   @override
   State<TodayScreen> createState() => _TodayScreenState();
@@ -118,7 +120,8 @@ class _TodayScreenState extends State<TodayScreen> {
                       const SizedBox(height: 12),
                       _CardPair(
                         left: _lessonCard(state, now, widget.onOpen),
-                        right: _examCard(state, now, widget.onOpen),
+                        right: _examCard(state, now, widget.onRecentExams ??
+                            () => widget.onOpen(TodayDestination.exams)),
                       ),
                       if (!state.hasSession)
                         Row(

@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:renai_campus/app.dart';
+import 'package:renai_campus/features/exams/exam_screen.dart';
 import 'package:renai_campus/core/app_state.dart';
 import 'package:renai_campus/core/exam_reminders.dart';
 import 'package:renai_campus/core/semester.dart';
@@ -524,4 +525,76 @@ void main() {
       expect(state.upcomingExams(now)!.days, 1);
     },
   );
+
+  testWidgets(
+    'fan maps time range and room note and switches only beyond 36 pixels',
+    (t) async {
+      await cache([
+        exam('数学', '2026-12-11 08:30-10:30'),
+        exam('英语', '2026-12-12 10:30'),
+      ]);
+      await render(t);
+      expect(t.getSize(dots), const Size(212, 212));
+      await tap(t, dots);
+      expect(t.getSize(card(0)), const Size(264, 216));
+      for (final label in [
+        '明天',
+        '12月11日 08:30 – 10:30',
+        '实验楼 301 · 考场说明：东门入场',
+      ]) {
+        expect(
+          find.descendant(of: card(0), matching: find.text(label)),
+          findsOneWidget,
+        );
+      }
+      for (final distance in [36.0, 37.0]) {
+        final gesture = await t.startGesture(t.getCenter(card(0)));
+        await gesture.moveBy(Offset(-distance, 0));
+        await gesture.up();
+        await t.pumpAndSettle();
+        selected(t, distance == 36 ? 0 : 1);
+      }
+    },
+  );
+
+  testWidgets('recent exams opens distant exams but grid still opens list', (
+    t,
+  ) async {
+    await cache(list(12).skip(8).toList());
+    await render(t);
+    expect(dots, findsNothing);
+    await tap(t, find.text('近期考试'));
+    await tap(t, dots);
+    expect(cards, findsNWidgets(4));
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    expect(prefs.containsKey(AppState.closedExamsKey), isFalse);
+    await t.ensureVisible(key('today-exams'));
+    await tap(t, key('today-exams'));
+    expect(find.byType(ExamScreen), findsOneWidget);
+  });
+
+  testWidgets('manual reopening preserves automatic dismissal', (t) async {
+    await cache(list(2));
+    await render(t);
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    final closed = prefs.getString(AppState.closedExamsKey);
+    expect(closed, isNotNull);
+    await tap(t, find.text('近期考试'));
+    await tap(t, dots);
+    expect(cards, findsNWidgets(2));
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    await resume(t);
+    expect(dots, findsNothing);
+    expect(prefs.getString(AppState.closedExamsKey), closed);
+  });
+
+  testWidgets('recent exams falls back to list after final start', (t) async {
+    await cache([exam('过去', '2026-12-09 08:00')]);
+    await render(t);
+    await tap(t, find.text('近期考试'));
+    expect(find.byType(ExamScreen), findsOneWidget);
+  });
 }

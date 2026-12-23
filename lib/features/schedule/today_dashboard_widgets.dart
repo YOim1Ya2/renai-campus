@@ -52,9 +52,8 @@ Widget _lessonCard(
 Widget _examCard(
   AppState state,
   DateTime now,
-  ValueChanged<TodayDestination> open,
+  VoidCallback onTap,
 ) {
-  void onTap() => open(TodayDestination.exams);
   ExamRecord? upcoming;
   DateTime? start;
   ExamRecord? pending;

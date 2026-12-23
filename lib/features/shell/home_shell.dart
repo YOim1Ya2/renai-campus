@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' show ImageFilter;
+import 'dart:ui' show ImageFilter, lerpDouble;
 
 import 'package:flutter/material.dart';
 
@@ -29,6 +29,7 @@ class HomeShell extends StatefulWidget {
 }
 
 class _HomeShellState extends State<HomeShell> {
+  final _reminder = GlobalKey<_ReminderHostState>();
   final _express = GlobalKey<ExpressDockState>();
   final _index = ValueNotifier(0);
   Timer? _midnight;
@@ -154,6 +155,11 @@ class _HomeShellState extends State<HomeShell> {
               state: state,
               active: index == 0,
               onOpen: _openTodayDestination,
+              onRecentExams: () {
+                if (_reminder.currentState?.openRecent() != true) {
+                  _openTodayDestination(TodayDestination.exams);
+                }
+              },
             ),
             ...pages,
           ],
@@ -173,6 +179,6 @@ class _HomeShellState extends State<HomeShell> {
         ),
       ),
     );
-    return _ReminderHost(state: state, child: shell);
+    return _ReminderHost(key: _reminder, state: state, child: shell);
   }
 }
