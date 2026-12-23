@@ -49,7 +49,19 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
   int _nearest = 0;
   double _target = 0;
   bool _pendingFrame = false;
+  bool _disableAnimations = false;
   bool get _held => _pointer != null;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _disableAnimations = MediaQuery.disableAnimationsOf(context);
+    if (_disableAnimations) {
+      _position.value = widget.index.toDouble();
+      _pop.value = 0;
+      _icons.value = 0;
+    }
+  }
 
   @override
   void didUpdateWidget(PrismLiquidDock oldWidget) {
@@ -66,6 +78,10 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
   }
 
   void _snap(int index) {
+    if (_disableAnimations) {
+      _position.value = index.toDouble();
+      return;
+    }
     _position.animateTo(
       index.toDouble(),
       duration: _snapTime,
@@ -80,6 +96,7 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
       _nearest = n.round();
       HapticFeedback.selectionClick();
     }
+    if (_disableAnimations) return;
     _target = n;
     // Coalesce high-frequency pointer events. Restarting the controller
     // before every tick would freeze the lens on a continuous drag.
@@ -87,7 +104,7 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
     _pendingFrame = true;
     SchedulerBinding.instance.scheduleFrameCallback((_) {
       _pendingFrame = false;
-      if (mounted && _held) {
+      if (mounted && _held && !_disableAnimations) {
         _position.animateTo(
           _target,
           duration: _trackTime,
@@ -102,6 +119,7 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
     setState(() => _pointer = event.pointer);
     _nearest = widget.index;
     _track(event, width);
+    if (_disableAnimations) return;
     _pop.animateTo(
       1,
       duration: const Duration(milliseconds: 360),
@@ -114,12 +132,14 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
     if (event.pointer != _pointer) return;
     if (!cancel) _track(event, width);
     setState(() => _pointer = null);
-    _pop.animateTo(
-      0,
-      duration: const Duration(milliseconds: 350),
-      curve: kPopCurve,
-    );
-    _icons.reverse();
+    if (!_disableAnimations) {
+      _pop.animateTo(
+        0,
+        duration: const Duration(milliseconds: 350),
+        curve: kPopCurve,
+      );
+      _icons.reverse();
+    }
     final target = cancel ? widget.index : _nearest;
     _snap(target);
     if (!cancel && target != widget.index) widget.onChanged(target);
@@ -285,8 +305,10 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
           Positioned(
             bottom: 5,
             child: AnimatedOpacity(
-              opacity: _held ? 0 : (selected ? 1 : .55),
-              duration: const Duration(milliseconds: 150),
+              opacity: _held && !_disableAnimations ? 0 : (selected ? 1 : .55),
+              duration: _disableAnimations
+                  ? Duration.zero
+                  : const Duration(milliseconds: 150),
               child: Text(
                 item.label,
                 textScaler: MediaQuery.textScalerOf(context)

@@ -1,11 +1,23 @@
 import 'package:flutter/material.dart';
 
 import 'palette.dart';
+import 'warm_fade_page_transitions.dart';
 
 abstract final class AppTheme {
-  static ThemeData light([String? palette]) =>
-      _build(Brightness.light, palette);
-  static ThemeData dark([String? palette]) => _build(Brightness.dark, palette);
+  static final _pageTransitions = _transitions(false);
+  static final _instantTransitions = _transitions(true);
+
+  static PageTransitionsTheme _transitions(bool disabled) => PageTransitionsTheme(
+    builders: {
+      for (final platform in TargetPlatform.values)
+        platform: WarmFadePageTransitionsBuilder(disableAnimations: disabled),
+    },
+  );
+
+  static ThemeData light([String? palette, bool disableAnimations = false]) =>
+      _build(Brightness.light, palette, disableAnimations);
+  static ThemeData dark([String? palette, bool disableAnimations = false]) =>
+      _build(Brightness.dark, palette, disableAnimations);
 
   static ColorScheme _scheme(Brightness brightness, AppPalette palette) {
     final dark = brightness == Brightness.dark;
@@ -119,9 +131,14 @@ abstract final class AppTheme {
     );
   }
 
-  static ThemeData _build(Brightness brightness, String? palette) {
+  static ThemeData _build(
+    Brightness brightness,
+    String? palette,
+    bool disableAnimations,
+  ) {
     final selected = AppPalette.lookup(palette) ?? AppPalette.standard;
-    final warm = selected == AppPalette.warmPaper && brightness == Brightness.light;
+    final warm =
+        selected == AppPalette.warmPaper && brightness == Brightness.light;
     final colors = _scheme(brightness, selected);
     final base = ThemeData(useMaterial3: true, colorScheme: colors);
     final text = base.textTheme.apply(
@@ -154,6 +171,9 @@ abstract final class AppTheme {
       borderRadius: BorderRadius.circular(24),
     );
     return base.copyWith(
+      pageTransitionsTheme: disableAnimations
+          ? _instantTransitions
+          : _pageTransitions,
       textTheme: type,
       scaffoldBackgroundColor: colors.surface,
       cardTheme: CardThemeData(
@@ -262,4 +282,3 @@ abstract final class AppTheme {
     );
   }
 }
-

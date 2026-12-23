@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/app_state.dart';
 import '../../core/ui/actions.dart';
+import '../../core/ui/fade_indexed_stack.dart';
 import '../../core/ui/prism_liquid_dock.dart';
 import '../campus/campus_screen.dart';
 import '../exams/exam_screen.dart';
@@ -110,7 +111,7 @@ class _HomeShellState extends State<HomeShell> {
     ];
     return Scaffold(
       extendBody: true,
-      body: IndexedStack(index: _index, children: pages),
+      body: FadeIndexedStack(index: _index, children: pages),
       bottomNavigationBar: ExpressDock(
         dock: PrismLiquidDock(
           index: _index,

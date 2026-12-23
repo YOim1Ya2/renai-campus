@@ -14,16 +14,25 @@ class RenaiApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: state,
-    builder: (context, _) => MaterialApp(
-      title: '仁爱校园',
-      debugShowCheckedModeBanner: false,
-      theme: AppTheme.light(state.palette.name),
-      themeMode: ThemeMode.light,
-      locale: const Locale('zh', 'CN'),
-      supportedLocales: const [Locale('zh', 'CN')],
-      localizationsDelegates: GlobalMaterialLocalizations.delegates,
-      home: _StartupPage(state: state),
-    ),
+    builder: (context, _) {
+      // RenaiApp sits above MaterialApp, so tolerate the outer MediaQuery
+      // being absent and fall back to the platform accessibility setting.
+      final disableAnimations =
+          MediaQuery.maybeOf(context)?.disableAnimations ??
+          WidgetsBinding.instance.platformDispatcher.accessibilityFeatures
+              .disableAnimations;
+      return MaterialApp(
+        title: '仁爱校园',
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.light(state.palette.name, disableAnimations),
+        darkTheme: AppTheme.dark(state.palette.name, disableAnimations),
+        themeMode: ThemeMode.light,
+        locale: const Locale('zh', 'CN'),
+        supportedLocales: const [Locale('zh', 'CN')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        home: _StartupPage(state: state),
+      );
+    },
   );
 }
 
