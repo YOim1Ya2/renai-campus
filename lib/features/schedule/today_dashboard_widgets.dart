@@ -7,10 +7,7 @@ Widget _lessonCard(
   DateTime now,
   ValueChanged<TodayDestination> open,
 ) {
-  final lessons = state.schedule?.coursesFor(
-    week: state.currentWeek,
-    day: now.weekday,
-  );
+  final lessons = state.lessonsOn(now);
   void onTap() => open(TodayDestination.timetable);
   if (lessons == null || lessons.isEmpty) {
     return _SummaryCard(
@@ -52,29 +49,6 @@ Widget _lessonCard(
   );
 }
 
-// The portal supplies a free-form date/time range, sometimes with a weekday.
-// A missing start time or an invalid calendar date must not become a countdown.
-final _examDate = RegExp(
-  r'(\d{4})[-./年](\d{1,2})[-./月](\d{1,2})日?'
-  r'\s*(?:[（(]?(?:星期|周)[一二三四五六日天][）)]?)?\s*'
-  r'T?\s*[（(]?\s*(\d{1,2})[:：](\d{2})(?!\d)',
-);
-
-DateTime? _examStart(String time) {
-  final match = _examDate.firstMatch(time);
-  if (match == null) return null;
-  int field(int index) => int.parse(match[index]!);
-  final day = DateTime(field(1), field(2), field(3), field(4), field(5));
-  if (day.year != field(1) ||
-      day.month != field(2) ||
-      day.day != field(3) ||
-      day.hour != field(4) ||
-      day.minute != field(5)) {
-    return null;
-  }
-  return day;
-}
-
 Widget _examCard(
   AppState state,
   DateTime now,
@@ -85,7 +59,7 @@ Widget _examCard(
   DateTime? start;
   ExamRecord? pending;
   for (final exam in state.exams) {
-    final time = _examStart(exam.time);
+    final time = examStart(exam.time);
     if (time == null) {
       pending ??= exam;
     } else if (time.isAfter(now) && (start == null || time.isBefore(start))) {
@@ -117,8 +91,7 @@ Widget _examCard(
     );
   }
 
-  DateTime date(DateTime t) => DateTime.utc(t.year, t.month, t.day);
-  final days = date(start).difference(date(now)).inDays;
+  final days = examDays(start, now);
   final clock = '${_twoDigits(start.hour)}:${_twoDigits(start.minute)}';
   return _SummaryCard(
     heading: const Text('近期考试'),

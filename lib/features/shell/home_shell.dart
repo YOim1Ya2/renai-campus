@@ -1,6 +1,11 @@
+import 'dart:async';
+import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
+
 import 'package:flutter/material.dart';
 
 import '../../core/app_state.dart';
+import '../../core/exam_reminders.dart';
 import '../../core/ui/actions.dart';
 import '../../core/ui/fade_indexed_stack.dart';
 import '../../core/ui/prism_liquid_dock.dart';
@@ -11,6 +16,9 @@ import '../grades/grades_screen.dart';
 import '../schedule/timetable_screen.dart';
 import '../schedule/today_screen.dart';
 import '../settings/settings_screen.dart';
+
+part 'exam_reminder.dart';
+part 'exam_cards.dart';
 
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key, required this.state});
@@ -23,6 +31,8 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> {
   final _express = GlobalKey<ExpressDockState>();
   final _index = ValueNotifier(0);
+  Timer? _midnight;
+  late final AppLifecycleListener _lifecycle;
   bool _expiryDialogOpen = false;
 
   AppState get state => widget.state;
@@ -31,10 +41,32 @@ class _HomeShellState extends State<HomeShell> {
   void initState() {
     super.initState();
     state.addListener(_onState);
+    _lifecycle = AppLifecycleListener(
+      onResume: () {
+        _scheduleMidnight();
+        unawaited(state.resumeCalendar());
+      },
+      onPause: () => _midnight?.cancel(),
+    );
+    _scheduleMidnight();
+  }
+
+  void _scheduleMidnight() {
+    _midnight?.cancel();
+    final now = state.now();
+    final tomorrow = DateTime(now.year, now.month, now.day + 1);
+    _midnight = Timer(tomorrow.difference(now), _updateDate);
+  }
+
+  void _updateDate() {
+    _scheduleMidnight();
+    unawaited(state.calendarTick());
   }
 
   @override
   void dispose() {
+    _midnight?.cancel();
+    _lifecycle.dispose();
     _index.dispose();
     state.removeListener(_onState);
     super.dispose();
@@ -60,8 +92,14 @@ class _HomeShellState extends State<HomeShell> {
         title: const Text('教务登录已过期'),
         content: const Text('学校教务返回了登录页。本地缓存仍然保留，可稍后重试或现在重新登录。'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('稍后')),
-          FilledButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('重新登录')),
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: const Text('稍后'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialog, true),
+            child: const Text('重新登录'),
+          ),
         ],
       ),
     );
@@ -88,7 +126,8 @@ class _HomeShellState extends State<HomeShell> {
           MaterialPageRoute(
             builder: (_) => ListenableBuilder(
               listenable: state,
-              builder: (context, child) => destination == TodayDestination.grades
+              builder: (context, child) =>
+                  destination == TodayDestination.grades
                   ? GradesScreen(state: state)
                   : ExamScreen(state: state),
             ),
@@ -104,7 +143,7 @@ class _HomeShellState extends State<HomeShell> {
       CampusScreen(state: state),
       SettingsScreen(state: state),
     ];
-    return Scaffold(
+    final shell = Scaffold(
       extendBody: true,
       body: ValueListenableBuilder<int>(
         valueListenable: _index,
@@ -134,5 +173,6 @@ class _HomeShellState extends State<HomeShell> {
         ),
       ),
     );
+    return _ReminderHost(state: state, child: shell);
   }
 }

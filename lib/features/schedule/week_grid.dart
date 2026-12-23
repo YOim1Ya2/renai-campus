@@ -5,25 +5,18 @@ const _figures = [FontFeature.tabularFigures()];
 
 class _WeekHeader extends StatelessWidget {
   const _WeekHeader({
-    required this.semester,
-    required this.week,
+    required this.dates,
     required this.now,
     required this.isCurrentWeek,
   });
 
-  final String semester;
-  final int week;
+  final List<DateTime>? dates;
   final DateTime now;
   final bool isCurrentWeek;
 
   @override
   Widget build(BuildContext context) {
-    final monday = Semester.fromKey(semester) == null
-        ? null
-        : SemesterCalendar.startOfWeek(
-            SemesterCalendar.defaultStart(semester),
-            week,
-          );
+    final monday = dates?.first;
     return Container(
       height: monday == null ? 36 : 54,
       decoration: const BoxDecoration(
@@ -56,8 +49,7 @@ class _WeekHeader extends StatelessWidget {
                       ],
                     ),
             ),
-            for (var i = 0; i < 7; i++)
-              Expanded(child: _day(i, monday?.add(Duration(days: i)))),
+            for (var i = 0; i < 7; i++) Expanded(child: _day(i, dates?[i])),
           ],
         ),
       ),
@@ -376,7 +368,9 @@ class _CourseTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final course = block.course;
-    final colors = colorsForCourse(course.name);
+    final colors =
+        coursePalette.where((c) => c.stripe == course.colorValue).firstOrNull ??
+        colorsForCourse(course.name);
     final ink = Color(colors.ink);
     final room = course.room.trim();
     final roomLines = room.isEmpty

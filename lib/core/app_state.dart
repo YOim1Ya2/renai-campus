@@ -9,6 +9,8 @@ import '../data/tjrac_api.dart';
 import '../data/tjrac_mapper.dart';
 import '../data/tjrac_models.dart';
 import '../theme/palette.dart';
+import 'course_edits.dart';
+import 'exam_reminders.dart';
 import 'models/course.dart';
 import 'models/schedule_data.dart';
 import 'semester.dart';
@@ -29,6 +31,10 @@ class AppState extends ChangeNotifier {
 
   static const cookieKey = 'tjrac_cookie_header_v1';
   static const scheduleCacheKey = 'tjrac.schedule.v1';
+  static const editsPrefix = 'tjrac.courseEdits.v1.';
+  static const reminderKey = 'tjrac.examReminder.v1';
+  static const closedExamsKey = 'tjrac.closedExams.v1';
+  static const calibrationPrefix = 'tjrac.weekStart.v1.';
   static const slotsKey = 'tjrac.slots.v1';
   static const paletteKey = 'app.palette.v1';
   static const _legacySecretKeys = ['academic_account', 'academic_password', 'jwgl_cookies'];
@@ -47,6 +53,61 @@ class AppState extends ChangeNotifier {
   CacheMeta? gradeMeta;
   List<ExamRecord> exams = const [];
   CacheMeta? examMeta;
+  bool remindersEnabled = true;
+  int reminderDays = 7;
+  final _closedExams = <String>{};
+  List<UpcomingExam> _timedExams = const [];
+
+  ExamReminder? upcomingExams(DateTime at) =>
+      ExamReminder.upcoming(_timedExams, examMeta?.termKey, at);
+
+  bool wasDismissed(String key) => _closedExams.contains(key);
+
+  Future<bool> configureReminder(bool enabled, int days) async {
+    if (![1, 3, 7].contains(days)) return false;
+    final ok = await _writeLocal(
+      reminderKey,
+      jsonEncode({'enabled': enabled, 'days': days}),
+    );
+    if (ok) {
+      remindersEnabled = enabled;
+      reminderDays = days;
+      notifyListeners();
+    }
+    return ok;
+  }
+
+  Future<bool> dismissExam(String key) async {
+    final today = key.split(':').first;
+    _closedExams.removeWhere((item) => !item.startsWith('$today:'));
+    _closedExams.add(key);
+    notifyListeners();
+    return _writeLocal(closedExamsKey, jsonEncode(_closedExams.toList()));
+  }
+
+  void _loadReminderSettings() {
+    remindersEnabled = true;
+    reminderDays = 7;
+    _closedExams.clear();
+    try {
+      final config = jsonDecode(prefs.getString(reminderKey) ?? '{}') as Map;
+      if (config['enabled'] is bool) {
+        remindersEnabled = config['enabled'] as bool;
+      }
+      final days = config['days'];
+      if (days is int && [1, 3, 7].contains(days)) reminderDays = days;
+    } catch (_) {
+      // A damaged preference cannot invalidate the exam cache.
+    }
+    try {
+      final stored =
+          jsonDecode(prefs.getString(closedExamsKey) ?? '[]') as List;
+      _closedExams.addAll(stored.whereType<String>());
+    } catch (_) {
+      // No reliable dismissal history.
+    }
+  }
+
   List<ScheduleSlot> slots = defaultTimetableSlots;
   AppPalette palette = AppPalette.standard;
   bool busy = false;
@@ -74,20 +135,7 @@ class AppState extends ChangeNotifier {
     }
     slots = parseSlots(prefs.getString(slotsKey));
     palette = AppPalette.lookup(prefs.getString(paletteKey)) ?? AppPalette.standard;
-    final scheduleRaw = prefs.getString(scheduleCacheKey);
-    if (scheduleRaw != null) {
-      try {
-        final wrapper = jsonDecode(scheduleRaw) as Map<String, dynamic>;
-        schedule = ScheduleData.fromJson(Map<String, dynamic>.from(wrapper['data'] as Map));
-        scheduleMeta = CacheMeta.fromJson(Map<String, dynamic>.from(wrapper['meta'] as Map));
-        // Slots may have been changed in a later update; display values follow
-        // the user's current settings.
-        schedule = _withSlots(schedule!);
-      } catch (_) {
-        schedule = null;
-        scheduleMeta = null;
-      }
-    }
+    _readScheduleCache();
     final gradesRaw = prefs.getString(gradeCacheKey);
     if (gradesRaw != null) {
       try {
@@ -99,8 +147,11 @@ class AppState extends ChangeNotifier {
         gradeMeta = null;
       }
     }
-    final examsRaw = prefs.getString(examCacheKey);
-    if (examsRaw != null) {
+    _loadReminderSettings();
+    exams = const [];
+    examMeta = null;
+    final examsRaw = prefs.get(examCacheKey);
+    if (examsRaw is String) {
       try {
         final wrapper = jsonDecode(examsRaw) as Map<String, dynamic>;
         examMeta = CacheMeta.fromJson(Map<String, dynamic>.from(wrapper['meta'] as Map));
@@ -110,7 +161,46 @@ class AppState extends ChangeNotifier {
         examMeta = null;
       }
     }
+    _timedExams = UpcomingExam.parse(exams);
     notifyListeners();
+  }
+
+  String? _loadedSchedule;
+
+  void _readScheduleCache() {
+    _starts.clear();
+    final scheduleRaw = prefs.getString(scheduleCacheKey);
+    if (scheduleRaw != null) {
+      try {
+        final wrapper = jsonDecode(scheduleRaw) as Map<String, dynamic>;
+        final raw = ScheduleData.fromJson(Map<String, dynamic>.from(wrapper['data'] as Map));
+        scheduleMeta = CacheMeta.fromJson(Map<String, dynamic>.from(wrapper['meta'] as Map));
+        // Slots may have been changed in a later update; display values follow
+        // the user's current settings.
+        _loadCourses(raw);
+        _loadedSchedule = scheduleRaw;
+      } catch (_) {
+        _book = null;
+        schedule = null;
+        scheduleMeta = null;
+      }
+    }
+  }
+
+  // A background worker may have refreshed a different served semester.
+  Future<void> resumeCalendar() async {
+    if (!busy) {
+      try {
+        await prefs.reload();
+        if (!busy && !_savingCourses &&
+            _loadedSchedule != prefs.getString(scheduleCacheKey)) {
+          _readScheduleCache();
+        }
+      } catch (_) {
+        // The in-memory timetable is still available offline.
+      }
+    }
+    await calendarTick();
   }
 
   static String? _canonicalCookies(String? raw) {
@@ -184,10 +274,22 @@ class AppState extends ChangeNotifier {
     } else if (!isDefault && data.courses.isEmpty) {
       notice = '该学期暂无课表';
     }
-    schedule = _withSlots(data);
-    scheduleMeta = CacheMeta(termKey: served.key, termLabel: served.label, allTerms: false, notice: notice, fetchedAt: data.fetchedAt);
-    await prefs.setString(scheduleCacheKey, jsonEncode({'data': schedule!.toJson(), 'meta': scheduleMeta!.toJson()}));
-    await _widgets.publishSchedule(schedule!);
+    // A background isolate may have started before a local change.
+    final meta = CacheMeta(termKey: served.key, termLabel: served.label, allTerms: false, notice: notice, fetchedAt: data.fetchedAt);
+    final encoded = jsonEncode({'data': data.toJson(), 'meta': meta.toJson()});
+    final saved = await _writeLocal(scheduleCacheKey, encoded);
+    if (!saved) throw StateError('课表缓存未保存');
+    await prefs.reload();
+    slots = parseSlots(prefs.getString(slotsKey));
+    _starts.clear();
+    if (prefs.getString(scheduleCacheKey) == encoded) {
+      scheduleMeta = meta;
+      _loadCourses(data);
+      _loadedSchedule = encoded;
+    } else {
+      _readScheduleCache();
+    }
+    await _publishSchedule();
     busy = false;
     notifyListeners();
   }).whenComplete(() => busy = false);
@@ -242,9 +344,14 @@ class AppState extends ChangeNotifier {
     } else if (!isDefault && raw.isEmpty) {
       notice = '该学期暂无考试安排';
     }
-    exams = TjracMapper.toExams(raw);
-    examMeta = CacheMeta(termKey: served.key, termLabel: served.label, allTerms: false, notice: notice, fetchedAt: now());
-    await prefs.setString(examCacheKey, encodeExamCache(exams, examMeta!));
+    final items = TjracMapper.toExams(raw);
+    final meta = CacheMeta(termKey: served.key, termLabel: served.label, allTerms: false, notice: notice, fetchedAt: now());
+    if (!await _writeLocal(examCacheKey, encodeExamCache(items, meta))) {
+      throw StateError('考试缓存未保存');
+    }
+    exams = items;
+    examMeta = meta;
+    _timedExams = UpcomingExam.parse(items);
     busy = false;
     notifyListeners();
   }).whenComplete(() => busy = false);
@@ -265,74 +372,189 @@ class AppState extends ChangeNotifier {
     _cookieHeader = null;
     sessionExpired = false;
     if (clearCache) {
+      _loadedSchedule = null;
+      _book = null;
       schedule = null;
       scheduleMeta = null;
       grades = const [];
       gradeMeta = null;
       exams = const [];
       examMeta = null;
+      _starts.clear();
       await prefs.remove(scheduleCacheKey);
       await prefs.remove(gradeCacheKey);
+      _timedExams = const [];
+      _closedExams.clear();
       await prefs.remove(examCacheKey);
+      await prefs.remove(closedExamsKey);
+      for (final key in prefs.getKeys().where((k) => k.startsWith(calibrationPrefix) || k.startsWith(editsPrefix)).toList()) {
+        await prefs.remove(key);
+      }
+      await _publishSchedule();
     }
     notifyListeners();
   }
 
-  ScheduleData _withSlots(ScheduleData data) => ScheduleData(
-    semester: data.semester,
-    timeModeId: data.timeModeId,
-    weekdays: data.weekdays,
-    slots: slots,
-    courses: data.courses
-        .map((c) => c.copyWith(timeRange: ScheduleSlot.rangeFor(slots, c.sections)))
-        .toList(growable: false),
-    notes: data.notes,
-    fetchedAt: data.fetchedAt,
-    currentWeekHint: data.currentWeekHint,
-    weekCount: data.weekCount,
+  CourseBook? _book;
+  bool _savingCourses = false;
+
+  CourseBook? get courseBook {
+    final term = scheduleMeta?.termKey;
+    final data = schedule;
+    if (term == null || term.isEmpty || data == null) return null;
+    if (_book?.term != term) {
+      _book = CourseBook.load(term, data, prefs.get('$editsPrefix$term'));
+    }
+    return _book;
+  }
+
+  void _loadCourses(ScheduleData raw) {
+    final term = scheduleMeta!.termKey;
+    _book = CourseBook.load(term, raw, prefs.get('$editsPrefix$term'));
+    schedule = _withSlots(_book!);
+  }
+
+  // SharedPreferences updates its memory cache before a platform write.
+  // Publish changes only after success and reload that cache on failure.
+  Future<bool> _writeLocal(String key, String? value) async {
+    try {
+      final saved = value == null
+          ? await prefs.remove(key)
+          : await prefs.setString(key, value);
+      if (saved) return true;
+    } catch (_) {
+      // The platform can signal failure by exception or by returning false.
+    }
+    try {
+      await prefs.reload();
+    } catch (_) {
+      // Keep the last successfully rendered timetable.
+    }
+    return false;
+  }
+
+  // Only the local edit key is written here. A concurrent background refresh
+  // owns the raw cache and may have changed the set of matching courses.
+  Future<bool> saveCourses(CourseBook before, CourseBook after) async {
+    if (busy || _savingCourses || before != courseBook ||
+        before.term != after.term || before.raw != after.raw) {
+      return false;
+    }
+    final key = '$editsPrefix${before.term}';
+    _savingCourses = true;
+    try {
+      final saved = await _writeLocal(key, after.edits.isEmpty ? null : after.encode());
+      if (!saved) return false;
+      if (_book == before) {
+        _book = after;
+        schedule = _withSlots(after);
+      }
+      try {
+        await prefs.reload();
+        if (_book != null && _loadedSchedule != prefs.getString(scheduleCacheKey)) {
+          _readScheduleCache();
+        }
+      } catch (_) {
+        // Retry the background cache read at next resume.
+      }
+      await calendarTick();
+      return true;
+    } finally {
+      _savingCourses = false;
+    }
+  }
+
+  ScheduleData _withSlots(CourseBook book) {
+    final data = book.raw;
+    return ScheduleData(
+      semester: data.semester,
+      timeModeId: data.timeModeId,
+      weekdays: data.weekdays,
+      slots: slots,
+      courses: book.project()
+          .map((c) => c.copyWith(timeRange: ScheduleSlot.rangeFor(slots, c.sections)))
+          .toList(growable: false),
+      notes: data.notes,
+      fetchedAt: data.fetchedAt,
+      currentWeekHint: data.currentWeekHint,
+      weekCount: book.maxWeek,
+    );
+  }
+
+  // Never display an optimistic SharedPreferences write before it succeeds.
+  final _starts = <String, DateTime?>{};
+
+  DateTime? get calibratedStart {
+    final key = scheduleMeta?.termKey;
+    if (key == null || key.isEmpty) return null;
+    return _starts.putIfAbsent(key, () =>
+        SemesterCalendar.parseStart(prefs.get('$calibrationPrefix$key')));
+  }
+
+  SemesterCalendar? get calendar {
+    final data = schedule;
+    if (data == null) return null;
+    final start = calibratedStart;
+    if (start == null && data.semester.isEmpty) return null;
+    return SemesterCalendar(start ?? SemesterCalendar.defaultStart(data.semester));
+  }
+
+  int weekFor(DateTime date) => calendar?.weekAt(date) ?? 1;
+
+  bool inTerm(int week) => week >= 1 && week <= (schedule?.maxWeek ?? 0);
+
+  List<Course>? lessonsOn(DateTime date) {
+    final week = weekFor(date);
+    if (schedule == null) return null;
+    if (!inTerm(week)) return const [];
+    return schedule!.coursesFor(week: week, day: date.weekday);
+  }
+
+  Future<void> _publishSchedule() => _widgets.publishSchedule(
+    schedule, semesterStart: calendar?.start, now: now(),
   );
 
-  int weekFor(DateTime date) {
-    final data = schedule;
-    if (data == null || data.semester.isEmpty) return 1;
-    final start = SemesterCalendar.defaultStart(data.semester);
-    final week = SemesterCalendar.weekForDate(date, start);
-    if (week < 1) return 1;
-    if (week > data.maxWeek) return data.maxWeek;
-    return week;
+  Future<void> calendarTick() async {
+    notifyListeners();
+    if (schedule != null) await _publishSchedule();
+  }
+
+  Future<bool> setCurrentWeek(String termKey, int? week) async {
+    if (busy || schedule == null || termKey.isEmpty ||
+        scheduleMeta?.termKey != termKey || (week != null && !inTerm(week))) {
+      return false;
+    }
+    final key = '$calibrationPrefix$termKey';
+    _starts[termKey] = calibratedStart;
+    final start = week == null ? null : SemesterCalendar.inferStart(now(), week);
+    if (!await _writeLocal(key, start == null ? null : SemesterCalendar.dateKey(start))) {
+      return false;
+    }
+    _starts[termKey] = start;
+    await calendarTick();
+    return true;
   }
 
   String timeRangeFor(Course course) => ScheduleSlot.rangeFor(slots, course.sections);
 
-  Future<void> updateSlot(int section, String start, String end) async {
-    slots = [
-      for (final s in slots)
-        if (s.sections.first == section)
-          ScheduleSlot(label: '第$section节', sections: [section], timeRange: '$start-$end')
-        else
-          s,
-    ];
-    await prefs.setString(slotsKey, jsonEncode(slots.map((e) => e.toJson()).toList()));
-    final current = schedule;
-    if (current != null) {
-      schedule = _withSlots(current);
-      if (scheduleMeta != null) {
-        await prefs.setString(scheduleCacheKey, jsonEncode({'data': schedule!.toJson(), 'meta': scheduleMeta!.toJson()}));
-      }
-      await _widgets.publishSchedule(schedule!);
-    }
-    notifyListeners();
-  }
+  Future<bool> updateSlot(int section, String start, String end) => _saveSlots([
+    for (final s in slots)
+      if (s.sections.first == section)
+        ScheduleSlot(label: '第$section节', sections: [section], timeRange: '$start-$end')
+      else
+        s,
+  ]);
 
-  Future<void> resetSlots() async {
-    slots = defaultTimetableSlots;
-    await prefs.remove(slotsKey);
-    final current = schedule;
-    if (current != null) {
-      schedule = _withSlots(current);
-      await _widgets.publishSchedule(schedule!);
-    }
-    notifyListeners();
+  Future<bool> resetSlots() => _saveSlots(null);
+
+  Future<bool> _saveSlots(List<ScheduleSlot>? next) async {
+    final value = next == null ? null : jsonEncode(next.map((e) => e.toJson()).toList());
+    if (!await _writeLocal(slotsKey, value)) return false;
+    slots = next ?? defaultTimetableSlots;
+    final current = courseBook;
+    if (current != null) schedule = _withSlots(current);
+    await calendarTick();
+    return true;
   }
 
   Future<void> setPalette(AppPalette value) async {

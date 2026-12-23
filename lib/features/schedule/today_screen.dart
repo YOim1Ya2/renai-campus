@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../core/app_state.dart';
+import '../../core/exam_reminders.dart';
 import '../../core/models/course.dart';
 import '../../core/ui/actions.dart';
 import '../../core/ui/portal_widgets.dart';
@@ -86,6 +87,8 @@ class _TodayScreenState extends State<TodayScreen> {
     final state = widget.state;
     final now = state.now();
     final schedule = state.schedule;
+    final week = state.weekFor(now);
+    final weekLabel = state.inTerm(week) ? '第 $week 周' : '非教学周';
     const weekdays = ['星期一', '星期二', '星期三', '星期四', '星期五', '星期六', '星期日'];
     final date = '${now.month}月${now.day}日 ${weekdays[now.weekday - 1]}';
     final colors = Theme.of(context).colorScheme;
@@ -102,7 +105,7 @@ class _TodayScreenState extends State<TodayScreen> {
               children: [
                 PortalPageHeader(
                   title: '今日',
-                  subtitle: schedule == null ? date : '$date · 第 ${state.currentWeek} 周',
+                  subtitle: schedule == null ? date : '$date · $weekLabel',
                   state: state,
                   refresh: () => state.refreshSchedule(),
                 ),

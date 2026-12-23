@@ -14,13 +14,13 @@ class ScheduleWidgetData {
     required DateTime now,
   }) {
     if (schedule == null) return {'state': 'unsynced'};
-    final start = semesterStart ?? SemesterCalendar.defaultStart(schedule.semester);
-    final week = SemesterCalendar.weekForDate(now, start);
+    final start =
+        semesterStart ?? SemesterCalendar.defaultStart(schedule.semester);
+    final week = SemesterCalendar(start).weekAt(now);
     return {
       'state': 'synced',
       'semester': schedule.semester,
-      'semesterStart':
-          '${start.year.toString().padLeft(4, '0')}-${start.month.toString().padLeft(2, '0')}-${start.day.toString().padLeft(2, '0')}',
+      'semesterStart': SemesterCalendar.dateKey(start),
       'week': week,
       'maxWeek': schedule.maxWeek,
       'fetchedAt': schedule.fetchedAt.millisecondsSinceEpoch,
@@ -52,15 +52,20 @@ class WidgetPublisher {
   const WidgetPublisher({this.enabled = true});
   final bool enabled;
   static const scheduleKey = 'today_schedule_json';
-  static const scheduleProvider = 'io.github.yoim1ya2.renaicampus.widget.TodayScheduleWidgetProvider';
+  static const scheduleProvider =
+      'io.github.yoim1ya2.renaicampus.widget.TodayScheduleWidgetProvider';
 
-  Future<void> publishSchedule(ScheduleData schedule) async {
+  Future<void> publishSchedule(
+    ScheduleData? schedule, {
+    required DateTime? semesterStart,
+    required DateTime now,
+  }) async {
     if (!enabled) return;
     try {
       final data = ScheduleWidgetData.build(
         schedule: schedule,
-        semesterStart: SemesterCalendar.defaultStart(schedule.semester),
-        now: DateTime.now(),
+        semesterStart: semesterStart,
+        now: now,
       );
       await HomeWidget.saveWidgetData<String>(scheduleKey, jsonEncode(data));
       await HomeWidget.updateWidget(qualifiedAndroidName: scheduleProvider);

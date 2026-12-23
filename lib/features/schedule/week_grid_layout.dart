@@ -2,7 +2,7 @@ import '../../core/models/course.dart';
 
 typedef CourseColors = ({int stripe, int paper, int ink});
 
-const _palette = <CourseColors>[
+const coursePalette = <CourseColors>[
   (stripe: 0xFF9682AF, paper: 0xFFF0EBF5, ink: 0xFF504064),
   (stripe: 0xFF649C91, paper: 0xFFE3F0EB, ink: 0xFF274F48),
   (stripe: 0xFFD19C56, paper: 0xFFFAEEDB, ink: 0xFF704719),
@@ -18,7 +18,7 @@ CourseColors colorsForCourse(String name) {
   for (final unit in name.trim().codeUnits) {
     hash = (hash * 31 + unit) & 0x7fffffff;
   }
-  return _palette[hash % _palette.length];
+  return coursePalette[hash % coursePalette.length];
 }
 
 class CourseBlock {
