@@ -3,8 +3,6 @@ import 'package:flutter/material.dart';
 import '../../core/app_state.dart';
 import '../../core/ui/actions.dart';
 import '../campus/campus_screen.dart';
-import '../exams/exam_screen.dart';
-import '../grades/grades_screen.dart';
 import '../schedule/timetable_screen.dart';
 import '../schedule/today_screen.dart';
 import '../settings/settings_screen.dart';
