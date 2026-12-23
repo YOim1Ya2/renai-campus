@@ -48,6 +48,8 @@ class ExpressHostActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         MsqBootstrap.install(applicationContext)
+        // 进入原生快递页即预热隐藏 WebView；与 PddAdapter/PddQrClient 共用进程级单例。
+        AppGraph.pddAntiContent.prepare()
 
         val initialTab = intent.getIntExtra(ExpressLaunchContract.EXTRA_TAB, 1)
             .takeIf { ExpressLaunchContract.isValidTab(it) } ?: 1
