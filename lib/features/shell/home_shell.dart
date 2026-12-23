@@ -2,13 +2,12 @@ import 'package:flutter/material.dart';
 
 import '../../core/app_state.dart';
 import '../../core/ui/actions.dart';
+import '../../core/ui/fade_indexed_stack.dart';
+import '../../core/ui/prism_liquid_dock.dart';
 import '../campus/campus_screen.dart';
-import '../exams/exam_screen.dart';
-import '../grades/grades_screen.dart';
 import '../schedule/timetable_screen.dart';
 import '../schedule/today_screen.dart';
 import '../settings/settings_screen.dart';
-import '../study/study_screen.dart';
 
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key, required this.state});
@@ -75,22 +74,26 @@ class _HomeShellState extends State<HomeShell> {
     final pages = [
       TodayScreen(state: state),
       TimetableScreen(state: state),
-      StudyScreen(state: state),
       CampusScreen(state: state),
       SettingsScreen(state: state),
     ];
     return Scaffold(
-      body: IndexedStack(index: _index, children: pages),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _index,
-        onDestinationSelected: (value) => setState(() => _index = value),
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.today_outlined), selectedIcon: Icon(Icons.today_rounded), label: '今日'),
-          NavigationDestination(icon: Icon(Icons.grid_view_outlined), selectedIcon: Icon(Icons.grid_view_rounded), label: '课表'),
-          NavigationDestination(icon: Icon(Icons.menu_book_outlined), selectedIcon: Icon(Icons.menu_book_rounded), label: '学习'),
-          NavigationDestination(icon: Icon(Icons.account_balance_outlined), selectedIcon: Icon(Icons.account_balance_rounded), label: '校园'),
-          NavigationDestination(icon: Icon(Icons.settings_outlined), selectedIcon: Icon(Icons.settings_rounded), label: '设置'),
-        ],
+      extendBody: true,
+      body: FadeIndexedStack(index: _index, children: pages),
+      // Scaffold passes this height (24 + 64 + 12) and the system inset
+      // to each page via MediaQuery.padding.bottom.
+      bottomNavigationBar: Padding(
+        padding: const EdgeInsets.only(top: 24),
+        child: PrismLiquidDock(
+          index: _index,
+          onChanged: (value) => setState(() => _index = value),
+          items: const [
+            (icon: Icons.today_outlined, label: '今日'),
+            (icon: Icons.grid_view_outlined, label: '课表'),
+            (icon: Icons.account_balance_outlined, label: '校园'),
+            (icon: Icons.settings_outlined, label: '设置'),
+          ],
+        ),
       ),
     );
   }
