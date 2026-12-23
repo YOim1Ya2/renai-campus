@@ -4,6 +4,9 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.webkit.CookieManager
+import com.aggapp.app.MsqBootstrap
+import com.aggapp.app.express.ExpressLaunchContract
+import com.aggapp.app.ui.ExpressHostActivity
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -30,6 +33,48 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            ExpressLaunchContract.CHANNEL,
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                ExpressLaunchContract.OPEN_EXPRESS -> result.openExpress(
+                    tab = call.argument<Int>(ExpressLaunchContract.EXTRA_TAB),
+                    platform = call.argument<String>(ExpressLaunchContract.EXTRA_PLATFORM),
+                )
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    /**
+     * 只负责校验入口参数并打开独立快递模块；模块不可用或参数不合法时返回 false，
+     * 由 Flutter 侧给出温和提示，不影响教务主壳层。
+     */
+    private fun MethodChannel.Result.openExpress(tab: Int?, platform: String?) {
+        if (tab == null || !ExpressLaunchContract.isValidTab(tab) ||
+            !ExpressLaunchContract.isValidPlatform(platform)
+        ) {
+            success(false)
+            return
+        }
+        try {
+            MsqBootstrap.install(applicationContext)
+            val intent = Intent(this@MainActivity, ExpressHostActivity::class.java).apply {
+                putExtra(ExpressLaunchContract.EXTRA_TAB, tab)
+                if (platform != null) {
+                    putExtra(ExpressLaunchContract.EXTRA_PLATFORM, platform)
+                }
+            }
+            startActivity(intent)
+            success(true)
+        } catch (_: ActivityNotFoundException) {
+            success(false)
+        } catch (_: SecurityException) {
+            success(false)
+        } catch (_: Exception) {
+            success(false)
+        }
     }
 
     private fun MethodChannel.Result.cookieSnapshot(rawUrl: String?) {
