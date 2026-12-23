@@ -43,8 +43,9 @@ class CampusScreen extends StatelessWidget {
       ),
     );
     return SafeArea(
+      bottom: false,
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
+        padding: EdgeInsets.fromLTRB(20, 16, 20, MediaQuery.paddingOf(context).bottom + 4),
         children: [
           Text('校园', style: Theme.of(context).textTheme.headlineSmall),
           const SizedBox(height: 4),

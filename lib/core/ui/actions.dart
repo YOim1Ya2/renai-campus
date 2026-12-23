@@ -32,19 +32,31 @@ void showMessage(BuildContext context, String message) {
 
 /// Opens the official login page, then refreshes all three read-only caches.
 /// No credential ever passes through this function.
-Future<bool> openPortalLogin(BuildContext context, AppState state) async {
+Future<bool> openPortalLogin(
+  BuildContext context,
+  AppState state, {
+  bool showBack = false,
+}) async {
   final navigator = Navigator.of(context);
   state.acknowledgeExpiry();
   await state.clearSession();
   if (!context.mounted) return false;
-  final ok = await navigator.push<bool>(MaterialPageRoute(builder: (_) => TjracLoginScreen(state: state)));
+  final ok = await navigator.push<bool>(
+    MaterialPageRoute(
+      builder: (_) => TjracLoginScreen(state: state, showBack: showBack),
+    ),
+  );
   if (ok != true) return false;
   if (!context.mounted) return true;
+  await refreshAfterLogin(context, state);
+  return true;
+}
+
+Future<void> refreshAfterLogin(BuildContext context, AppState state) async {
   showMessage(context, '已获取教务会话，正在刷新课表、成绩和考试…');
   try {
     await state.refreshAll();
   } on ScheduleException {
     // Cache stays usable; an expiry flag will bring up the relogin prompt.
   } catch (_) {}
-  return true;
 }
