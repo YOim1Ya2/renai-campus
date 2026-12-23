@@ -15,8 +15,14 @@ class RenaiApp extends StatelessWidget {
     builder: (context, _) => MaterialApp(
       title: '仁爱校园',
       debugShowCheckedModeBanner: false,
-      theme: AppTheme.light(state.palette.name),
-      darkTheme: AppTheme.dark(state.palette.name),
+      theme: AppTheme.light(
+        state.palette.name,
+        MediaQuery.disableAnimationsOf(context),
+      ),
+      darkTheme: AppTheme.dark(
+        state.palette.name,
+        MediaQuery.disableAnimationsOf(context),
+      ),
       themeMode: ThemeMode.system,
       locale: const Locale('zh', 'CN'),
       supportedLocales: const [Locale('zh', 'CN')],
