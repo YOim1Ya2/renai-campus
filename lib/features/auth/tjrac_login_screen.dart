@@ -1,4 +1,4 @@
-import 'dart:math' as math;
+import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -6,11 +6,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 
 import '../../core/app_state.dart';
 import '../../core/ui/ascii_dither_header.dart';
-import 'portal_login_style.dart';
-
-const _paper = Color(0xFFF6F5F0);
-const _ink = Color(0xFF181816);
-const _muted = Color(0xFF6E6C66);
+import 'login_page_style.dart';
 
 /// Official portal login only. Credentials are entered exclusively in the
 /// school page; this app extracts the resulting CookieManager snapshot.
@@ -21,9 +17,9 @@ class TjracLoginScreen extends StatefulWidget {
     this.onSignedIn,
     this.showBack = false,
   });
+  final AppState state;
   final VoidCallback? onSignedIn;
   final bool showBack;
-  final AppState state;
 
   @override
   State<TjracLoginScreen> createState() => _TjracLoginScreenState();
@@ -35,37 +31,27 @@ class _TjracLoginScreenState extends State<TjracLoginScreen> {
   late final WebViewController _web;
   bool _capturing = false;
   bool _webReady = false;
-  bool _visible = false;
-  int _navigation = 0;
+  int _generation = 0;
+  bool _original = false;
+  bool _busy = true;
+  bool _compatible = false;
+  Timer? _timeout;
 
   @override
   void initState() {
     super.initState();
     _web = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..setBackgroundColor(Colors.transparent)
-      ..setVerticalScrollBarEnabled(false)
-      ..setHorizontalScrollBarEnabled(false)
-      ..setOverScrollMode(WebViewOverScrollMode.never)
+      ..setBackgroundColor(_paper)
       ..setNavigationDelegate(
         NavigationDelegate(
-          onPageStarted: (_) {
-            _navigation++;
-            if (mounted && _visible) setState(() => _visible = false);
-          },
-          onPageFinished: (url) async {
-            if (!mounted) return;
-            final navigation = _navigation;
+          onPageStarted: (_) => _start(),
+          onPageFinished: (url) {
             if (url.contains('/xtgl/index_initMenu.html')) _capture();
-            await stylePortalLogin(_web, url);
-            if (mounted && navigation == _navigation) {
-              setState(() => _visible = true);
-            }
+            _finish(url);
           },
           onWebResourceError: (error) {
-            if (mounted && error.isForMainFrame == true) {
-              setState(() => _visible = true);
-            }
+            if (error.isForMainFrame == true) _fallback();
           },
         ),
       );
@@ -79,15 +65,23 @@ class _TjracLoginScreenState extends State<TjracLoginScreen> {
       // Continue to load the official page even if cleanup is unavailable.
     }
     if (!mounted) return;
-    setState(() => _webReady = true);
-    await _web.loadRequest(Uri.parse(_portal));
+    _webReady = true;
+    _start();
+    try {
+      await _web.loadRequest(Uri.parse(_portal));
+    } catch (_) {
+      _fallback();
+      _notice('教务页面加载失败，请检查网络后重试');
+    }
   }
 
   Future<void> _capture() async {
     if (_capturing) return;
     _capturing = true;
     try {
-      final raw = await _channel.invokeMethod<String>('getCookies', {'url': _portal});
+      final raw = await _channel.invokeMethod<String>('getCookies', {
+        'url': _portal,
+      });
       final ok = await widget.state.saveSessionCookies(raw ?? '');
       if (!mounted) return;
       if (ok) {
@@ -113,187 +107,275 @@ class _TjracLoginScreenState extends State<TjracLoginScreen> {
         .showSnackBar(SnackBar(content: Text(message)));
   }
 
+  void _start() {
+    if (!mounted) return;
+    _generation++;
+    setState(() => _busy = true);
+    _timeout?.cancel();
+    _timeout = Timer(const Duration(seconds: 12), _fallback);
+  }
+
+  void _fallback() {
+    if (!mounted) return;
+    _generation++;
+    _timeout?.cancel();
+    setState(() {
+      _original = true;
+      _compatible = false;
+      _busy = false;
+    });
+  }
+
+  Future<void> _finish(String url) async {
+    if (!mounted) return;
+    if (!LoginPageStyle.supports(url)) {
+      _fallback();
+      return;
+    }
+    await _setMode(_original);
+  }
+
+  Future<void> _setMode(bool original) async {
+    final generation = ++_generation;
+    _timeout?.cancel();
+    setState(() => _busy = true);
+    try {
+      final result = await _web
+          .runJavaScriptReturningResult(
+            original ? LoginPageStyle.restore : LoginPageStyle.apply,
+          )
+          .timeout(const Duration(seconds: 3));
+      if (!mounted || generation != _generation) return;
+      if (original && result != true && result != 'true') {
+        _fallback();
+        return;
+      }
+      final layout = LoginLayout.parse(result);
+      setState(() {
+        _compatible = original || layout != LoginLayout.original;
+        _original = original || !_compatible;
+        _busy = false;
+      });
+    } catch (_) {
+      if (generation == _generation) _fallback();
+    }
+  }
+
   @override
-  Widget build(BuildContext context) => PortalLoginView(
-    capturing: _capturing,
-    onSync: _capture,
+  void dispose() {
+    _timeout?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => LoginView(
     showBack: widget.showBack,
-    ready: _webReady && _visible,
+    original: _original,
+    loading: _busy || !_webReady,
+    canSwitch: _compatible,
+    onSwitch: () => _setMode(!_original),
+    onSync: _capturing ? null : _capture,
     portal: _webReady
         ? WebViewWidget(controller: _web)
-        : const SizedBox.shrink(),
+        : const SizedBox.expand(),
   );
 }
 
-/// Keep the platform view in the same slot when the keyboard changes height.
-class PortalLoginView extends StatelessWidget {
-  const PortalLoginView({
+const _paper = Color(0xFFF6F5F0);
+const _ink = Color(0xFF181816);
+const _muted = Color(0xFF6E6C66);
+const _duration = Duration(milliseconds: 220);
+
+class LoginView extends StatelessWidget {
+  const LoginView({
     super.key,
-    required this.portal,
-    required this.capturing,
-    required this.onSync,
     this.showBack = false,
-    this.ready = true,
+    required this.original,
+    required this.loading,
+    required this.canSwitch,
+    required this.onSwitch,
+    required this.onSync,
+    required this.portal,
   });
 
-  final Widget portal;
-  final bool capturing;
-  final VoidCallback onSync;
   final bool showBack;
-  final bool ready;
+  final bool original;
+  final bool loading;
+  final bool canSwitch;
+  final VoidCallback onSwitch;
+  final VoidCallback? onSync;
+  final Widget portal;
 
   @override
   Widget build(BuildContext context) {
     final typing = MediaQuery.viewInsetsOf(context).bottom > 0;
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.dark,
-      child: Scaffold(
-        backgroundColor: _paper,
-        body: SafeArea(
-          child: LayoutBuilder(
-            builder: (context, bounds) {
-              // Reserve the form first, including its optional captcha row.
-              final h = bounds.maxHeight;
-              final compact = typing || h < 480;
-              final inset = math.max(24.0, (bounds.maxWidth - 520) / 2);
-              final artHeight = math.min(
-                math.min(bounds.maxWidth * .91, h * .43),
-                math.max(0.0, h - 446),
-              );
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+    final collapse =
+        typing || original || MediaQuery.sizeOf(context).height < 520;
+    final switchButton = TextButton(
+      onPressed: loading ? null : onSwitch,
+      style: TextButton.styleFrom(foregroundColor: _muted),
+      child: Text(original ? '返回精简登录' : '切换网页登录'),
+    );
+
+    return Scaffold(
+      backgroundColor: _paper,
+      resizeToAvoidBottomInset: true,
+      body: SafeArea(
+        child: Column(
+          children: [
+            SizedBox(
+              height: 48,
+              child: Row(
                 children: [
-                  _LoginHeading(
-                    compact: compact,
-                    showBack: showBack,
-                    artHeight: artHeight,
-                    inset: inset,
+                  if (showBack)
+                    const BackButton(color: _ink)
+                  else
+                    const SizedBox(width: 24),
+                  const Expanded(
+                    child: Text(
+                      '天津仁爱学院 · 教务登录',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: _muted, fontSize: 13),
+                    ),
                   ),
-                  Expanded(
-                    child: Padding(
-                      padding: EdgeInsets.symmetric(horizontal: inset),
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          AnimatedOpacity(
-                            opacity: ready ? 1 : 0,
-                            duration: ready
-                                ? const Duration(milliseconds: 220)
-                                : Duration.zero,
-                            child: IgnorePointer(
-                              ignoring: !ready,
-                              child: Semantics(
-                                label: '教务登录（官方页面）',
-                                container: true,
-                                child: portal,
-                              ),
-                            ),
+                  if (original && canSwitch) switchButton,
+                ],
+              ),
+            ),
+            if (original && !canSwitch && !loading && !typing)
+              const Text(
+                '已切换到原网页，请按页面提示操作',
+                style: TextStyle(color: _muted, fontSize: 12),
+              )
+            else
+              const SizedBox.shrink(),
+            Expanded(
+              child: LayoutBuilder(
+                builder: (context, bounds) {
+                  final height = (bounds.maxHeight - 325).clamp(0.0, 370.0);
+                  return Column(
+                    children: [
+                      // Bound even the first animation frame on a short viewport.
+                      if (bounds.maxHeight >= 250)
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxHeight: bounds.maxHeight - 130,
                           ),
-                          if (!ready)
-                            const Center(
-                              child: SizedBox.square(
-                                dimension: 22,
-                                child: CircularProgressIndicator(
-                                  color: _muted,
-                                  strokeWidth: 1.5,
+                          child: _LoginHeader(
+                            hidden: collapse || height < 120,
+                            height: height,
+                          ),
+                        )
+                      else
+                        const SizedBox.shrink(),
+                      Expanded(
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            portal,
+                            if (loading)
+                              const ColoredBox(
+                                color: _paper,
+                                child: Center(
+                                  child: SizedBox.square(
+                                    dimension: 24,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: _ink,
+                                    ),
+                                  ),
                                 ),
                               ),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  Center(
-                    child: TextButton(
-                      key: const ValueKey('manual_login_sync'),
-                      onPressed: capturing ? null : onSync,
-                      style: TextButton.styleFrom(
-                        foregroundColor: const Color(0xFF9E9B93),
-                        disabledForegroundColor: const Color(0xFF9E9B93),
-                        textStyle: Theme.of(context).textTheme.labelMedium
-                            ?.copyWith(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w400,
-                            ),
-                        minimumSize: const Size(48, 44),
-                      ),
-                      child: Text(capturing ? '正在同步登录状态…' : '已登录？点此手动同步'),
-                    ),
-                  ),
-                  if (!compact)
-                    const Padding(
-                      padding: EdgeInsets.only(top: 10, bottom: 14),
-                      child: Text(
-                        '天津仁爱学院',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: _muted,
-                          letterSpacing: 1.2,
+                          ],
                         ),
                       ),
+                    ],
+                  );
+                },
+              ),
+            ),
+            if (!typing || MediaQuery.sizeOf(context).height > 500)
+              Wrap(
+                alignment: WrapAlignment.center,
+                children: [
+                  if (!original && canSwitch) switchButton,
+                  TextButton(
+                    key: const ValueKey('manual_login_sync'),
+                    onPressed: onSync,
+                    style: TextButton.styleFrom(foregroundColor: _muted),
+                    child: const Text(
+                      '已登录？点此手动同步',
+                      style: TextStyle(fontSize: 12),
                     ),
+                  ),
                 ],
-              );
-            },
-          ),
+              ),
+          ],
         ),
       ),
     );
   }
 }
 
-class _LoginHeading extends StatelessWidget {
-  const _LoginHeading({
-    required this.compact,
-    required this.showBack,
-    required this.artHeight,
-    required this.inset,
-  });
-
-  final bool compact;
-  final bool showBack;
-  final double artHeight;
-  final double inset;
+class _LoginHeader extends StatelessWidget {
+  const _LoginHeader({required this.hidden, required this.height});
+  final bool hidden;
+  final double height;
 
   @override
-  Widget build(BuildContext context) => Stack(
-    alignment: Alignment.topLeft,
-    children: [
-      if (compact)
-        SizedBox(height: showBack ? 48 : 0)
-      else
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            SizedBox(height: artHeight, child: const AsciiDitherHeader()),
-            Padding(
-              padding: EdgeInsets.fromLTRB(inset, 14, inset, 18),
-              child: const Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '仁爱校园',
-                    style: TextStyle(
-                      color: _ink,
-                      fontFamily: 'serif',
-                      fontSize: 34,
-                      height: 1.2,
-                      fontWeight: FontWeight.w700,
+  Widget build(BuildContext context) => AnimatedSize(
+    duration: _duration,
+    curve: Curves.easeOutCubic,
+    alignment: Alignment.topCenter,
+    child: AnimatedOpacity(
+      opacity: hidden ? 0 : 1,
+      duration: _duration,
+      curve: Curves.easeOutCubic,
+      child: Align(
+        heightFactor: hidden ? 0 : 1,
+        alignment: Alignment.topCenter,
+        child: SizedBox(
+          height: height.clamp(120.0, 370.0),
+          width: double.infinity,
+          child: TickerMode(
+            enabled: !hidden,
+            child: const Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: AsciiDitherHeader()),
+                Padding(
+                  padding: EdgeInsets.fromLTRB(24, 4, 24, 12),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '仁爱校园',
+                          style: TextStyle(
+                            color: _ink,
+                            fontFamily: 'serif',
+                            fontSize: 34,
+                            fontWeight: FontWeight.w700,
+                            height: 1.25,
+                          ),
+                        ),
+                        SizedBox(height: 4),
+                        Text(
+                          '使用教务系统账号登录',
+                          style: TextStyle(fontSize: 15, color: _muted),
+                        ),
+                      ],
                     ),
                   ),
-                  SizedBox(height: 5),
-                  Text(
-                    '使用教务系统账号登录',
-                    style: TextStyle(color: _muted, fontSize: 15, height: 1.4),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
-      if (showBack)
-        const Positioned(top: 0, left: 6, child: BackButton(color: _ink)),
-    ],
+      ),
+    ),
   );
 }

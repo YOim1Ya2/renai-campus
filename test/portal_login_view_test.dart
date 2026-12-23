@@ -69,29 +69,11 @@ class _Controller extends PlatformWebViewController {
   _Controller(super.params) : super.implementation();
   final styled = Completer<void>();
   Color? background;
-  bool verticalBar = true;
-  bool horizontalBar = true;
-  WebViewOverScrollMode? overScroll;
   @override
   Future<void> setJavaScriptMode(JavaScriptMode mode) async {}
   @override
   Future<void> setBackgroundColor(Color color) async {
     background = color;
-  }
-
-  @override
-  Future<void> setVerticalScrollBarEnabled(bool enabled) async {
-    verticalBar = enabled;
-  }
-
-  @override
-  Future<void> setHorizontalScrollBarEnabled(bool enabled) async {
-    horizontalBar = enabled;
-  }
-
-  @override
-  Future<void> setOverScrollMode(WebViewOverScrollMode mode) async {
-    overScroll = mode;
   }
 
   @override
@@ -101,7 +83,10 @@ class _Controller extends PlatformWebViewController {
   @override
   Future<void> loadRequest(LoadRequestParams params) async {}
   @override
-  Future<void> runJavaScript(String script) => styled.future;
+  Future<Object> runJavaScriptReturningResult(String script) async {
+    await styled.future;
+    return 1;
+  }
 }
 
 class _Delegate extends PlatformNavigationDelegate {
@@ -125,8 +110,16 @@ class _Delegate extends PlatformNavigationDelegate {
 class _Portal extends PlatformWebViewWidget {
   _Portal(super.params) : super.implementation();
   @override
-  Widget build(BuildContext context) =>
-      const SizedBox.expand(key: ValueKey('official-portal'));
+  Widget build(BuildContext context) => Focus(
+    child: Builder(
+      builder: (context) => GestureDetector(
+        key: const ValueKey('official-portal'),
+        behavior: HitTestBehavior.opaque,
+        onTap: () => Focus.of(context).requestFocus(),
+        child: const SizedBox.expand(),
+      ),
+    ),
+  );
 }
 
 void main() {
@@ -157,32 +150,29 @@ void main() {
       await launch(t);
       expect(find.byType(PrismLiquidDock), findsNothing);
       expect(
-        t.widget<PortalLoginView>(find.byType(PortalLoginView)).showBack,
+        t.widget<LoginView>(find.byType(LoginView)).showBack,
         isFalse,
       );
       expect(t.state<NavigatorState>(find.byType(Navigator)).canPop(), isFalse);
       expect(find.byType(EditableText), findsNothing);
-      expect(find.text('天津仁爱学院'), findsOneWidget);
+      expect(find.textContaining('天津仁爱学院'), findsOneWidget);
       expect(find.textContaining('Cookie'), findsNothing);
       expect(find.byType(SingleChildScrollView), findsNothing);
-      expect(web.controller.background, const Color(0x00000000));
-      expect(web.controller.verticalBar, isFalse);
-      expect(web.controller.horizontalBar, isFalse);
-      expect(web.controller.overScroll, WebViewOverScrollMode.never);
+      expect(web.controller.background, const Color(0xFFF6F5F0));
       const url = 'https://jwgl.tjrac.edu.cn/xtgl/login_slogin.html';
       web.delegate.start(url);
       web.delegate.finish(url);
       await t.pump();
       expect(
-        t.widget<PortalLoginView>(find.byType(PortalLoginView)).ready,
-        isFalse,
+        t.widget<LoginView>(find.byType(LoginView)).loading,
+        isTrue,
       );
       web.controller.styled.complete();
       await t.pump();
       await t.pump(const Duration(milliseconds: 300));
       expect(
-        t.widget<PortalLoginView>(find.byType(PortalLoginView)).ready,
-        isTrue,
+        t.widget<LoginView>(find.byType(LoginView)).loading,
+        isFalse,
       );
 
       await t.tap(find.byKey(const ValueKey('manual_login_sync')));
@@ -198,6 +188,9 @@ void main() {
         '设置',
       ]);
       expect(find.byType(TodayScreen), findsOneWidget);
+      expect(find.text('校园功能'), findsOneWidget);
+      expect(find.text('用水码 / 付款码').hitTestable(), findsOneWidget);
+      expect(find.text('宿舍电费').hitTestable(), findsOneWidget);
       for (final tab in {
         '课表': TimetableScreen,
         '校园': CampusScreen,
@@ -217,7 +210,7 @@ void main() {
     await launch(t);
     expect(find.byType(PrismLiquidDock), findsNothing);
     expect(
-      t.widget<PortalLoginView>(find.byType(PortalLoginView)).showBack,
+      t.widget<LoginView>(find.byType(LoginView)).showBack,
       isFalse,
     );
     expect(t.state<NavigatorState>(find.byType(Navigator)).canPop(), isFalse);
@@ -284,7 +277,7 @@ void main() {
         findsOneWidget,
       );
       expect(
-        t.widget<PortalLoginView>(find.byType(PortalLoginView)).showBack,
+        t.widget<LoginView>(find.byType(LoginView)).showBack,
         isTrue,
       );
       await t.tapAt(const Offset(30, 24));
@@ -294,24 +287,38 @@ void main() {
     },
   );
 
-  testWidgets('keyboard collapses artwork without replacing the portal', (
+  testWidgets('keyboard collapses artwork without losing portal focus', (
     t,
   ) async {
     await launch(t);
+    const url = 'https://jwgl.tjrac.edu.cn/xtgl/login_slogin.html';
+    web.delegate.start(url);
+    web.delegate.finish(url);
+    web.controller.styled.complete();
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 300));
     final portal = find.byKey(const ValueKey('official-portal'));
     final original = t.element(portal);
+    await t.tap(portal);
+    await t.pump();
+    final focus = Focus.of(original);
+    expect(focus.hasPrimaryFocus, isTrue);
     expect(find.byType(AsciiDitherHeader), findsOneWidget);
     expect(t.getSize(portal).height, greaterThanOrEqualTo(260));
     t.view.viewInsets = FakeViewPadding(bottom: 340);
     await t.pump();
-    expect(find.byType(AsciiDitherHeader), findsNothing);
+    await t.pump(const Duration(milliseconds: 240));
+    expect(t.getTopLeft(portal).dy, 48);
     expect(t.element(portal), same(original));
+    expect(focus.hasPrimaryFocus, isTrue);
+    expect(portal.hitTestable(), findsOneWidget);
     expect(t.getBottomLeft(portal).dy, lessThanOrEqualTo(844 - 340));
     t.view.resetViewInsets();
     for (final size in [const Size(320, 560), const Size(640, 320)]) {
       t.view.physicalSize = size;
       await t.pump();
       expect(t.element(portal), same(original));
+      expect(focus.hasPrimaryFocus, isTrue);
       expect(t.takeException(), isNull);
     }
   });
