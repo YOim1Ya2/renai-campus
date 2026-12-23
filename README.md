@@ -11,8 +11,8 @@
 - **空学期回退**：默认按开学月份推算当前学期；默认学期无数据自动请求上一学期并在页面顶部提示。手动选择学期时不回退。
 - **缓存与离线**：三类数据均落本地 SharedPreferences；断网或杀进程重开后显示上次缓存。后台每日最多一次仅用 Cookie 尝试刷新课表，失效时静默跳过，不清缓存。
 - **会话过期**：统一识别 302/901、登录页 Location、HTML 响应、非 JSON 或缺少预期字段，置会话过期并弹 WebView 重登。手动刷新任何时间均可用（无夜间禁窗）。
-- **校园入口**：易校园付款码深链 `pay.xiaofubao.com://school?pageId=payCode`；未安装时友好提示。用水码/电费为后续占位。
-- **保留骨架**：今日、课表、校园、设置、桌面课表小组件、主题配色系统。
+- **校园入口** 在「今日」或「校园」点击「用水码 / 付款码」「宿舍电费」可打开易校园，再在易校园内选择对应服务。未检测到应用时可前往应用商店下载。
+- **悬浮导航** 点击或拖动底部胶囊可切换「今日」「课表」「校园」「设置」。从「今日」还能打开成绩和考试详情。
 
 ## 已移除的上游耦合模块
 
@@ -41,7 +41,8 @@ flutter test
 ## 仓库与分支
 
 - origin: `https://github.com/YOim1Ya2/renai-campus.git`；upstream: `adnogpu/newclass`（no_push）
-- 当前开发分支：`feat/phase4-tjrac-mvp`；真机验收通过前不合并到 `main`。
+- 集成 PR 合入 `feat/phase4-tjrac-mvp` 前，以 `integration/renai-campus` 作为后续开发和真机测试的基线。真机验收通过前不合并到 `main`。
+- 在 GitHub Actions 中选择 `build-apk.yml`，点击 Run workflow 并选择集成分支。完成后下载 `renai-campus-debug-apk`，解压安装 ARM64 测试包。普通 PR 仅执行检查，带 `build-apk` 标签的 PR 额外打包。
 - 上游 `.github/workflows/` 与 `website/` 已移除。
 
 ## 许可与致谢
