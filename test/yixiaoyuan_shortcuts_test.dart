@@ -84,7 +84,7 @@ void main() {
 
         await render(
           tester,
-          today ? TodayScreen(state: state) : CampusScreen(state: state),
+          today ? TodayScreen(state: state, active: true, onOpen: (_) {}) : CampusScreen(state: state),
         );
         for (final label in [codes, power]) {
           await tap(tester, label);
@@ -108,7 +108,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     final state = AppState(await SharedPreferences.getInstance());
     addTearDown(state.dispose);
-    await render(tester, TodayScreen(state: state));
+    await render(tester, TodayScreen(state: state, active: true, onOpen: (_) {}));
     expect(
       tester.getTopLeft(find.text(power)).dy,
       greaterThan(tester.getTopLeft(find.text(codes)).dy),

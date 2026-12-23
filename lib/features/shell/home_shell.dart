@@ -4,6 +4,8 @@ import '../../core/app_state.dart';
 import '../../core/ui/actions.dart';
 import '../../core/ui/prism_liquid_dock.dart';
 import '../campus/campus_screen.dart';
+import '../exams/exam_screen.dart';
+import '../grades/grades_screen.dart';
 import '../schedule/timetable_screen.dart';
 import '../schedule/today_screen.dart';
 import '../settings/settings_screen.dart';
@@ -68,10 +70,39 @@ class _HomeShellState extends State<HomeShell> {
     }
   }
 
+  void _selectTab(int index) => setState(() => _index = index);
+
+  void _openTodayDestination(TodayDestination destination) {
+    switch (destination) {
+      case TodayDestination.timetable:
+        _selectTab(1);
+      case TodayDestination.campus:
+        _selectTab(2);
+      case TodayDestination.settings:
+        _selectTab(3);
+      case TodayDestination.grades:
+      case TodayDestination.exams:
+        Navigator.of(context).push<void>(
+          MaterialPageRoute(
+            builder: (_) => ListenableBuilder(
+              listenable: state,
+              builder: (context, child) => destination == TodayDestination.grades
+                  ? GradesScreen(state: state)
+                  : ExamScreen(state: state),
+            ),
+          ),
+        );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final pages = [
-      TodayScreen(state: state),
+      TodayScreen(
+        state: state,
+        active: _index == 0,
+        onOpen: _openTodayDestination,
+      ),
       TimetableScreen(state: state),
       CampusScreen(state: state),
       SettingsScreen(state: state),
@@ -85,7 +116,7 @@ class _HomeShellState extends State<HomeShell> {
         padding: const EdgeInsets.only(top: 24),
         child: PrismLiquidDock(
           index: _index,
-          onChanged: (value) => setState(() => _index = value),
+          onChanged: _selectTab,
           items: const [
             (icon: Icons.today_outlined, label: '今日'),
             (icon: Icons.grid_view_outlined, label: '课表'),
