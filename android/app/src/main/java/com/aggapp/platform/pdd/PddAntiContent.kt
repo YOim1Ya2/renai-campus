@@ -2,16 +2,18 @@ package com.aggapp.platform.pdd
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.os.Looper
 import android.webkit.WebView
+import com.aggapp.platform.api.AppLog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 
 /**
  * PDD anti-content 生成器（pdd.md §3）：App 端无 jsdom，改用**隐藏 WebView** 跑逆向出的
@@ -24,15 +26,42 @@ import kotlin.coroutines.resumeWithException
  * 线程：WebView 须在主线程创建与 evaluate；结果经 suspendCancellableCoroutine 回调。
  * 由 :app AppModule 提供（传 applicationContext），本模块保持无 Hilt 依赖。
  */
-class PddAntiContent(private val context: Context) {
+class PddAntiContent(context: Context) {
 
-    private val started = AtomicBoolean(false)
+    /** 只保留 Application 上下文，避免单例意外持有 Activity。 */
+    private val appContext = context.applicationContext
+
+    /** window.__ac / __acErr 只有一份，多个请求同时生成时串行执行。 */
+    private val generateMutex = Mutex()
+
+    /** 进程级单例持有，不随 Activity 销毁；仅主线程读写。 */
     private var webView: WebView? = null
 
+    /**
+     * 进入原生快递页时在主线程预热。失败只记录日志，不阻断宿主；
+     * 真正生成 anti-content 时会再次尝试，避免一次失败把初始化永久锁死。
+     */
+    fun prepare() {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            AppLog.w(TAG, "WebView 预热跳过：不在主线程")
+            return
+        }
+        try {
+            ensureWebView()
+        } catch (e: Exception) {
+            AppLog.w(TAG, "WebView 预初始化失败", e)
+        }
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
-    private fun ensureWebView() {
-        if (!started.compareAndSet(false, true)) return
-        val ctx = context.applicationContext
+    private fun ensureWebView(): WebView {
+        check(Looper.myLooper() == Looper.getMainLooper()) {
+            "PddAntiContent 必须在主线程初始化 WebView"
+        }
+        webView?.let { return it }
+
+        val ctx = appContext
+        // 先完整读取资源；缺失时直接抛错，不留下“已开始初始化”的假状态。
         val shim = ctx.assets.open("pdd/module_8oxB.js").bufferedReader().use { it.readText() }
         val fbeZ = ctx.assets.open("pdd/module_fbeZ.js").bufferedReader().use {
             it.readText().trimStart().removePrefix("fbeZ:")
@@ -58,40 +87,50 @@ class PddAntiContent(private val context: Context) {
             append("</script></body></html>")
         }
         val wv = WebView(ctx)
-        wv.settings.javaScriptEnabled = true
-        wv.settings.domStorageEnabled = true
-        wv.loadDataWithBaseURL(BASE_URL, html, "text/html", "utf-8", null)
-        webView = wv
+        try {
+            wv.settings.javaScriptEnabled = true
+            wv.settings.domStorageEnabled = true
+            wv.loadDataWithBaseURL(BASE_URL, html, "text/html", "utf-8", null)
+            webView = wv
+            return wv
+        } catch (e: Exception) {
+            // 创建/装载中途失败时释放半成品；下次调用会重新走完整初始化。
+            runCatching { wv.stopLoading() }
+            runCatching { wv.destroy() }
+            webView = null
+            throw e
+        }
     }
 
     /** 生成一个 anti-content（~330 字符）。每次调用独立生成，失败抛 IllegalStateException。 */
     suspend fun generate(): String = withTimeout(20_000) {
-        withContext(Dispatchers.Main) { ensureWebView() }
-        val serverTime = fetchServerTime()
-        val wv = webView ?: error("WebView 未初始化")
-        withContext(Dispatchers.Main) {
-            // evaluateJavascript 不等待 Promise：先启动异步生成，再轮询 window.__ac
-            wv.evaluateJavascript(
-                "window.startAnti(" + JSONObject.quote(serverTime) + ")", null,
-            )
-            val deadline = System.currentTimeMillis() + 15_000
-            while (System.currentTimeMillis() < deadline) {
-                val r = suspendCancellableCoroutine<Pair<String?, String?>> { cont ->
-                    wv.evaluateJavascript("window.__ac+'|'+(window.__acErr||'')") { v ->
-                        val s = v?.trim()?.removeSurrounding("\"")?.unescapeJs().orEmpty()
-                        val parts = s.split('|', limit = 2)
-                        cont.resume(
-                            parts[0].takeIf { it.isNotEmpty() && it != "null" && it.length > 50 } to
-                                parts.getOrNull(1)?.takeIf { it.isNotBlank() },
-                        )
+        generateMutex.withLock {
+            val wv = withContext(Dispatchers.Main) { ensureWebView() }
+            val serverTime = fetchServerTime()
+            withContext(Dispatchers.Main) {
+                // evaluateJavascript 不等待 Promise：先启动异步生成，再轮询 window.__ac
+                wv.evaluateJavascript(
+                    "window.startAnti(" + JSONObject.quote(serverTime) + ")", null,
+                )
+                val deadline = System.currentTimeMillis() + 15_000
+                while (System.currentTimeMillis() < deadline) {
+                    val r = suspendCancellableCoroutine<Pair<String?, String?>> { cont ->
+                        wv.evaluateJavascript("window.__ac+'|'+(window.__acErr||'')") { v ->
+                            val s = v?.trim()?.removeSurrounding("\"")?.unescapeJs().orEmpty()
+                            val parts = s.split('|', limit = 2)
+                            cont.resume(
+                                parts[0].takeIf { it.isNotEmpty() && it != "null" && it.length > 50 } to
+                                    parts.getOrNull(1)?.takeIf { it.isNotBlank() },
+                            )
+                        }
                     }
+                    val (ac, err) = r
+                    if (ac != null) return@withContext ac
+                    if (!err.isNullOrBlank()) throw IllegalStateException("anti-content 生成失败: $err")
+                    delay(150)
                 }
-                val (ac, err) = r
-                if (ac != null) return@withContext ac
-                if (!err.isNullOrBlank()) throw IllegalStateException("anti-content 生成失败: $err")
-                delay(150)
+                throw IllegalStateException("anti-content 生成超时")
             }
-            throw IllegalStateException("anti-content 生成超时")
         }
     }
 
@@ -114,6 +153,7 @@ class PddAntiContent(private val context: Context) {
     }
 
     private companion object {
+        const val TAG = "PddAntiContent"
         const val BASE_URL = "https://mdkd.pinduoduo.com/weixin/package" // pdd.md §3.3：URL 上下文必须一致
     }
 }

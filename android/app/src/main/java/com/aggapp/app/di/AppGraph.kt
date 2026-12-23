@@ -34,6 +34,7 @@ object AppGraph {
     lateinit var store: CredentialStore private set
     lateinit var sessionRepo: SessionRepository private set
     lateinit var registry: PlatformRegistry private set
+    lateinit var pddAntiContent: PddAntiContent private set
     lateinit var pddQrClient: PddQrClient private set
 
     val context: Context get() = requireNotNull(appCtx) { "AppGraph 未初始化" }
@@ -50,6 +51,7 @@ object AppGraph {
         sessionRepo = SessionRepository(store)
 
         val anti = PddAntiContent(app)
+        pddAntiContent = anti
         val pdd = PddAdapter(anti)
         val taobao = TaobaoAdapter()
         val jd = JdAdapter()
