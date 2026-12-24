@@ -49,11 +49,12 @@ class CampusAssistPrefs private constructor(context: Context) {
 
     // ---- 全局开屏跳过 ----
 
+    /** 未写入过该键时默认开启；用户显式保存的 false 仍按关闭处理。 */
     fun isAdSkipEnabled(): Boolean = synchronized(lock) {
-        prefs.getBoolean(KEY_AD_SKIP_ENABLED, false)
+        prefs.getBoolean(KEY_AD_SKIP_ENABLED, true)
     }
 
-    /** 默认关闭；只有显式开启才为 true。保存成功（包括成功关闭）返回 true。 */
+    /** 未设置时默认开启；保存成功（包括成功关闭）返回 true。 */
     fun setAdSkipEnabled(enabled: Boolean): Boolean = synchronized(lock) {
         prefs.edit().putBoolean(KEY_AD_SKIP_ENABLED, enabled).commit()
     }
@@ -63,7 +64,7 @@ class CampusAssistPrefs private constructor(context: Context) {
     }
 
     /**
-     * 仅在已确认广告关闭后调用；每次广告由调用方保证最多一次。
+     * 仅在跳过点击已成功提交给系统后调用；每次广告由调用方保证最多一次。
      * 返回递增后的计数。
      */
     fun incrementSkipCount(): Int = synchronized(lock) {
@@ -109,6 +110,12 @@ class CampusAssistPrefs private constructor(context: Context) {
         if (packageName.isBlank()) return@synchronized false
         if (forcedProtectedPackagesLocked().contains(packageName)) return@synchronized true
         readUserWhitelistLocked().contains(packageName)
+    }
+
+    /** 当前默认桌面包名；用于冷启动过渡期忽略 Launcher，避免误取消任务。 */
+    fun isDefaultHomePackage(packageName: String): Boolean = synchronized(lock) {
+        if (packageName.isBlank()) return@synchronized false
+        resolveDefaultHomePackage() == packageName
     }
 
     private fun readUserWhitelistLocked(): Set<String> {

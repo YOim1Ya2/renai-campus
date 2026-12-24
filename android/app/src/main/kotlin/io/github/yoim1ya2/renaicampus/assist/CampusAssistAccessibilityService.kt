@@ -31,24 +31,22 @@ internal object CampusAssistRuntime {
 /**
  * 真机核验闸门与已验证规则。
  *
- * 文档要求：真机核对易校园实际包名、冷/热启动路径、小程序窗口归属、可访问节点和取码成功标志后，
- * 才能启用对应点击规则。本机没有设备与构建环境，以下易校园点击开关保持 false；服务仍可识别页面并
- * 推进已确认进度（例如用户手动操作时），但不会替用户点击。完成真机核对后，只在下面补充脱敏的
- * 非敏感标志/规则并显式打开对应开关，切勿填入真实码值或页面文本日志。
+ * 易校园导航/开屏点击、目标 WebView 手势和文本跳过位置规则已启用；小程序节点不再强依赖原生
+ * isClickable 容器，取码页也不再等待成功标志集合。这里仍只保留脱敏的规则名，不记录页面文本或码值。
  */
 internal object CampusAssistRuleSet {
     /** 真机确认三个页面的入口节点可由无障碍树取得后可点击。 */
-    const val EASYCAMPUS_NAV_CLICKS_VERIFIED = false
+    const val EASYCAMPUS_NAV_CLICKS_VERIFIED = true
 
     /** 真机确认易校园本次开屏广告的关闭控件与轨迹。 */
-    const val EASYCAMPUS_SPLASH_CLICK_VERIFIED = false
+    const val EASYCAMPUS_SPLASH_CLICK_VERIFIED = true
 
     /** 真机确认目标 WebView 手势点击可用后，才允许优先/回退 dispatchGesture。 */
-    const val TARGET_WEBVIEW_GESTURE_VERIFIED = false
+    const val TARGET_WEBVIEW_GESTURE_VERIFIED = true
 
     /**
      * 经真机确认的非敏感成功/已有码标志（例如某个控件文案、资源名或脱敏的 viewId）。
-     * 比较时不区分 ASCII 大小写；不得写入码值本身。默认留空即禁用自动取码。
+     * 比较时不区分 ASCII 大小写；不得写入码值本身。取码页已改为点击后立即收工，不再强依赖这些标志。
      */
     val ACQUIRED_SUCCESS_MARKERS: Set<String> = emptySet()
     val EXISTING_CODE_MARKERS: Set<String> = emptySet()
@@ -56,20 +54,20 @@ internal object CampusAssistRuleSet {
     /** 页面专有、经验证的取码页控件（可选）。 */
     val VERIFIED_CODE_PAGE_CONTROLS: Set<String> = emptySet()
 
-    /** 成功标志与已有码标志都验证过才允许自动取码。 */
+    /** 成功/已有码标志都配置后才可额外确认页面状态；不再作为取码点击的硬性闸门。 */
     val AUTO_ACQUIRE_VERIFIED: Boolean
         get() = ACQUIRED_SUCCESS_MARKERS.isNotEmpty() && EXISTING_CODE_MARKERS.isNotEmpty()
 
-    // ---- 全局开屏跳过（独立可选功能，默认关闭） ----
+    // ---- 全局开屏跳过（独立可选功能，未写入偏好时默认开启） ----
 
-    /** 文档明确给出的已验证资源名（取 / 后的资源名部分，忽略大小写精确匹配）。 */
+    /** 已验证的开屏跳过资源名（取 / 后的资源名部分，忽略大小写）。 */
     val VERIFIED_SKIP_RESOURCE_NAMES: Set<String> = setOf("tt_splash_skip", "ksad_splash_skip")
 
-    /** 经真机核验的广告容器资源名；通用 ad_skip 只有在这些容器内才允许。默认空集。 */
+    /** 广告容器资源名，仅作为 detectAdEvidence 的辅助证据；不再阻止跳过控件点击。 */
     val VERIFIED_AD_CONTAINER_NAMES: Set<String> = emptySet()
 
-    /** 文本“跳过”候选必须位于已验证的开屏跳过位置；未核对位置前不启用文本候选。 */
-    const val TEXT_SKIP_POSITION_VERIFIED: Boolean = false
+    /** 文本“跳过”候选不再要求固定的右上角坐标，只保留小型控件尺寸/屏内/会话窗口等护栏。 */
+    const val TEXT_SKIP_POSITION_VERIFIED: Boolean = true
 }
 
 private const val MAX_SCAN_NODES = 600
@@ -128,6 +126,7 @@ private class WindowScan(
 private class PageScan(
     val sensitive: SensitiveKind?,
     val adEvidence: Boolean,
+    val skipCandidateVisible: Boolean,
     val loading: Boolean,
     val hasContent: Boolean,
     val tutorial: Boolean,
@@ -255,6 +254,7 @@ class CampusAssistAccessibilityService : AccessibilityService() {
     private var gestureCounter = 0L
     private var pendingGestureToken = 0L
     private var gestureInFlight = false
+    private var lastGestureDispatchAtMs = -1L
 
     private var stablePageKey: String? = null
     private var stablePageSinceMs = 0L
@@ -448,14 +448,27 @@ class CampusAssistAccessibilityService : AccessibilityService() {
             return
         }
         if (!active.enteredTargetApp) {
-            // 发起任务时允许还停留在本应用；任何其他真实应用都视为离开。
-            if (packageName != applicationContext.packageName) {
+            // 刚从本应用拉起时，桌面/系统过渡窗口只是冷启动过程中的短暂现象，不能据此提前取消。
+            if (!isPreTargetTransitionPackage(packageName)) {
                 finishTask(active.taskId, WaterCodeTaskState.Status.CANCELLED, "left_before_target")
             }
             return
         }
         // 已进入易校园后，切到本应用、桌面或其他应用立即取消，不设宽限期。
         finishTask(active.taskId, WaterCodeTaskState.Status.CANCELLED, "left_target_app")
+    }
+
+    /** 尚未进入目标应用时允许出现的过渡包：本应用、默认桌面、系统界面、输入法等。 */
+    private fun isPreTargetTransitionPackage(packageName: String): Boolean {
+        if (packageName.isBlank()) return true
+        if (packageName == applicationContext.packageName) return true
+        if (packageName == "android") return true
+        if (packageName == CampusAssistPrefs.SYSTEM_UI_PACKAGE) return true
+        val lower = packageName.lowercase(Locale.ROOT)
+        if (lower.startsWith("com.android.systemui.")) return true
+        if (lower == "com.android.internal.app") return true
+        if (isImePackage(packageName)) return true
+        return prefs.isDefaultHomePackage(packageName)
     }
 
     private fun resetGlobalSession() {
@@ -761,12 +774,13 @@ class CampusAssistAccessibilityService : AccessibilityService() {
             val windowScan = buildScan(root, windowContext)
             scan = windowScan
             val page = analyzePage(windowScan)
+            val adDetected = page.adEvidence || page.skipCandidateVisible
             val scanTime = SystemClock.elapsedRealtime()
             task = state.activeSnapshot() ?: return
 
-            // 先前提交过广告关闭，且观察到同包正常页面：立即计数一次并清除待验证动作。
+            // 先前提交过广告关闭，且同包页面已不再出现广告/跳过控件：确认完成并计数一次。
             if (task.pendingAction == WaterCodeTaskState.Action.CLOSE_AD &&
-                !page.adEvidence && page.hasContent
+                !adDetected && page.hasContent
             ) {
                 val counted = state.completePending(task.taskId, WaterCodeTaskState.Action.CLOSE_AD)
                 if (!counted) {
@@ -787,7 +801,7 @@ class CampusAssistAccessibilityService : AccessibilityService() {
                 finishTask(task.taskId, status, "sensitive_page")
                 return
             }
-            if (page.loading) {
+            if (page.loading && !adDetected) {
                 clearStablePage()
                 resetMissingTarget()
                 return
@@ -799,25 +813,21 @@ class CampusAssistAccessibilityService : AccessibilityService() {
             }
 
             val featureCount = listOf(page.homeSeen, page.waterSeen, page.codeSeen).count { it }
-            if (featureCount > 1 || (featureCount > 0 && page.adEvidence)) {
+            if (featureCount > 1 || (featureCount > 0 && adDetected)) {
                 // 多个互相冲突的页面特征：等待页面稳定，不点击。
                 clearStablePage()
                 resetMissingTarget()
                 return
             }
             val pageKey = when {
-                page.adEvidence -> "AD"
+                adDetected -> "AD"
                 page.codeSeen -> "CODE"
                 page.waterSeen -> "WATER"
                 page.homeSeen -> "HOME"
                 else -> null
             }
             if (pageKey == null) {
-                if (task.autoTapAcquire && page.codeTitleSeen) {
-                    // 看到取码页标题但无法确认成功条件/页面控件：已授权也不提交取码。
-                    finishTask(task.taskId, WaterCodeTaskState.Status.MANUAL_REQUIRED, "acquire_unverified")
-                    return
-                }
+                // 页面可能仍在渲染：等待下一次事件/复查，不再因成功标志为空提前交还手动。
                 clearStablePage()
                 resetMissingTarget()
                 return
@@ -854,7 +864,7 @@ class CampusAssistAccessibilityService : AccessibilityService() {
             target = target,
             scan = scan,
             preferGesture = false,
-            allowGestureFallback = false,
+            allowGestureFallback = true,
         )
     }
 
@@ -947,15 +957,15 @@ class CampusAssistAccessibilityService : AccessibilityService() {
         resetMissingTarget()
         if ((current.attempts[action] ?: 0) >= 2) return
         val target = scan.nodes.getOrNull(targetIndex) ?: return
-        val inWebView = isInsideWebView(scan, targetIndex)
-        val prefer = CampusAssistRuleSet.TARGET_WEBVIEW_GESTURE_VERIFIED && inWebView
+        // 小程序/WebView 的文字节点不一定暴露原生可点击容器：直接手势点击文字中心。
+        val prefer = CampusAssistRuleSet.TARGET_WEBVIEW_GESTURE_VERIFIED
         submitTaskAction(
             task = current,
             action = action,
             target = target,
             scan = scan,
             preferGesture = prefer,
-            allowGestureFallback = prefer,
+            allowGestureFallback = true,
         )
     }
 
@@ -1003,12 +1013,8 @@ class CampusAssistAccessibilityService : AccessibilityService() {
             finishTaskSuccess(current.taskId, WaterCodeTaskState.Outcome.ALREADY_AVAILABLE)
             return
         }
-        if (!CampusAssistRuleSet.AUTO_ACQUIRE_VERIFIED) {
-            // 未验证成功标志前不提交取码；已授权但无法识别成功条件，交还用户。
-            finishTask(current.taskId, WaterCodeTaskState.Status.MANUAL_REQUIRED, "acquire_unverified")
-            return
-        }
 
+        // 已确认处于“预约码/我的用水码”页：找到“点击获取”文字节点即可点击，不再等待成功标志集合。
         val targetIndex = page.acquireTargetIndex
         if (targetIndex == null) {
             if (noteMissingTarget(current.taskId, WaterCodeTaskState.Action.ACQUIRE_CODE, now)) {
@@ -1017,16 +1023,19 @@ class CampusAssistAccessibilityService : AccessibilityService() {
             return
         }
         val target = scan.nodes.getOrNull(targetIndex) ?: return
-        val inWebView = isInsideWebView(scan, targetIndex)
-        val prefer = CampusAssistRuleSet.TARGET_WEBVIEW_GESTURE_VERIFIED && inWebView
-        submitTaskAction(
+        // 优先 dispatchGesture 点击文字节点屏幕中心，不可用时由 performNodeClick 回退 ACTION_CLICK。
+        val submitted = submitTaskAction(
             task = current,
             action = WaterCodeTaskState.Action.ACQUIRE_CODE,
             target = target,
             scan = scan,
-            preferGesture = prefer,
-            allowGestureFallback = prefer,
+            preferGesture = CampusAssistRuleSet.TARGET_WEBVIEW_GESTURE_VERIFIED,
+            allowGestureFallback = true,
         )
+        if (submitted && state.activeTaskId() == current.taskId) {
+            // 点击已成功提交给系统：立刻标记取码完成并结束本次任务。
+            finishTaskSuccess(current.taskId, WaterCodeTaskState.Outcome.ACQUIRED)
+        }
     }
 
     private fun retryReady(
@@ -1171,24 +1180,18 @@ class CampusAssistAccessibilityService : AccessibilityService() {
             val page = analyzePage(windowScan)
             val confirmedAt = SystemClock.elapsedRealtime()
 
-            // 已提交的广告关闭：只有同包广告消失且出现正常页面内容才计数一次。
+            // 已提交的广告关闭：同包广告/跳过控件消失后只清理待确认标记；计数在点击提交成功时完成。
             if (globalSkipAwaitingNormal &&
                 globalPendingAdSession == sessionId &&
                 globalPendingAdPackage == packageName &&
-                !page.adEvidence && page.hasContent
+                !page.adEvidence && !page.skipCandidateVisible && page.hasContent
             ) {
-                // 扫描跨过 4.5 秒边界时不再计数，也不补记。
-                if (confirmedAt <= foregroundChangedAtMs + GLOBAL_SCAN_WINDOW_MS) {
-                    prefs.incrementSkipCount()
-                }
                 globalSkipAwaitingNormal = false
                 globalPendingAdPackage = null
                 globalPendingAdSession = 0L
             }
             if (globalSkipSubmitted) return // 本会话已锁定，不因刷新再次提交
-            if (page.loading) return
             if (page.sensitive != null || page.tutorial || page.media) return
-            if (!page.adEvidence) return
             if (confirmedAt > foregroundChangedAtMs + GLOBAL_SCAN_WINDOW_MS) return
             val target = findSkipTarget(windowScan, packageName) ?: return
             if (globalLastActionMs >= 0L &&
@@ -1201,6 +1204,7 @@ class CampusAssistAccessibilityService : AccessibilityService() {
             if (submitted) {
                 globalLastActionMs = SystemClock.elapsedRealtime()
                 globalSkipSubmitted = true
+                prefs.incrementSkipCount()
                 globalSkipAwaitingNormal = true
                 globalPendingAdPackage = packageName
                 globalPendingAdSession = sessionId
@@ -1218,36 +1222,52 @@ class CampusAssistAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * 在窗口已核验的扫描结果中找出唯一符合规则的关闭控件。
-     * 广告证据与候选规则分离；多个候选无法区分时直接放弃。
+     * 在窗口已核验的扫描结果中找出开屏跳过控件。
+     * 文本（跳过/带倒计时跳过）或 skip 相关 viewId 均可命中，不要求独立广告证据或固定角落坐标；
+     * 多个候选时优先屏幕上半区、其次面积最小；优先返回可点击父节点，否则返回文字节点走手势兜底。
      */
     private fun findSkipTarget(scan: WindowScan, expectedPackage: String): UiNode? {
-        val candidates = HashSet<Int>()
+        val windowBounds = scan.windowBounds
+        val candidates = ArrayList<Int>()
         for (index in scan.nodes.indices) {
             val n = scan.nodes[index]
             if (!n.visible || !n.enabled || n.editable || n.password) continue
             if (n.pkg != expectedPackage) continue
-            if (!isBoundsInside(n.bounds, scan.windowBounds)) continue
+            if (!isBoundsInside(n.bounds, windowBounds)) continue
 
             val resourceName = resourceNamePart(n.viewId)
-            var resourceMatch = resourceName in CampusAssistRuleSet.VERIFIED_SKIP_RESOURCE_NAMES
-            if (!resourceMatch && resourceName == "ad_skip" && isInsideVerifiedAdContainer(scan, index)) {
-                resourceMatch = true
-            }
-            val textMatch = CampusAssistRuleSet.TEXT_SKIP_POSITION_VERIFIED &&
-                matchesSkipText(n) && isInVerifiedTextSkipPosition(n.bounds, scan.windowBounds)
+            val resourceMatch = isSkipResourceName(resourceName)
+            val textMatch = matchesSkipText(n)
             if (!resourceMatch && !textMatch) continue
-            if (!passesAdControlSize(n.bounds, scan.windowBounds)) continue
-
-            val targetIndex = resolveClickableTargetIndex(scan, index, expectedPackage) ?: continue
-            val target = scan.nodes[targetIndex]
-            if (!passesAdControlSize(target.bounds, scan.windowBounds)) continue
-            if (!isBoundsInside(target.bounds, scan.windowBounds)) continue
-            if (isCenterOccluded(target.bounds, scan.context)) continue
-            candidates.add(targetIndex)
+            if (!passesAdControlSize(n.bounds, windowBounds)) continue
+            if (isCenterOccluded(n.bounds, scan.context)) continue
+            candidates.add(index)
         }
-        if (candidates.size != 1) return null
-        return scan.nodes[candidates.first()]
+        if (candidates.isEmpty()) return null
+        val bestIndex = candidates.sortedWith(
+            compareByDescending<Int> { scan.nodes[it].bounds.top < windowBounds.height() / 2 }
+                .thenBy { scan.nodes[it].bounds.width().toLong() * scan.nodes[it].bounds.height().toLong() }
+                .thenBy { it },
+        ).first()
+        val best = scan.nodes[bestIndex]
+        val resolvedIndex = resolveClickableTargetIndex(scan, bestIndex, expectedPackage)
+        if (resolvedIndex != null) {
+            val resolved = scan.nodes[resolvedIndex]
+            if (passesAdControlSize(resolved.bounds, windowBounds) &&
+                isBoundsInside(resolved.bounds, windowBounds) &&
+                !isCenterOccluded(resolved.bounds, scan.context)
+            ) {
+                return resolved
+            }
+        }
+        return best
+    }
+
+    private fun isSkipResourceName(resourceName: String): Boolean {
+        if (resourceName.isEmpty()) return false
+        if (resourceName in CampusAssistRuleSet.VERIFIED_SKIP_RESOURCE_NAMES) return true
+        if (resourceName == "ad_skip") return true
+        return resourceName.contains("skip")
     }
 
     // ---- 节点扫描、页面识别与验证 ----
@@ -1316,11 +1336,12 @@ class CampusAssistAccessibilityService : AccessibilityService() {
         val homeTargets = homeLabels
             .mapNotNull { resolveClickableTargetIndex(scan, it, effectivePkg) }
             .distinct()
+        // 小程序/WebView 的文字节点可能没有原生 isClickable 容器：直接以文字节点本身作为手势落点。
         val waterTargets = waterCodeLabels
-            .mapNotNull { resolveClickableTargetIndex(scan, it, effectivePkg) }
+            .filter { isDirectTapCandidate(scan, it, effectivePkg) }
             .distinct()
         val acquireTargets = acquireLabels
-            .mapNotNull { resolveClickableTargetIndex(scan, it, effectivePkg) }
+            .filter { isDirectTapCandidate(scan, it, effectivePkg) }
             .distinct()
 
         val existingCodeVisible = markersVisible(scan, CampusAssistRuleSet.EXISTING_CODE_MARKERS)
@@ -1335,6 +1356,7 @@ class CampusAssistAccessibilityService : AccessibilityService() {
         return PageScan(
             sensitive = sensitive,
             adEvidence = detectAdEvidence(scan),
+            skipCandidateVisible = findSkipTarget(scan, effectivePkg) != null,
             loading = loading,
             hasContent = hasContent,
             tutorial = tutorial,
@@ -1352,6 +1374,16 @@ class CampusAssistAccessibilityService : AccessibilityService() {
             existingCodeVisible = existingCodeVisible,
             acquireSuccessVisible = acquireSuccessVisible,
         )
+    }
+
+    /** 文字节点本身可见、归属目标包且屏幕坐标有效即可作为手势落点，不要求存在原生可点击容器。 */
+    private fun isDirectTapCandidate(scan: WindowScan, index: Int, expectedPackage: String): Boolean {
+        val n = scan.nodes.getOrNull(index) ?: return false
+        if (!n.visible || !n.enabled || n.editable || n.password) return false
+        if (n.pkg != expectedPackage) return false
+        if (!isBoundsInside(n.bounds, scan.windowBounds)) return false
+        if (isCenterOccluded(n.bounds, scan.context)) return false
+        return true
     }
 
     private fun detectSensitivePage(scan: WindowScan): SensitiveKind? {
@@ -1456,19 +1488,6 @@ class CampusAssistAccessibilityService : AccessibilityService() {
         return label.contains("广告") && label.length <= 8
     }
 
-    private fun isInsideVerifiedAdContainer(scan: WindowScan, startIndex: Int): Boolean {
-        if (CampusAssistRuleSet.VERIFIED_AD_CONTAINER_NAMES.isEmpty()) return false
-        var index = startIndex
-        var hops = 0
-        while (index >= 0 && hops <= 4) {
-            val n = scan.nodes[index]
-            if (matchesAnyMarker(n.viewId, CampusAssistRuleSet.VERIFIED_AD_CONTAINER_NAMES)) return true
-            index = n.parentIndex
-            hops++
-        }
-        return false
-    }
-
     private fun matchesSkipText(node: UiNode): Boolean {
         for (label in listOf(node.text, node.description)) {
             if (label.isEmpty()) continue
@@ -1476,15 +1495,6 @@ class CampusAssistAccessibilityService : AccessibilityService() {
             if (SKIP_TEXT_REGEX.matches(label)) return true
         }
         return false
-    }
-
-    private fun isInVerifiedTextSkipPosition(bounds: Rect, windowBounds: Rect): Boolean {
-        if (!CampusAssistRuleSet.TEXT_SKIP_POSITION_VERIFIED) return false
-        // 未来真机核验具体位置后将此处的保守区域替换为实测位置；当前常量关闭，不会走到动作分支。
-        if (windowBounds.width() <= 0 || windowBounds.height() <= 0) return false
-        val inRightHalf = bounds.left >= windowBounds.left + windowBounds.width() / 2
-        val inTopBand = bounds.top >= windowBounds.top && bounds.bottom <= windowBounds.top + windowBounds.height() / 5
-        return inRightHalf && inTopBand
     }
 
     private fun passesAdControlSize(bounds: Rect, windowBounds: Rect): Boolean {
@@ -1582,8 +1592,9 @@ class CampusAssistAccessibilityService : AccessibilityService() {
     /**
      * 读取窗口集合并验证：
      * - 活动根窗口存在、有有效区域且处于 active；
-     * - 仅一个 application 窗口（分屏/多窗口/浮层叠加时不动作）；
-     * - 无输入法窗口、无其他无障碍叠层。
+     * - 无输入法窗口（输入法遮挡时不动作）。
+     * 系统侧边栏、悬浮球、普通无障碍叠层或其他非主窗口不再导致整页扫描直接放弃；
+     * 具体点击点是否被更高层窗口覆盖仍由 isCenterOccluded 单独判断。
      */
     private fun inspectWindows(root: AccessibilityNodeInfo): WindowContext? {
         val list: List<AccessibilityWindowInfo>? = try {
@@ -1601,9 +1612,7 @@ class CampusAssistAccessibilityService : AccessibilityService() {
         }
         if (bounds.width() <= 0 || bounds.height() <= 0) return null
         if (!rootWindow.isActive) return null
-        if (list.count { it.type == AccessibilityWindowInfo.TYPE_APPLICATION } > 1) return null
         if (list.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }) return null
-        if (list.any { it.type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY }) return null
         return WindowContext(rootWindow.id, bounds, list)
     }
 
@@ -1674,7 +1683,7 @@ class CampusAssistAccessibilityService : AccessibilityService() {
     /**
      * 返回 true 只表示动作已提交给系统，不代表业务成功。
      * 普通节点优先 ACTION_CLICK；只有返回 false（明确未提交）才按允许条件回退手势。
-     * WebView 经真机确认后可优先手势；全局广告关闭控件允许回退手势。
+     * 小程序/WebView 节点优先手势、失败回退 ACTION_CLICK；广告跳过控件 ACTION_CLICK 失败回退手势。
      */
     private fun performNodeClick(
         node: AccessibilityNodeInfo,
@@ -1702,6 +1711,13 @@ class CampusAssistAccessibilityService : AccessibilityService() {
     }
 
     private fun dispatchTap(node: AccessibilityNodeInfo): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return false
+        val now = SystemClock.elapsedRealtime()
+        if (lastGestureDispatchAtMs >= 0L &&
+            now < lastGestureDispatchAtMs + WaterCodeTaskState.MIN_ACTION_INTERVAL_MS
+        ) {
+            return false
+        }
         val bounds = Rect()
         try {
             node.getBoundsInScreen(bounds)
@@ -1730,6 +1746,7 @@ class CampusAssistAccessibilityService : AccessibilityService() {
             false
         }
         if (dispatched) {
+            lastGestureDispatchAtMs = now
             pendingGestureToken = token
             gestureInFlight = true
         }

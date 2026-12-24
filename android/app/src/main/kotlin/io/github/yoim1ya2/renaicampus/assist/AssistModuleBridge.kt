@@ -230,7 +230,8 @@ class AssistModuleBridge(context: Context) {
             badArgs(result)
             return
         }
-        val autoTapAcquire = (map["autoTapAcquire"] as? Boolean) ?: false
+        // 未显式传入 autoTapAcquire 时按 true 处理；显式传入的 false 仍然尊重调用方。
+        val autoTapAcquire = (map["autoTapAcquire"] as? Boolean) ?: true
         val bypassAssist = (map["bypassAssist"] as? Boolean) ?: false
         runOnMain { executeLaunch(autoTapAcquire, bypassAssist, result) }
     }
