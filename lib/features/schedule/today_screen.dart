@@ -14,7 +14,7 @@ import '../campus/yixiaoyuan_shortcuts.dart';
 part 'today_dashboard_widgets.dart';
 
 enum TodayDestination {
-  timetable('完整课表', Icons.grid_view_outlined),
+  timetable('完整课表', Icons.calendar_today_outlined),
   grades('成绩查询', Icons.assessment_outlined),
   exams('考试安排', Icons.event_note_outlined),
   express('快递取件', Icons.inventory_2_outlined);
@@ -95,7 +95,7 @@ class _TodayScreenState extends State<TodayScreen> {
     final date = '${now.month}月${now.day}日 ${weekdays[now.weekday - 1]}';
     final colors = Theme.of(context).colorScheme;
 
-    return SafeArea(
+    final page = SafeArea(
       bottom: false,
       child: SingleChildScrollView(
         padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
@@ -107,6 +107,7 @@ class _TodayScreenState extends State<TodayScreen> {
               children: [
                 PortalPageHeader(
                   title: '今日',
+                  alignRefreshToTitle: true,
                   subtitle: schedule == null ? date : '$date · $weekLabel',
                   state: state,
                   refresh: () => state.refreshSchedule(),
@@ -116,7 +117,7 @@ class _TodayScreenState extends State<TodayScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      const YixiaoyuanShortcuts(),
+                      const YixiaoyuanShortcuts(today: true),
                       const SizedBox(height: 12),
                       _CardPair(
                         left: _lessonCard(state, now, widget.onOpen),
@@ -156,5 +157,7 @@ class _TodayScreenState extends State<TodayScreen> {
         ),
       ),
     );
+    // The shared tab stack paints a warm background for every palette.
+    return isWarmToday(context) ? page : ColoredBox(color: colors.surface, child: page);
   }
 }

@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../../core/platform/external_app_launcher.dart';
 import '../../core/ui/actions.dart';
+import '../../core/ui/portal_widgets.dart';
 
 const _paper = Color(0xFFFCFBF8);
 const _ink = Color(0xFF181816);
@@ -14,9 +15,11 @@ const _line = BorderSide(color: Color(0xFFE5E2D9));
 class YixiaoyuanShortcuts extends StatefulWidget {
   const YixiaoyuanShortcuts({
     super.key,
+    this.today = false,
     this.launcher = const MethodChannelExternalAppLauncher(),
   });
 
+  final bool today;
   final ExternalAppLauncher launcher;
 
   @override
@@ -68,12 +71,14 @@ class _YixiaoyuanShortcutsState extends State<YixiaoyuanShortcuts> {
       title: '付款码',
       icon: Icons.qr_code_rounded,
       primary: true,
+      today: widget.today,
       onTap: _open,
     );
     final power = _Shortcut(
       title: '宿舍电费',
       icon: Icons.bolt_rounded,
       primary: false,
+      today: widget.today,
       onTap: _open,
     );
     final fontSize = MediaQuery.textScalerOf(context).scale(15);
@@ -86,13 +91,17 @@ class _YixiaoyuanShortcutsState extends State<YixiaoyuanShortcuts> {
             children: [codes, const SizedBox(height: 12), power],
           );
         }
-        return Row(
+        final row = Row(
+          crossAxisAlignment: widget.today
+              ? CrossAxisAlignment.stretch
+              : CrossAxisAlignment.center,
           children: [
             Expanded(child: codes),
             const SizedBox(width: 12),
             Expanded(child: power),
           ],
         );
+        return widget.today ? IntrinsicHeight(child: row) : row;
       },
     );
   }
@@ -103,18 +112,61 @@ class _Shortcut extends StatelessWidget {
     required this.title,
     required this.icon,
     required this.primary,
+    required this.today,
     required this.onTap,
   });
 
   final String title;
   final IconData icon;
+  final bool today;
   final bool primary;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final foreground = primary ? _paper : _ink;
-    final secondary = primary ? const Color(0xFFD7D4CB) : _muted;
+    final colors = Theme.of(context).colorScheme;
+    final foreground = primary
+        ? _paper
+        : today
+        ? colors.onSurface
+        : _ink;
+    final secondary = primary
+        ? const Color(0xFFD7D4CB)
+        : today
+        ? colors.onSurfaceVariant
+        : _muted;
+    final content = Padding(
+      padding: EdgeInsets.symmetric(horizontal: 14, vertical: today ? 12 : 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              if (today && !primary)
+                CustomPaint(
+                  size: const Size.square(26),
+                  painter: _BoltOutline(foreground),
+                )
+              else
+                Icon(icon, size: 26, color: foreground),
+              const Spacer(),
+              Icon(Icons.north_east_rounded, size: 16, color: secondary),
+            ],
+          ),
+          SizedBox(height: today ? 6 : 10),
+          Text(
+            title,
+            style: TextStyle(
+              fontSize: 15,
+              height: 1.35,
+              fontWeight: FontWeight.w600,
+              color: foreground,
+            ),
+          ),
+        ],
+      ),
+    );
+    if (today) return TodayCard(payment: primary, onTap: onTap, child: content);
     return Material(
       color: primary ? _ink : _paper,
       shape: RoundedRectangleBorder(
@@ -122,36 +174,38 @@ class _Shortcut extends StatelessWidget {
         borderRadius: BorderRadius.circular(18),
       ),
       clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Icon(icon, size: 26, color: foreground),
-                  const Spacer(),
-                  Icon(Icons.north_east_rounded, size: 16, color: secondary),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Text(
-                title,
-                style: TextStyle(
-                  fontSize: 15,
-                  height: 1.35,
-                  fontWeight: FontWeight.w600,
-                  color: foreground,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+      child: InkWell(onTap: onTap, child: content),
     );
   }
+}
+
+// The Material bolt_outlined glyph has a solid fill.
+class _BoltOutline extends CustomPainter {
+  const _BoltOutline(this.color);
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = Path()
+      ..moveTo(15, 3)
+      ..lineTo(5.5, 14)
+      ..lineTo(12, 14)
+      ..lineTo(10.5, 23)
+      ..lineTo(20.5, 11)
+      ..lineTo(14, 11)
+      ..close();
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeJoin = StrokeJoin.round
+        ..strokeWidth = 1.8,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_BoltOutline oldDelegate) => color != oldDelegate.color;
 }
 
 class _InstallSheet extends StatelessWidget {

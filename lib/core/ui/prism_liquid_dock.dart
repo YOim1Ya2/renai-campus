@@ -188,7 +188,7 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
                 filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
                 child: const CustomPaint(
                   foregroundPainter: _Rim(),
-                  child: ColoredBox(color: Color(0xDDFCFBF8)),
+                  child: ColoredBox(color: Color(0xF3FCFBF8)),
                 ),
               ),
             ),

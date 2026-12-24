@@ -47,6 +47,14 @@ void main() {
         tester.widget<Text>(find.text(label)).style!.color!;
     final selected = labelColor('今日');
     final muted = labelColor('课表');
+    expect(selected, const Color(0xFF181816));
+    expect(muted, const Color(0xFF6E6C66));
+    final glass = tester.widget<ColoredBox>(find.byType(ColoredBox)).color;
+    final darkest = Color.alphaBlend(glass, const Color(0xFF000000));
+    expect(
+      (darkest.computeLuminance() + .05) / (muted.computeLuminance() + .05),
+      greaterThanOrEqualTo(4.5),
+    );
     await tester.tap(find.text('课表'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 52));

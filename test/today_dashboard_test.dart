@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:renai_campus/app.dart';
@@ -197,14 +198,16 @@ void main() {
     exams(List.unmodifiable(records));
     await render(tester);
     expect(find.text('专业英语'), findsOneWidget);
-    expect(find.text('12-23 09:00 · 还有 1 天'), findsOneWidget);
+    expect(find.text('明天考试'), findsOneWidget);
+    expect(find.text('12-23 09:00'), findsOneWidget);
     expect(find.text('东楼 201'), findsOneWidget);
     expect(state.exams, orderedEquals(records));
     now = DateTime(2026, 12, 23);
     await tester.pump(const Duration(minutes: 1));
-    expect(find.textContaining('今天考试'), findsOneWidget);
+    expect(find.text('今天考试'), findsOneWidget);
     now = DateTime(2026, 12, 23, 9);
     await tester.pump(const Duration(minutes: 1));
+    expect(find.text('还有 2 天'), findsOneWidget);
     expect(find.text('稍后考试'), findsOneWidget);
   });
 
@@ -238,7 +241,8 @@ void main() {
       state.exams = [exam('晚场', '2027-01-06 10:00'), exam('早场', time)];
       await render(tester);
       expect(find.text('早场'), findsOneWidget);
-      expect(find.text('01-06 08:30 · 还有 15 天'), findsOneWidget);
+      expect(find.text('近期考试'), findsOneWidget);
+      expect(find.text('01-06 08:30'), findsOneWidget);
     });
   }
 
@@ -279,22 +283,109 @@ void main() {
     }
   });
 
-  testWidgets('last grid row clears the dock and system inset', (tester) async {
-    await render(tester, width: 360);
-    tester.view.physicalSize = const Size(360, 480);
-    tester.view.padding = const FakeViewPadding(bottom: 28);
-    addTearDown(tester.view.resetPadding);
-    await tester.pumpAndSettle();
-    await tester.drag(find.text('下一节课'), const Offset(0, -500));
-    await tester.pumpAndSettle();
-    final tile = find.byKey(const ValueKey('today-express'));
-    final dock = find.byType(PrismLiquidDock);
-    expect(
-      tester.getTopLeft(dock).dy - tester.getBottomLeft(tile).dy,
-      closeTo(12, .1),
-    );
-    expect(tile.hitTestable(), findsOneWidget);
+  testWidgets('only exams within seven days show urgency', (tester) async {
+    exams([exam('英语', '2026-12-30 09:00')]);
+    await render(tester);
+    expect(find.text('近期考试'), findsOneWidget);
+    now = DateTime(2026, 12, 23);
+    await tester.pump(const Duration(minutes: 1));
+    expect(find.text('还有 7 天'), findsOneWidget);
+    final time = tester.widget<Text>(find.text('12-30 09:00'));
+    expect(time.maxLines, 1);
+    expect(time.overflow, TextOverflow.ellipsis);
   });
+
+  for (final width in [320.0, 360.0, 390.0]) {
+    for (final scale in [1.0, 1.3, 1.5]) {
+      testWidgets('grid fits at $width / $scale with system inset', (
+        tester,
+      ) async {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        tester.view.padding = const FakeViewPadding(bottom: 28);
+        addTearDown(tester.view.resetPadding);
+        await render(tester, width: width);
+        tester.view.physicalSize = Size(width, 480);
+        await tester.pumpAndSettle();
+        await tester.drag(find.text('付款码'), const Offset(0, -900));
+        await tester.pumpAndSettle();
+        final dock = tester.getRect(find.byType(PrismLiquidDock));
+        for (final item in TodayDestination.values) {
+          final tile = find.byKey(ValueKey('today-${item.name}'));
+          final label = find.descendant(
+            of: tile,
+            matching: find.text(item.label),
+          );
+          final paragraph = tester.renderObject<RenderParagraph>(label);
+          expect(paragraph.didExceedMaxLines, isFalse);
+          final bounds = tester.getRect(tile);
+          final text = tester.getRect(label);
+          expect(bounds.contains(text.topLeft), isTrue);
+          expect(bounds.contains(text.bottomRight), isTrue);
+          expect(bounds.bottom, lessThanOrEqualTo(dock.top - 11.9));
+          expect(
+            tile.hitTestable(at: const Alignment(-.85, -.75)),
+            findsOneWidget,
+          );
+          expect(
+            tile.hitTestable(at: const Alignment(.85, .75)),
+            findsOneWidget,
+          );
+        }
+        expect(tester.takeException(), isNull);
+      });
+    }
+  }
+
+  testWidgets(
+    'drag cancels press, tap fires once and reduced motion skips scaling',
+    (tester) async {
+      final opened = <TodayDestination>[];
+      Future<void> show(bool reduced) async {
+        await tester.pumpWidget(
+          WidgetsApp(
+            color: const Color(0xFFFFFFFF),
+            pageRouteBuilder: <T>(settings, builder) => PageRouteBuilder<T>(
+              settings: settings,
+              pageBuilder: (context, animation, secondaryAnimation) =>
+                  builder(context),
+            ),
+            home: MediaQuery(
+              data: MediaQueryData(disableAnimations: reduced),
+              child: Directionality(
+                textDirection: TextDirection.ltr,
+                child: TodayScreen(
+                  state: state,
+                  active: true,
+                  onOpen: opened.add,
+                ),
+              ),
+            ),
+          ),
+        );
+      }
+
+      await show(false);
+      final tile = find.byKey(const ValueKey('today-grades'));
+      await tester.ensureVisible(tile);
+      final scale = find.ancestor(
+        of: tile,
+        matching: find.byType(AnimatedScale),
+      );
+      final gesture = await tester.startGesture(tester.getCenter(tile));
+      await tester.pump(const Duration(milliseconds: 120));
+      expect(tester.widget<AnimatedScale>(scale).scale, .97);
+      await gesture.moveBy(const Offset(0, -80));
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(tester.widget<AnimatedScale>(scale).scale, 1);
+      expect(opened, isEmpty);
+      await tap(tester, tile);
+      expect(opened, [TodayDestination.grades]);
+      await show(true);
+      expect(scale, findsNothing);
+    },
+  );
 
   testWidgets('small screens and scaled text keep long summaries scrollable', (
     tester,

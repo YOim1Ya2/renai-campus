@@ -1,11 +1,15 @@
 import 'package:flutter/material.dart';
 
 import '../../data/tjrac_api.dart';
+import '../../theme/palette.dart';
 import '../app_state.dart';
 import 'actions.dart';
 
+part 'today_card.dart';
+
 class PortalPageHeader extends StatelessWidget {
-  const PortalPageHeader({super.key, required this.title, required this.state, required this.refresh, this.subtitle});
+  const PortalPageHeader({super.key, required this.title, required this.state, required this.refresh, this.subtitle, this.alignRefreshToTitle = false});
+  final bool alignRefreshToTitle;
   final String title;
   final String? subtitle;
   final AppState state;
@@ -14,25 +18,33 @@ class PortalPageHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.fromLTRB(20, 16, 12, 8),
-    child: Row(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(title, style: Theme.of(context).textTheme.headlineSmall),
-              if (subtitle != null) Text(subtitle!, style: Theme.of(context).textTheme.bodySmall),
-            ],
-          ),
+        Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, style: Theme.of(context).textTheme.headlineSmall),
+                  if (!alignRefreshToTitle && subtitle != null)
+                    Text(subtitle!, style: Theme.of(context).textTheme.bodySmall),
+                ],
+              ),
+            ),
+            IconButton(
+              key: ValueKey('refresh-$title'),
+              tooltip: '刷新',
+              onPressed: state.busy ? null : () => runPortalAction(context, state, refresh),
+              icon: state.busy
+                  ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.refresh_rounded),
+            ),
+          ],
         ),
-        IconButton(
-          key: ValueKey('refresh-$title'),
-          tooltip: '刷新',
-          onPressed: state.busy ? null : () => runPortalAction(context, state, refresh),
-          icon: state.busy
-              ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-              : const Icon(Icons.refresh_rounded),
-        ),
+        if (alignRefreshToTitle && subtitle != null)
+          Text(subtitle!, style: Theme.of(context).textTheme.bodySmall),
       ],
     ),
   );
