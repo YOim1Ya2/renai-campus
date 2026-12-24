@@ -45,26 +45,35 @@ class _WaterCodeActionState extends State<_WaterCodeAction>
     _resumes++;
     if (_settings) {
       _settings = false;
-      _refresh();
+      _refresh(_generation);
     }
     if (_task != null) _query(_task!, _generation, 9);
   }
 
-  Future<void> _refresh() async {
+  Future<void> _refresh(int generation) async {
     try {
       await widget.bridge.getStatus();
     } on AssistException catch (e) {
-      if (mounted) showMessage(context, e.message);
+      if (mounted && generation == _generation) showMessage(context, e.message);
     }
   }
 
-  static const disconnected = '无障碍服务尚未连接，请稍后重试';
+  // A resume may arrive while the previous query is still in flight.
+  Future<void>? _inFlight;
 
   Future<void> _query(String id, int generation, int remaining) async {
     bool current() => generation == _generation && id == _task;
+    final previous = _inFlight;
+    if (previous != null) await previous;
+    if (!mounted || !current()) return;
+    final done = Completer<void>();
+    _inFlight = done.future;
     try {
       final task = await widget.bridge.getWaterCodeTaskStatus(id);
-      if (!mounted || !current() || task.taskId != id) return;
+      if (!mounted || !current()) return;
+      if (task.taskId != id) {
+        throw const AssistException('暂时无法确认辅助结果');
+      }
       if (task.status == 'running' && remaining > 0) {
         _timer = Timer(
           const Duration(seconds: 2),
@@ -78,15 +87,15 @@ class _WaterCodeActionState extends State<_WaterCodeAction>
         'running' => '请在易校园查看用水码',
         'timeout' => '用水码辅助超时',
         'login_required' => '请先登录易校园',
-        'service_disconnected' => disconnected,
+        'service_disconnected' => '无障碍服务已断开',
         'manual_required' => '请在易校园手动操作',
         'target_not_found' => '未找到用水码入口',
         'acquire_unconfirmed' => '取码结果未确认，请查看易校园',
         'success' => switch (task.outcome) {
           'page_reached' => '已到达用水码页面，请手动取码',
-          'acquired' => '已获取用水码',
-          'already_available' => '用水码已可用',
-          _ => '请在易校园查看用水码',
+          'acquired' => '已尝试取码，请在易校园查看',
+          'already_available' => '请在易校园查看已有用水码',
+          _ => '暂时无法确认辅助结果',
         },
         _ => '暂时无法确认辅助结果',
       };
@@ -95,6 +104,9 @@ class _WaterCodeActionState extends State<_WaterCodeAction>
       if (!mounted || !current()) return;
       _task = null;
       showMessage(context, e.message);
+    } finally {
+      _inFlight = null;
+      done.complete();
     }
   }
 
@@ -109,12 +121,14 @@ class _WaterCodeActionState extends State<_WaterCodeAction>
       while (mounted) {
         final before = _resumes;
         final result = await widget.bridge.launchWaterCode(
-          autoTapAcquire: false,
+          autoTapAcquire: !direct,
           bypassAssist: direct,
         );
         if (!mounted) return;
         if (result.status == 'launched_direct') return;
-        if (result.status == 'launched_assisted' && result.taskId != null) {
+        if (!direct &&
+            result.status == 'launched_assisted' &&
+            (result.taskId?.trim().isNotEmpty ?? false)) {
           _task = result.taskId;
           if (before != _resumes &&
               WidgetsBinding.instance.lifecycleState ==
@@ -123,8 +137,10 @@ class _WaterCodeActionState extends State<_WaterCodeAction>
           }
           return;
         }
-        if (result.status == 'accessibility_required' && !direct) {
-          final choice = await _authorize();
+        final disconnected = result.status == 'service_disconnected';
+        if (!direct &&
+            (result.status == 'accessibility_required' || disconnected)) {
+          final choice = await _authorize(disconnected);
           if (!mounted || choice == null) return;
           if (choice == _Choice.direct) {
             direct = true;
@@ -141,9 +157,8 @@ class _WaterCodeActionState extends State<_WaterCodeAction>
         showMessage(context, switch (result.status) {
           'app_not_installed' => '未检测到易校园',
           'target_unverified' => '暂时无法确认易校园应用',
-          'service_disconnected' => disconnected,
           'launched_assisted' => '暂时无法确认辅助结果',
-          _ => '暂时无法打开易校园',
+          _ => '暂时无法打开易校园，请稍后重试',
         });
         return;
       }
@@ -154,54 +169,120 @@ class _WaterCodeActionState extends State<_WaterCodeAction>
     }
   }
 
-  Future<_Choice?> _authorize() => showModalBottomSheet<_Choice>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    backgroundColor: assistCard,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-    ),
-    builder: (sheet) => SafeArea(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              '启用用水码辅助',
-              style: Theme.of(sheet).textTheme.titleLarge
-                  ?.copyWith(color: assistInk),
-            ),
-            const SizedBox(height: 12),
-            const Text(
-              '服务会读取当前窗口控件并辅助操作。当前版本需手动进入用水码页面。',
-              style: TextStyle(color: assistInk),
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              '若系统提示受限，可前往应用信息查看设置。',
-              style: TextStyle(color: assistInk),
-            ),
-            const SizedBox(height: 20),
-            FilledButton(
-              onPressed: () => Navigator.pop(sheet, _Choice.accessibility),
-              child: const Text('去开启无障碍'),
-            ),
-            OutlinedButton(
-              onPressed: () => Navigator.pop(sheet, _Choice.details),
-              child: const Text('打开应用信息'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(sheet, _Choice.direct),
-              child: const Text('先直接打开易校园'),
-            ),
-          ],
-        ),
+  Future<_Choice?> _authorize(bool disconnected) async {
+    bool? enabled;
+    if (!disconnected) {
+      try {
+        enabled = (await widget.bridge.getStatus()).adSkipEnabled;
+      } on AssistException catch (e) {
+        if (e == AssistException.unsupported) rethrow;
+      }
+      if (!mounted) return null;
+    }
+    bool saving = false;
+    String? error;
+    return showModalBottomSheet<_Choice>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: assistCard,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
-    ),
-  );
+      builder: (_) => StatefulBuilder(
+        builder: (sheet, update) {
+          void choose(_Choice choice) {
+            if (!saving && ModalRoute.of(sheet)!.isCurrent) {
+              Navigator.pop(sheet, choice);
+            }
+          }
+
+          Future<void> toggle(bool value) async {
+            if (saving) return;
+            update(() {
+              saving = true;
+              error = null;
+            });
+            try {
+              if (!await widget.bridge.setAdSkipEnabled(value)) {
+                throw const AssistException('设置未保存');
+              }
+              if (!mounted || !sheet.mounted) return;
+              enabled = value;
+              try {
+                final status = await widget.bridge.getStatus();
+                enabled = status.adSkipEnabled;
+              } on AssistException {
+                error = '已保存，请在设置中刷新查看';
+              }
+            } on AssistException catch (e) {
+              error = e.message;
+            } finally {
+              if (sheet.mounted) update(() => saving = false);
+            }
+          }
+
+          return PopScope(
+            canPop: !saving,
+            child: SafeArea(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      disconnected ? '无障碍服务未连接' : '启用用水码辅助',
+                      style: Theme.of(sheet).textTheme.titleLarge
+                          ?.copyWith(color: assistInk),
+                    ),
+                    const SizedBox(height: 12),
+                    if (disconnected)
+                      const Text('若持续未连接，可尝试关闭后重新开启无障碍服务。')
+                    else ...[
+                      const Text(
+                        '服务会读取当前窗口控件，辅助进入用水码页面并尝试取码。若系统提示受限，可前往应用信息查看“允许受限设置”。',
+                      ),
+                      const SizedBox(height: 8),
+                      const Text('开启全局开屏跳过后，服务还会尝试跳过其他应用的开屏广告。'),
+                      if (enabled == null)
+                        const Text('无法读取偏好，可在「我的 → 设置 → 开屏跳过」查看。')
+                      else
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('全局开屏跳过'),
+                          value: enabled!,
+                          onChanged: saving ? null : toggle,
+                        ),
+                      if (error != null) Text(error!),
+                    ],
+                    const SizedBox(height: 20),
+                    FilledButton(
+                      onPressed: saving
+                          ? null
+                          : () => choose(_Choice.accessibility),
+                      child: Text(disconnected ? '查看无障碍设置' : '去开启无障碍'),
+                    ),
+                    if (!disconnected)
+                      OutlinedButton(
+                        onPressed: saving
+                            ? null
+                            : () => choose(_Choice.details),
+                        child: const Text('打开应用信息'),
+                      ),
+                    TextButton(
+                      onPressed: saving ? null : () => choose(_Choice.direct),
+                      child: const Text('先直接打开易校园'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) => widget.builder(_launch);

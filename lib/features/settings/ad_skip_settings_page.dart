@@ -1,6 +1,12 @@
 part of 'settings_screen.dart';
 
 extension on AssistStatus {
+  String get serviceLabel => !accessibilityEnabled
+      ? '未授权'
+      : serviceConnected
+      ? '正常运行'
+      : '已授权，服务未连接';
+
   String get label {
     if (!accessibilityEnabled) return '未授权';
     if (!serviceConnected) return '未连接';
@@ -67,7 +73,9 @@ class _TileState extends State<AdSkipSettingsTile>
       leading: const Icon(Icons.skip_next_outlined),
       title: const Text('开屏跳过'),
       subtitle: Text(error ?? status?.label ?? '加载中…'),
-      trailing: const Icon(Icons.chevron_right_rounded),
+      trailing: error == null
+          ? const Icon(Icons.chevron_right_rounded)
+          : TextButton(onPressed: refresh, child: const Text('重试')),
       onTap: () async {
         await Navigator.push<void>(
           context,
@@ -91,8 +99,27 @@ class _PageState extends State<AdSkipSettingsPage>
   @override
   AssistBridge get bridge => widget.bridge;
   bool? pending;
+  bool _writingList = false;
+  bool _refreshRequested = false;
+
   @override
-  bool get saving => pending != null;
+  Future<void> refresh() async {
+    if (saving) {
+      _refreshRequested = true;
+      return;
+    }
+    _refreshRequested = false;
+    await super.refresh();
+  }
+
+  void _listSaving(bool writing) {
+    revision++;
+    setState(() => _writingList = writing);
+    if (!writing && _refreshRequested) refresh();
+  }
+
+  @override
+  bool get saving => pending != null || _writingList;
 
   Future<void> _toggle(bool value) async {
     if (saving) return;
@@ -146,69 +173,74 @@ class _PageState extends State<AdSkipSettingsPage>
         child: Scaffold(
           appBar: AppBar(title: const Text('开屏跳过')),
           body: SafeArea(
-            child: ListView(
+            child: SingleChildScrollView(
               padding: const EdgeInsets.all(16),
-              children: [
-                if (error != null)
-                  Center(
-                    child: TextButton(onPressed: refresh, child: Text(error!)),
-                  )
-                else if (info == null)
-                  const LinearProgressIndicator()
-                else ...[
-                  Card(
-                    child: Column(
-                      children: [
-                        ListTile(
-                          title: const Text('开屏跳过状态'),
-                          trailing: Text(info.label),
-                        ),
-                        if (!info.accessibilityEnabled ||
-                            !info.serviceConnected)
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-                            child: Wrap(
-                              spacing: 8,
-                              children: [
-                                FilledButton(
-                                  onPressed: () => openAssistSettings(
-                                    context,
-                                    bridge,
-                                    details: false,
-                                  ),
-                                  child: const Text('去开启无障碍'),
-                                ),
-                                OutlinedButton(
-                                  onPressed: () => openAssistSettings(
-                                    context,
-                                    bridge,
-                                    details: true,
-                                  ),
-                                  child: const Text('打开应用信息'),
-                                ),
-                              ],
-                            ),
+              child: Column(
+                children: [
+                  if (error != null)
+                    Center(
+                      child: TextButton(
+                        onPressed: refresh,
+                        child: Text('$error，重试'),
+                      ),
+                    ),
+                  if (info == null && error == null)
+                    const LinearProgressIndicator(),
+                  if (info != null) ...[
+                    Card(
+                      child: Column(
+                        children: [
+                          ListTile(
+                            title: const Text('无障碍服务'),
+                            subtitle: Text(info.serviceLabel),
                           ),
-                      ],
+                          if (!info.isReady)
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                              child: Wrap(
+                                spacing: 8,
+                                children: [
+                                  FilledButton(
+                                    onPressed: () => openAssistSettings(
+                                      context,
+                                      bridge,
+                                      details: false,
+                                    ),
+                                    child: const Text('去开启无障碍'),
+                                  ),
+                                  OutlinedButton(
+                                    onPressed: () => openAssistSettings(
+                                      context,
+                                      bridge,
+                                      details: true,
+                                    ),
+                                    child: const Text('打开应用信息'),
+                                  ),
+                                ],
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 8),
-                  Card(
-                    child: SwitchListTile(
-                      title: const Text('全局开屏跳过'),
-                      subtitle: Text('已自动跳过 ${info.skipCount} 次'),
-                      value: pending ?? info.adSkipEnabled,
-                      onChanged: saving ? null : _toggle,
+                    const SizedBox(height: 8),
+                    Card(
+                      child: SwitchListTile(
+                        title: const Text('全局开屏跳过'),
+                        subtitle: Text('已自动跳过 ${info.skipCount} 次'),
+                        value: pending ?? info.adSkipEnabled,
+                        onChanged: saving ? null : _toggle,
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 8),
-                  _AppList(
-                    bridge: bridge,
-                    initial: info.whitelistPackages,
-                    onSaved: refresh,
-                  ),
+                    const SizedBox(height: 8),
+                    _AppList(
+                      bridge: bridge,
+                      initial: info.whitelistPackages,
+                      onSaving: _listSaving,
+                      enabled: pending == null,
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
         ),
@@ -221,11 +253,13 @@ class _AppList extends StatefulWidget {
   const _AppList({
     required this.bridge,
     required this.initial,
-    required this.onSaved,
+    required this.onSaving,
+    required this.enabled,
   });
   final AssistBridge bridge;
   final List<String> initial;
-  final VoidCallback onSaved;
+  final ValueChanged<bool> onSaving;
+  final bool enabled;
   @override
   State<_AppList> createState() => _AppsState();
 }
@@ -233,7 +267,8 @@ class _AppList extends StatefulWidget {
 class _AppsState extends State<_AppList> {
   late Set<String> _confirmed = widget.initial.toSet();
   final _pending = <String, bool>{};
-  bool _writing = false;
+  MapEntry<String, bool>? _active;
+  bool get _writing => _active != null;
   List<AssistApp>? _apps;
   String _query = '';
   String? _error;
@@ -262,14 +297,17 @@ class _AppsState extends State<_AppList> {
   }
 
   bool _checked(String package) =>
-      _pending[package] ?? _confirmed.contains(package);
+      _pending[package] ??
+      (_active?.key == package ? _active!.value : _confirmed.contains(package));
 
   Future<void> _change(String package, bool checked) async {
     setState(() => _pending[package] = checked);
     if (_writing) return;
-    _writing = true;
+    widget.onSaving(true);
     while (mounted && _pending.isNotEmpty) {
       final change = _pending.entries.first;
+      _active = change;
+      _pending.remove(change.key);
       final next = {..._confirmed};
       if (change.value) {
         next.add(change.key);
@@ -285,19 +323,21 @@ class _AppsState extends State<_AppList> {
         _confirmed = next;
         // Android only exposes the union with mandatory protections. Read it
         // back after every write, including attempts to remove protected apps.
-        final effective = await widget.bridge.getStatus();
-        if (!mounted) return;
-        _confirmed = effective.whitelistPackages.toSet();
+        try {
+          final effective = await widget.bridge.getStatus();
+          if (!mounted) return;
+          _confirmed = effective.whitelistPackages.toSet();
+        } on AssistException {
+          if (!mounted) return;
+          showMessage(context, '名单已保存，请刷新查看');
+        }
       } on AssistException catch (e) {
         if (!mounted) return;
         showMessage(context, e.message);
       }
-      setState(() {
-        if (_pending[change.key] == change.value) _pending.remove(change.key);
-      });
+      setState(() => _active = null);
     }
-    _writing = false;
-    if (mounted) widget.onSaved();
+    if (mounted) widget.onSaving(false);
   }
 
   @override
@@ -361,7 +401,9 @@ class _AppsState extends State<_AppList> {
                     ),
                   ),
                   value: _checked(app.packageName),
-                  onChanged: (value) => _change(app.packageName, value!),
+                  onChanged: widget.enabled
+                      ? (value) => _change(app.packageName, value!)
+                      : null,
                 ),
           ],
         ),

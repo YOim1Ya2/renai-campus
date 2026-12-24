@@ -8,6 +8,11 @@ typedef AssistStatus = ({
   int skipCount,
   List<String> whitelistPackages,
 });
+
+extension AssistReadiness on AssistStatus {
+  bool get isReady => accessibilityEnabled && serviceConnected;
+}
+
 typedef AssistApp = ({String packageName, String appName, bool isWhitelisted});
 typedef WaterLaunch = ({String status, String? taskId});
 typedef WaterTask = ({
@@ -83,7 +88,9 @@ class AssistBridge {
           'appName': String name,
           'isWhitelisted': bool checked,
         })
-          (packageName: package, appName: name, isWhitelisted: checked),
+          (packageName: package, appName: name, isWhitelisted: checked)
+        else
+          throw const AssistException(),
     ]);
   }
 
@@ -99,7 +106,9 @@ class AssistBridge {
     if (data case {'status': String status}) {
       return (
         status: status,
-        taskId: id is String && id.isNotEmpty ? id : null,
+        taskId: id is String && id.trim().isNotEmpty && id.length <= 128
+            ? id
+            : null,
       );
     }
     throw const AssistException();
