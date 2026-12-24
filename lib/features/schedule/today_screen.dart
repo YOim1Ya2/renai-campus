@@ -5,24 +5,18 @@ import 'package:flutter/material.dart';
 import '../../core/app_state.dart';
 import '../../core/exam_reminders.dart';
 import '../../core/models/course.dart';
+import '../../core/platform/assist_bridge.dart';
 import '../../core/ui/actions.dart';
+import '../../core/ui/assist_settings.dart';
 import '../../core/ui/portal_widgets.dart';
 import '../../data/tjrac_models.dart';
 import '../../theme/palette.dart';
 import '../campus/yixiaoyuan_shortcuts.dart';
 
 part 'today_dashboard_widgets.dart';
+part 'water_code_action.dart';
 
-enum TodayDestination {
-  timetable('完整课表', Icons.calendar_today_outlined),
-  grades('成绩查询', Icons.assessment_outlined),
-  exams('考试安排', Icons.event_note_outlined),
-  express('快递取件', Icons.inventory_2_outlined);
-
-  const TodayDestination(this.label, this.icon);
-  final String label;
-  final IconData icon;
-}
+enum TodayDestination { timetable, grades, exams, express }
 
 class TodayScreen extends StatefulWidget {
   const TodayScreen({
@@ -31,9 +25,11 @@ class TodayScreen extends StatefulWidget {
     required this.active,
     required this.onOpen,
     this.onRecentExams,
+    this.assistBridge = const AssistBridge(),
   });
 
   final AppState state;
+  final AssistBridge assistBridge;
   final bool active;
   final ValueChanged<TodayDestination> onOpen;
   final VoidCallback? onRecentExams;
@@ -147,7 +143,13 @@ class _TodayScreenState extends State<TodayScreen> {
                       SizedBox(height: state.hasSession ? 24 : 8),
                       Text('校园功能', style: Theme.of(context).textTheme.titleLarge),
                       const SizedBox(height: 12),
-                      _CampusGrid(onOpen: widget.onOpen),
+                      _WaterCodeAction(
+                        bridge: widget.assistBridge,
+                        builder: (launch) => _CampusGrid(
+                          onOpen: widget.onOpen,
+                          onWaterCode: launch,
+                        ),
+                      ),
                     ],
                   ),
                 ),

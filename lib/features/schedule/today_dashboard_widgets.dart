@@ -267,7 +267,8 @@ class _SummaryCard extends StatelessWidget {
 }
 
 class _CampusGrid extends StatelessWidget {
-  const _CampusGrid({required this.onOpen});
+  const _CampusGrid({required this.onOpen, required this.onWaterCode});
+  final VoidCallback onWaterCode;
   final ValueChanged<TodayDestination> onOpen;
 
   @override
@@ -283,15 +284,10 @@ class _CampusGrid extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, bounds) {
         final width = (bounds.maxWidth - 12) / 2;
-        Widget tile(TodayDestination item) {
-          final (background, foreground) = switch (item) {
-            TodayDestination.timetable => (0xFFE8F0EC, 0xFF2F5D50),
-            TodayDestination.grades => (0xFFF2ECE1, 0xFF7A5C38),
-            TodayDestination.exams => (0xFFF4E9E1, 0xFF9E5535),
-            TodayDestination.express => (0xFFE9EEF3, 0xFF435B73),
-          };
+        Widget tile(Key key, String title, IconData icon, int background,
+            int foreground, VoidCallback onTap) {
           final painter = TextPainter(
-            text: TextSpan(text: item.label, style: style),
+            text: TextSpan(text: title, style: style),
             textDirection: Directionality.of(context),
             textScaler: MediaQuery.textScalerOf(context),
             locale: Localizations.localeOf(context),
@@ -309,18 +305,18 @@ class _CampusGrid extends StatelessWidget {
               borderRadius: BorderRadius.circular(11),
             ),
             child: Icon(
-              item.icon,
+              icon,
               size: 20,
               color: warm ? Color(foreground) : colors.onPrimaryContainer,
             ),
           );
-          final label = Text(item.label, style: style);
+          final label = Text(title, style: style);
           final stack =
               width <
               16 + 36 + 6 + 2 * MediaQuery.textScalerOf(context).scale(15);
           return TodayCard(
-            tapKey: ValueKey('today-${item.name}'),
-            onTap: () => onOpen(item),
+            tapKey: key,
+            onTap: onTap,
             child: Padding(
               padding: EdgeInsets.symmetric(
                 vertical: 14,
@@ -367,14 +363,26 @@ class _CampusGrid extends StatelessWidget {
           children: [
             _CardPair(
               allowStack: false,
-              left: tile(TodayDestination.timetable),
-              right: tile(TodayDestination.grades),
+              left: tile(
+                const ValueKey('today-timetable'), '完整课表', Icons.calendar_today_outlined,
+                0xFFE8F0EC, 0xFF2F5D50, () => onOpen(TodayDestination.timetable),
+              ),
+              right: tile(
+                const ValueKey('today-grades'), '成绩查询', Icons.assessment_outlined,
+                0xFFF2ECE1, 0xFF7A5C38, () => onOpen(TodayDestination.grades),
+              ),
             ),
             const SizedBox(height: 12),
             _CardPair(
               allowStack: false,
-              left: tile(TodayDestination.exams),
-              right: tile(TodayDestination.express),
+              left: tile(
+                const ValueKey('today-water-code'), '用水码', Icons.water_drop_outlined,
+                0xFFF4E9E1, 0xFF9E5535, onWaterCode,
+              ),
+              right: tile(
+                const ValueKey('today-express'), '快递取件', Icons.inventory_2_outlined,
+                0xFFE9EEF3, 0xFF435B73, () => onOpen(TodayDestination.express),
+              ),
             ),
           ],
         );

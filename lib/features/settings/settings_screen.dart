@@ -4,7 +4,11 @@ import '../../core/models/schedule_data.dart';
 import '../../theme/palette.dart';
 import '../../core/app_state.dart';
 import '../../core/ui/actions.dart';
+import '../../core/platform/assist_bridge.dart';
+import '../../core/ui/assist_settings.dart';
 import '../campus/campus_screen.dart';
+
+part 'ad_skip_settings_page.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key, required this.state});
@@ -114,6 +118,8 @@ class SettingsScreen extends StatelessWidget {
               ),
             ]),
           ),
+          const SizedBox(height: 18),
+          const AdSkipSettingsTile(),
           const SizedBox(height: 18),
           _section(context, '应用主题'),
           Card(

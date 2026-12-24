@@ -23,6 +23,13 @@ class _DashboardState extends AppState {
   bool get hasSession => true;
 }
 
+const grid = {
+  'today-timetable': '完整课表',
+  'today-grades': '成绩查询',
+  'today-water-code': '用水码',
+  'today-express': '快递取件',
+};
+
 void main() {
   late AppState state;
   late DateTime now;
@@ -113,20 +120,25 @@ void main() {
     final pages = {
       TodayDestination.timetable: find.byType(TimetableScreen),
       TodayDestination.grades: find.byType(GradesScreen),
-      TodayDestination.exams: find.byType(ExamScreen),
       TodayDestination.express: find.byKey(const ValueKey('express-panel')),
     };
-    expect(pages.length, TodayDestination.values.length);
+    expect(find.byKey(const ValueKey('today-exams')), findsNothing);
     Finder tile(TodayDestination page) =>
         find.byKey(ValueKey('today-${page.name}'));
-    final positions = pages.keys.map((page) => tester.getTopLeft(tile(page)));
+    final positions = grid.keys
+        .map((k) => tester.getTopLeft(find.byKey(ValueKey(k))))
+        .toList();
+    expect(positions[2].dx, positions[0].dx);
+    expect(positions[2].dy, positions[3].dy);
+    expect(positions[2].dy, greaterThan(positions[0].dy));
+    expect(positions[2].dx, lessThan(positions[3].dx));
     expect(positions.map((p) => p.dx).toSet(), hasLength(2));
     expect(positions.map((p) => p.dy).toSet(), hasLength(2));
     expect(find.text('校园服务'), findsNothing);
     expect(find.text('应用设置'), findsNothing);
     expect(find.byKey(const ValueKey('express-handle')), findsNothing);
     expect(find.text('易校园'), findsNothing);
-    expect(find.textContaining('用水码'), findsNothing);
+    expect(find.text('用水码'), findsOneWidget);
     expect(find.text('查看考试安排'), findsNothing);
     for (final entry in pages.entries) {
       await tap(tester, tile(entry.key));
@@ -310,11 +322,11 @@ void main() {
         await tester.drag(find.text('付款码'), const Offset(0, -900));
         await tester.pumpAndSettle();
         final dock = tester.getRect(find.byType(PrismLiquidDock));
-        for (final item in TodayDestination.values) {
-          final tile = find.byKey(ValueKey('today-${item.name}'));
+        for (final item in grid.entries) {
+          final tile = find.byKey(ValueKey(item.key));
           final label = find.descendant(
             of: tile,
-            matching: find.text(item.label),
+            matching: find.text(item.value),
           );
           final paragraph = tester.renderObject<RenderParagraph>(label);
           expect(paragraph.didExceedMaxLines, isFalse);

@@ -557,7 +557,7 @@ void main() {
     },
   );
 
-  testWidgets('recent exams opens distant exams but grid still opens list', (
+  testWidgets('recent exams opens distant exams and campus opens list', (
     t,
   ) async {
     await cache(list(12).skip(8).toList());
@@ -569,8 +569,9 @@ void main() {
     await t.binding.handlePopRoute();
     await t.pumpAndSettle();
     expect(prefs.containsKey(AppState.closedExamsKey), isFalse);
-    await t.ensureVisible(key('today-exams'));
-    await tap(t, key('today-exams'));
+    await tap(t, find.text('校园'));
+    await t.ensureVisible(key('open-exams'));
+    await tap(t, key('open-exams'));
     expect(find.byType(ExamScreen), findsOneWidget);
   });
 
