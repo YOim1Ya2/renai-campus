@@ -4,10 +4,15 @@
   if (!body || !/^https?:$/.test(location.protocol)) return null;
   const text = body.innerText || '';
   const compact = text.replace(/\s/g, '');
-  if (/缺少必要参数|融合token/i.test(compact + document.title)) return {status: 'missing_auth'};
+  if (/缺少必要参数|融合token/i.test(compact + document.title)) {
+    return {
+      status: 'need_manual',
+      message: '链接缺少融合凭证，请重新粘贴最初的一级入口链接',
+    };
+  }
   if (/登录已过期|请先登录|重新登录|安全验证|人机验证/.test(compact)) return null;
 
-  function button(pattern) {
+  function buttonInfo(pattern) {
     const candidates = body.querySelectorAll('*');
     for (let i = candidates.length - 1; i >= 0; i--) {
       const el = candidates[i];
@@ -20,9 +25,16 @@
       while (control && control !== body && getComputedStyle(control).pointerEvents === 'none') {
         control = control.parentElement;
       }
-      if (control && control !== body && typeof control.click === 'function') return control;
+      if (control && control !== body && typeof control.click === 'function') {
+        return {control, label: el};
+      }
     }
     return null;
+  }
+
+  function button(pattern) {
+    const found = buttonInfo(pattern);
+    return found ? found.control : null;
   }
 
   function click(control, key) {
@@ -36,9 +48,19 @@
   }
 
   if (!/我的用水码|预约码/.test(compact)) {
-    if (/扫码用水|用水码|账单查询|浴室拥挤度/.test(compact)) {
-      const entry = button(/^用水码$/);
-      if (entry) return allowEntry ? click(entry, 'entry') : null;
+    if (compact.includes('生活用水') || /扫码用水|浴室拥挤度|账单查询/.test(compact)) {
+      const entry = buttonInfo(/^用水码$/);
+      if (entry) {
+        if (!allowEntry) return null;
+        const result = click(entry.control, 'entry');
+        if (!result) return null;
+        const direct = entry.label.closest('button,a,[role=button],[onclick],input,label');
+        const parent = entry.label.parentElement;
+        if (!direct && entry.control === entry.label && parent && parent !== body) {
+          parent.click();
+        }
+        return result;
+      }
     }
     if (!/我的用水码|预约码/.test(document.title)) return null;
   }
@@ -53,17 +75,38 @@
 
   // Keep number boundaries. In particular, never join the five-digit illustration
   // with a count or the 360-minute validity with another unrelated number.
-  const cleaned = text.replace(/\d+\s*(?:分钟|台|次(?!数)|个)|重新获取\s*[（(]?\s*\d+\s*[sS秒]/g, '·');
-  const codes = cleaned.match(/(?:^|\D)(?:\d{6}|\d{2}\s+\d{4}|\d(?:\s+\d){5})(?!\d)/g) || [];
-  let digits = codes.length === 1 ? codes[0].replace(/\D/g, '') : '';
+  const cleaned = text
+    .replace(/\d+\s*(?:分钟|台|次(?!数)|个)|重新获取\s*[（(]?\s*\d+\s*[sS秒]/g, '·')
+    .replace(/(^|[^\d])\d(?=[.、:：]?(?:点击按钮|输入用水码))/g, '$1·')
+    .replace(/(^|[^\d])12345(?!\d)/g, '$1·');
+  const anchors = [];
+  const anchorPattern = /我的用水码|预约码|有效时间|可用/g;
+  let anchor;
+  while ((anchor = anchorPattern.exec(cleaned)) !== null) anchors.push(anchor.index);
+  const candidates = [];
+  const codePattern = /(?:^|[^\d])\d(?:\s*\d){5}(?!\d)/g;
+  const placeholder = /^(?:123456|654321|(\d)\1{5})$/;
+  let match;
+  while ((match = codePattern.exec(cleaned)) !== null) {
+    const value = match[0].replace(/\D/g, '');
+    if (!/^\d{6}$/.test(value) || placeholder.test(value)) continue;
+    const start = match.index + match[0].search(/\d/);
+    let distance = Infinity;
+    for (const index of anchors) distance = Math.min(distance, Math.abs(start - index));
+    candidates.push({value, distance, start});
+  }
+  candidates.sort((a, b) =>
+    a.distance === b.distance ? a.start - b.start : a.distance - b.distance);
+  let digits = candidates.length ? candidates[0].value : '';
   // Mixed block/inline layout can insert line breaks between arbitrary slots.
-  if (!codes.length) {
+  if (!digits) {
     const groups = [];
     for (const group of body.querySelectorAll('*')) {
       if (group.childElementCount !== 6 || !group.getClientRects().length || !group.innerText) continue;
       const slots = Array.from(group.children, el => (el.innerText || '').trim());
       if (slots.every(slot => /^\d$/.test(slot)) &&
-          group.innerText.replace(/\s/g, '') === slots.join('')) groups.push(slots.join(''));
+          group.innerText.replace(/\s/g, '') === slots.join('') &&
+          !placeholder.test(slots.join(''))) groups.push(slots.join(''));
     }
     if (groups.length === 1) digits = groups[0];
   }

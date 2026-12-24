@@ -78,16 +78,39 @@ class WaterDomTest(unittest.TestCase):
     def test_auth_errors_preempt_clicks(self):
         for message in ["缺少必要参数", "融合 Token"]:
             self.page.set_content(DETAIL + message + "<button>点击获取</button>")
-            self.assertEqual(self.poll(), {"status": "missing_auth"})
+            self.assertEqual(
+                self.poll(),
+                {
+                    "status": "need_manual",
+                    "message": "链接缺少融合凭证，请重新粘贴最初的一级入口链接",
+                },
+            )
 
     def test_noise_and_cooldown(self):
-        for noise in ["", "12345<br>1 台", "1234567", "360 分钟 360 分钟", "023456 024567"]:
+        for noise in ["", "12345<br>1 台", "1234567", "360 分钟 360 分钟"]:
             self.page.set_content(DETAIL + noise)
             self.assertIsNone(self.poll())
         self.page.set_content(DETAIL + "<p>035791</p>剩余 2 台设备<button>重新获取（19秒）</button>")
         active = self.poll()
         self.assertEqual((active["remainingUses"], active["cooldownSeconds"]), (2, 19))
         self.assertIsNone(self.poll("reacquire"))
+
+    def test_placeholder_and_instruction_digits_are_ignored(self):
+        for placeholder in ["123456", "654321", "000000", "111111"]:
+            self.page.set_content(DETAIL + f"<p>{placeholder}</p><p>可用 5 次</p>")
+            self.assertIsNone(self.poll())
+        self.page.set_content(
+            DETAIL + "<p>1点击按钮 2输入用水码 示例 12345</p><p>023456</p><p>可用 5 次</p>"
+        )
+        active = self.poll()
+        self.assertEqual((active["prefix"], active["suffix"]), ("02", "3456"))
+
+    def test_nearest_non_placeholder_code_wins(self):
+        self.page.set_content(
+            DETAIL + "<p>023456</p><p>说明文字若干</p><p>我的用水码</p><p>098765</p><p>可用 5 次</p>"
+        )
+        active = self.poll()
+        self.assertEqual((active["prefix"], active["suffix"]), ("09", "8765"))
 
 
 if __name__ == "__main__":

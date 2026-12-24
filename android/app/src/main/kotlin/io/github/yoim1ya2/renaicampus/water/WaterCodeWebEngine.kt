@@ -18,13 +18,20 @@ internal class WaterCodeWebEngine(
     private val activity: Activity,
     private val emit: (Map<String, Any?>) -> Unit,
 ) {
+    private companion object {
+        const val MAX_ENTRY_ATTEMPTS = 3
+        const val ENTRY_RETRY_DELAY_MS = 1800L
+        const val SESSION_TIMEOUT_MS = 15_000L
+    }
+
     private val handler = Handler(Looper.getMainLooper())
     private val script by lazy {
         activity.assets.open("water/dom.js").bufferedReader().use { it.readText() }
     }
     private var web: WebView? = null
     private var revision = 0
-    private var entered = false
+    private var entryAttempts = 0
+    private var nextEntryAt = 0L
     private var prefix = ""
     private var last: Map<String, Any?>? = null
     private var paused = false
@@ -33,7 +40,7 @@ internal class WaterCodeWebEngine(
     private var goal = "initial"
     private var confirmUntil = 0L
     private val poll = Runnable { sync() }
-    private val timeout = Runnable { finish("need_manual") }
+    private val timeout = Runnable { manual() }
 
     fun startSession(container: ViewGroup, url: String): Boolean {
         stopSession()
@@ -42,6 +49,9 @@ internal class WaterCodeWebEngine(
             web = view
             view.apply {
                 configureWaterPage()
+                alpha = 0.01f
+                isClickable = false
+                isLongClickable = false
                 isFocusableInTouchMode = false
                 isFocusable = false
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
@@ -63,9 +73,11 @@ internal class WaterCodeWebEngine(
         cancelWork()
         polling = false
         prefix = ""
+        entryAttempts = 0
+        nextEntryAt = 0L
         publish("loading")
         // Bound stalled navigation separately. SPA transitions share one poll deadline.
-        handler.postDelayed(timeout, 12_000)
+        handler.postDelayed(timeout, SESSION_TIMEOUT_MS)
         view.loadUrl(url)
         return true
     }
@@ -85,6 +97,8 @@ internal class WaterCodeWebEngine(
         polling = false
         paused = false
         prefix = ""
+        entryAttempts = 0
+        nextEntryAt = 0L
     }
 
     fun pause() {
@@ -110,7 +124,8 @@ internal class WaterCodeWebEngine(
 
     private fun begin(action: String) {
         goal = action
-        entered = false
+        entryAttempts = 0
+        nextEntryAt = 0L
         clicked = false
         polling = true
         schedule()
@@ -118,19 +133,25 @@ internal class WaterCodeWebEngine(
 
     private fun schedule() {
         cancelWork()
-        handler.postDelayed(timeout, 12_000)
+        handler.postDelayed(timeout, SESSION_TIMEOUT_MS)
         handler.post(poll)
     }
 
-    private fun finish(status: String, data: JSONObject? = null) {
+    private fun finish(status: String, data: JSONObject? = null, message: String? = null) {
         cancelWork()
         polling = false
+        entryAttempts = 0
+        nextEntryAt = 0L
         val value = data?.optString("prefix").orEmpty()
         if (value.matches(Regex("[0-9]{2}"))) prefix = value
-        publish(status, data)
+        publish(status, data, message)
     }
 
-    private fun publish(status: String, data: JSONObject? = null) {
+    private fun manual(message: String = "请在原网页完成验证或查看用水码") {
+        finish("need_manual", message = message)
+    }
+
+    private fun publish(status: String, data: JSONObject? = null, message: String? = null) {
         val state = mapOf(
             "status" to status,
             "prefix" to if (status == "active" || status == "ended") prefix else "",
@@ -138,6 +159,7 @@ internal class WaterCodeWebEngine(
             "remainingUses" to data?.optInt("remainingUses", -1)?.takeIf { it >= 0 },
             "validityText" to (data?.opt("validityText") as? String),
             "cooldownSeconds" to (data?.optInt("cooldownSeconds") ?: 0),
+            "message" to message,
         )
         last = state
         emit(state)
@@ -149,19 +171,30 @@ internal class WaterCodeWebEngine(
         val ticket = revision
         val command = if (clicked) "observe" else goal
         if (command == "end") confirmUntil = SystemClock.uptimeMillis() + 1200
-        view.evaluateJavascript("$script('$command', ${!entered})") { result ->
+        val allowEntry = entryAttempts < MAX_ENTRY_ATTEMPTS &&
+            SystemClock.uptimeMillis() >= nextEntryAt
+        view.evaluateJavascript("$script('$command', $allowEntry)") { result ->
             if (ticket != revision) return@evaluateJavascript
             val data = runCatching { JSONObject(result.orEmpty()) }.getOrNull()
             when (data?.optString("status")) {
                 "missing_auth" -> return@evaluateJavascript finish("missing_auth")
-                "entered" -> entered = true
+                "entered" -> {
+                    entryAttempts = minOf(entryAttempts + 1, MAX_ENTRY_ATTEMPTS)
+                    nextEntryAt = SystemClock.uptimeMillis() + ENTRY_RETRY_DELAY_MS
+                }
                 "clicked" -> clicked = true
+                "need_manual" -> {
+                    val message = data?.optString("message")?.takeIf { it.isNotBlank() }
+                        ?: "请在原网页完成验证或查看用水码"
+                    return@evaluateJavascript manual(message)
+                }
                 "ended" -> if (goal == "end" || goal == "observe") {
                     return@evaluateJavascript finish("ended", data)
                 }
                 "active" -> {
                     val unchanged = goal == "reacquire" &&
-                        data.optString("prefix") == prefix && data.optString("suffix") == last?.get("suffix")
+                        data?.optString("prefix").orEmpty() == prefix &&
+                        data?.optString("suffix") == last?.get("suffix")
                     // The previous code can stay visible while the request is in flight.
                     if (goal != "end" && !unchanged) {
                         return@evaluateJavascript finish("active", data)
@@ -192,7 +225,7 @@ internal class WaterCodeWebEngine(
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
             if (view === web && request.isForMainFrame && last?.get("status") != "missing_auth") {
-                finish("need_manual")
+                manual()
             }
         }
 
