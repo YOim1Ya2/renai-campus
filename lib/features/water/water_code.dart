@@ -10,7 +10,7 @@ bool isWaterUrl(String? raw) {
       uri.host.isNotEmpty;
 }
 
-enum WaterStatus { loading, active, ended, needManual, error }
+enum WaterStatus { loading, active, ended, missingAuth, needManual, error }
 
 class WaterCodeState {
   const WaterCodeState(
@@ -68,6 +68,8 @@ class WaterCodeState {
           WaterStatus.ended,
           prefix: RegExp(r'^\d{2}$').hasMatch(prefix) ? prefix : '',
         );
+      case 'missing_auth':
+        return const WaterCodeState(WaterStatus.missingAuth);
       case 'need_manual':
         return WaterCodeState(WaterStatus.needManual, message: text('message'));
       default:
@@ -103,7 +105,6 @@ abstract final class WaterCodeBridge {
   static Future<bool> startSession() => _call('startSession');
   static Future<bool> stopSession() => _call('stopSession');
   static Future<bool> refresh() => _call('refresh');
-  static Future<bool> pinCurrentUrl() => _call('pinCurrentUrl');
   static Future<bool> openRawWebView() => _call('openRawWebView');
   static Future<bool> triggerAction(String action) =>
       _call('triggerAction', {'action': action});

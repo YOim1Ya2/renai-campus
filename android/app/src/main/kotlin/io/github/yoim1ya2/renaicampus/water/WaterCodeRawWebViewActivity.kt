@@ -28,8 +28,7 @@ class WaterCodeRawWebViewActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val prefs = WaterCodePrefs(this)
-        val url = WaterCodePrefs.validatedUrl(intent.getStringExtra("url")) ?: prefs.getUrl()
+        val url = WaterCodePrefs(this).getUrl()
         if (url == null) {
             finish()
             return
@@ -73,17 +72,8 @@ class WaterCodeRawWebViewActivity : Activity() {
             FrameLayout.LayoutParams(dp(48), MATCH_PARENT, Gravity.START))
         val title = label("原网页", 17f)
         bar.addView(title, FrameLayout.LayoutParams(dp(72), MATCH_PARENT, Gravity.CENTER))
-        val actions = LinearLayout(this).apply {
-            addView(label("刷新", 13f) { web.reload() }, -2, MATCH_PARENT)
-            addView(label("设为直达页", 13f) {
-                val saved = prefs.saveUrl(web.url.orEmpty())
-                Toast.makeText(context, if (saved) "已设为直达页" else "暂时无法设置", Toast.LENGTH_SHORT).show()
-            }, -2, MATCH_PARENT)
-        }
-        bar.addView(actions, FrameLayout.LayoutParams(-2, MATCH_PARENT, Gravity.END))
-        bar.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-            title.translationX = minOf(0, actions.left - title.right).toFloat()
-        }
+        bar.addView(label("刷新", 13f) { web.loadUrl(url) },
+            FrameLayout.LayoutParams(dp(60), MATCH_PARENT, Gravity.END))
         root.addView(bar, MATCH_PARENT, dp(52))
         val loading = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             progressTintList = ColorStateList.valueOf(blue)

@@ -1,11 +1,9 @@
 package io.github.yoim1ya2.renaicampus.water
 
 import android.app.Activity
-import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.security.NetworkSecurityPolicy
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.JsResult
@@ -29,36 +27,29 @@ internal class WaterCodeWebEngine(
     private var entered = false
     private var prefix = ""
     private var last: Map<String, Any?>? = null
-    private var pending: ((Boolean) -> Unit)? = null
+    private var paused = false
+    private var polling = false
+    private var clicked = false
+    private var goal = "initial"
     private var confirmUntil = 0L
-    private var burst = 0
-    private var waiting = false
     private val poll = Runnable { sync() }
-    private val timeout = Runnable { manual() }
+    private val timeout = Runnable { finish("need_manual") }
 
-    fun currentUrl(): String? = WaterCodePrefs.validatedUrl(web?.url)
-
-    fun startSession(url: String): Boolean {
+    fun startSession(container: ViewGroup, url: String): Boolean {
         stopSession()
         return try {
-            val root = activity.findViewById<ViewGroup>(android.R.id.content) ?: return false
-            val view = WebView(activity)
+            val view = WebView(container.context)
             web = view
             view.apply {
                 configureWaterPage()
-                alpha = 0f
-                isClickable = false
-                isLongClickable = false
                 isFocusableInTouchMode = false
                 isFocusable = false
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                 webViewClient = Client()
                 webChromeClient = Chrome()
             }
-            root.addView(view, 0, ViewGroup.LayoutParams(1, 1))
-            loading()
-            view.loadUrl(url)
-            true
+            container.addView(view, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            loadEntry(url)
         } catch (_: Exception) {
             stopSession()
             publish("error")
@@ -66,52 +57,80 @@ internal class WaterCodeWebEngine(
         }
     }
 
-    fun stopSession() {
+    // Refresh from the original entry even if the SPA has changed the current URL.
+    fun loadEntry(url: String): Boolean {
+        val view = web ?: return false
+        cancelWork()
+        polling = false
+        prefix = ""
+        publish("loading")
+        // Bound stalled navigation separately. SPA transitions share one poll deadline.
+        handler.postDelayed(timeout, 12_000)
+        view.loadUrl(url)
+        return true
+    }
+
+    private fun cancelWork() {
         revision++
         handler.removeCallbacksAndMessages(null)
-        waiting = false
-        resolveAction(false)
+        confirmUntil = 0
+    }
+
+    fun stopSession() {
+        cancelWork()
         val old = web
         web = null
         old?.releaseWaterPage()
         last = null
-        entered = false
+        polling = false
+        paused = false
         prefix = ""
-        burst = 0
-        confirmUntil = 0
     }
 
-    fun refresh(): Boolean {
+    fun pause() {
+        paused = true
+        handler.removeCallbacksAndMessages(null)
+        web?.onPause()
+    }
+
+    fun resume(): Boolean {
         val view = web ?: return false
-        entered = false
-        waiting = false
-        loading()
-        view.reload()
+        paused = false
+        view.onResume()
+        if (polling) {
+            schedule()
+        } else {
+            when (last?.get("status")) {
+                "loading" -> begin("initial")
+                "active", "ended" -> begin("observe")
+            }
+        }
         return true
     }
 
-    private fun loading() {
-        revision++
-        handler.removeCallbacks(poll)
-        confirmUntil = 0
-        resolveAction(false)
-        if (!waiting) {
-            waiting = true
-            handler.removeCallbacks(timeout)
-            handler.postDelayed(timeout, 10_000)
-        }
-        publish("loading")
+    private fun begin(action: String) {
+        goal = action
+        entered = false
+        clicked = false
+        polling = true
+        schedule()
     }
 
-    private fun manual(message: String = "请在原网页完成验证或查看用水码") {
-        revision++
-        handler.removeCallbacksAndMessages(null)
-        waiting = false
-        resolveAction(false)
-        publish("need_manual", message = message)
+    private fun schedule() {
+        cancelWork()
+        handler.postDelayed(timeout, 12_000)
+        handler.post(poll)
     }
 
-    private fun publish(status: String, data: JSONObject? = null, message: String? = null) {
+    private fun finish(status: String, data: JSONObject? = null) {
+        cancelWork()
+        polling = false
+        val value = data?.optString("prefix").orEmpty()
+        if (value.matches(Regex("[0-9]{2}"))) prefix = value
+        publish(status, data)
+    }
+
+    private fun publish(status: String, data: JSONObject? = null) {
         val state = mapOf(
             "status" to status,
             "prefix" to if (status == "active" || status == "ended") prefix else "",
@@ -119,90 +138,61 @@ internal class WaterCodeWebEngine(
             "remainingUses" to data?.optInt("remainingUses", -1)?.takeIf { it >= 0 },
             "validityText" to (data?.opt("validityText") as? String),
             "cooldownSeconds" to (data?.optInt("cooldownSeconds") ?: 0),
-            "message" to message,
         )
-        if (last != state) emit(state)
         last = state
+        emit(state)
     }
 
     private fun sync() {
         val view = web ?: return
-        val ticket = ++revision
-        handler.removeCallbacks(poll)
-        // Only one evaluation at a time. Slow pages keep their original deadline.
-        if (!waiting) handler.postDelayed(timeout, 10_000)
-        view.evaluateJavascript("$script(null, ${!entered})") { result ->
+        if (paused || !polling) return
+        val ticket = revision
+        val command = if (clicked) "observe" else goal
+        if (command == "end") confirmUntil = SystemClock.uptimeMillis() + 1200
+        view.evaluateJavascript("$script('$command', ${!entered})") { result ->
             if (ticket != revision) return@evaluateJavascript
             val data = runCatching { JSONObject(result.orEmpty()) }.getOrNull()
-            if (data?.optBoolean("entered") == true) entered = true
-            val status = data?.optString("status")
-            if (status == "active" || status == "ended") {
-                waiting = false
-                handler.removeCallbacks(timeout)
-                val value = data.optString("prefix")
-                if (value.matches(Regex("[0-9]{2}"))) prefix = value
-                publish(status, data)
-            } else if (!waiting) {
-                loading()
+            when (data?.optString("status")) {
+                "missing_auth" -> return@evaluateJavascript finish("missing_auth")
+                "entered" -> entered = true
+                "clicked" -> clicked = true
+                "ended" -> if (goal == "end" || goal == "observe") {
+                    return@evaluateJavascript finish("ended", data)
+                }
+                "active" -> {
+                    val unchanged = goal == "reacquire" &&
+                        data.optString("prefix") == prefix && data.optString("suffix") == last?.get("suffix")
+                    // The previous code can stay visible while the request is in flight.
+                    if (goal != "end" && !unchanged) {
+                        return@evaluateJavascript finish("active", data)
+                    }
+                }
             }
-            handler.postDelayed(poll, if (burst > 0) 180 else 900)
-            if (burst > 0) burst--
+            if (!paused) handler.postDelayed(poll, 350)
         }
     }
 
-    private fun resolveAction(ok: Boolean) {
-        val callback = pending
-        pending = null
-        callback?.invoke(ok)
-    }
-
-    fun triggerAction(action: String?, reply: (Boolean) -> Unit) {
-        val view = web
+    fun triggerAction(action: String?): Boolean {
+        if (web == null || paused || polling || action == null) return false
         val allowed = when (action) {
             "acquire" -> last?.get("status") == "ended"
-            "reacquire" -> last?.get("status") == "active" && last?.get("cooldownSeconds") == 0
-            "end" -> last?.get("status") == "active"
+            "reacquire", "end" -> last?.get("status") == "active"
             else -> false
         }
-        if (view == null || !allowed || pending != null) return reply(false)
-        pending = reply
-        val ticket = ++revision
-        handler.removeCallbacks(poll)
-        handler.removeCallbacks(timeout)
-        handler.postDelayed(timeout, 10_000)
-        if (action == "end") confirmUntil = SystemClock.uptimeMillis() + 1200
-        view.evaluateJavascript("$script('$action', false)") { result ->
-            if (ticket != revision) return@evaluateJavascript
-            handler.removeCallbacks(timeout)
-            resolveAction(result == "true")
-            if (result != "true") {
-                manual()
-            } else {
-                burst = 6
-                sync()
-            }
-        }
+        if (allowed) begin(action)
+        return allowed
     }
 
     private inner class Client : WaterPageClient() {
-        override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
-            if (view === web) loading()
-        }
-
         override fun onPageFinished(view: WebView, url: String?) {
-            if (view === web && waiting && pending == null) sync()
+            if (view === web && !paused && !polling && last?.get("status") == "loading") {
+                begin("initial")
+            }
         }
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-            if (view !== web || !request.isForMainFrame) return
-            val uri = request.url
-            val host = uri.host
-            if (uri.scheme == "http" && host != null &&
-                !NetworkSecurityPolicy.getInstance().isCleartextTrafficPermitted(host)
-            ) {
-                manual("系统已拦截明文网页，请更换为 HTTPS 链接")
-            } else {
-                manual()
+            if (view === web && request.isForMainFrame && last?.get("status") != "missing_auth") {
+                finish("need_manual")
             }
         }
 
@@ -216,13 +206,24 @@ internal class WaterCodeWebEngine(
     }
 
     private inner class Chrome : WaterChromeClient() {
+        private fun missingAuth(view: WebView, message: String?): Boolean {
+            if (view !== web || message == null ||
+                !Regex("缺少必要参数|融合\\s*token", RegexOption.IGNORE_CASE).containsMatchIn(message)
+            ) return false
+            finish("missing_auth")
+            return true
+        }
+
         override fun onJsAlert(view: WebView, url: String?, message: String?, result: JsResult): Boolean {
             result.confirm()
+            missingAuth(view, message)
             return true
         }
 
         override fun onJsConfirm(view: WebView, url: String?, message: String?, result: JsResult): Boolean {
-            if (SystemClock.uptimeMillis() < confirmUntil && message?.contains("结束") == true) {
+            if (!missingAuth(view, message) && view === web &&
+                SystemClock.uptimeMillis() < confirmUntil && message?.contains("结束") == true
+            ) {
                 result.confirm()
             } else {
                 result.cancel()

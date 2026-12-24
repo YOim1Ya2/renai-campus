@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' show Random;
 import 'dart:ui' show ImageFilter;
 
 // This project uses the SDK Material library and has no material_ui dependency.
@@ -117,6 +118,8 @@ class _WaterCodePageState extends State<WaterCodePage> {
   late final StreamSubscription<WaterCodeState> _subscription;
   Timer? _toastTimer;
   Timer? _actionTimer;
+  Timer? _cooldownTimer;
+  int _seconds = 0;
   String? _toast;
   bool _menu = false;
 
@@ -127,13 +130,13 @@ class _WaterCodePageState extends State<WaterCodePage> {
       _receive,
       onError: (_) => _receive(const WaterCodeState(WaterStatus.error)),
     );
-    _load();
   }
 
   @override
   void dispose() {
     _toastTimer?.cancel();
     _actionTimer?.cancel();
+    _cooldownTimer?.cancel();
     _subscription.cancel();
     WaterCodeBridge.stopSession();
     super.dispose();
@@ -141,15 +144,20 @@ class _WaterCodePageState extends State<WaterCodePage> {
 
   void _receive(WaterCodeState state) {
     if (!mounted) return;
+    _actionTimer?.cancel();
+    _cooldownTimer?.cancel();
     setState(() {
-      if (state.status != _state.status ||
-          state.code != _state.code ||
-          state.cooldownSeconds > _state.cooldownSeconds) {
-        _actionTimer?.cancel();
-        _actionTimer = null;
-      }
+      _actionTimer = null;
       _state = state;
+      _seconds = state.cooldownSeconds;
     });
+    // The native poll stops as soon as the code is available.
+    if (_seconds > 0) {
+      _cooldownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+        setState(() => _seconds--);
+        if (_seconds == 0) timer.cancel();
+      });
+    }
   }
 
   Future<void> _load({bool refresh = false}) async {
@@ -163,7 +171,7 @@ class _WaterCodePageState extends State<WaterCodePage> {
   Future<void> _act(String action) async {
     if (_actionTimer != null) return;
     setState(() {
-      _actionTimer = Timer(const Duration(seconds: 5), () {
+      _actionTimer = Timer(const Duration(seconds: 13), () {
         _receive(const WaterCodeState(WaterStatus.needManual));
       });
     });
@@ -201,12 +209,11 @@ class _WaterCodePageState extends State<WaterCodePage> {
 
   Future<void> _raw() async {
     if (!await WaterCodeBridge.openRawWebView()) _notify('暂时无法打开原网页');
-    // The Android host re-reads the pinned URL when it resumes.
   }
 
   Widget _actions() {
     final busy = _actionTimer != null;
-    final seconds = _state.cooldownSeconds;
+    final seconds = _seconds;
     switch (_state.status) {
       case WaterStatus.loading:
         return const SizedBox(height: 52);
@@ -233,6 +240,8 @@ class _WaterCodePageState extends State<WaterCodePage> {
         );
       case WaterStatus.ended:
         return _button('获取水码', busy ? null : () => _act('acquire'));
+      case WaterStatus.missingAuth:
+        return _button('更换链接', _edit);
       case WaterStatus.needManual:
       case WaterStatus.error:
         return Row(
@@ -295,11 +304,6 @@ class _WaterCodePageState extends State<WaterCodePage> {
             children: [
               option('刷新页面', () => _load(refresh: true)),
               option('查看原网页', _raw),
-              option('设为直达页', () async {
-                _notify(
-                  await WaterCodeBridge.pinCurrentUrl() ? '已设为直达页' : '暂时无法设置',
-                );
-              }),
               option('更换链接', _edit),
               option('打开易校园', () async {
                 if (!await _launchCampus()) _notify('暂时无法打开易校园');
@@ -327,6 +331,22 @@ class _WaterCodePageState extends State<WaterCodePage> {
             },
             child: Stack(
               children: [
+                Positioned.fill(
+                  child: ExcludeSemantics(
+                    child: IgnorePointer(
+                      child: Opacity(
+                        opacity: .01,
+                        child: AndroidView(
+                          viewType: 'renai_campus/water_background',
+                          onPlatformViewCreated: (_) {
+                            if (mounted) _load();
+                          },
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const Positioned.fill(child: ColoredBox(color: _paper)),
                 Positioned.fill(
                   top: 70,
                   child: LayoutBuilder(
@@ -375,18 +395,6 @@ class _WaterCodePageState extends State<WaterCodePage> {
                         ),
                       );
                     },
-                  ),
-                ),
-                const Positioned(
-                  left: 24,
-                  top: 16,
-                  child: Text(
-                    '用水码',
-                    style: TextStyle(
-                      color: _ink,
-                      fontSize: 26,
-                      fontWeight: FontWeight.w700,
-                    ),
                   ),
                 ),
                 if (_menu) ...[

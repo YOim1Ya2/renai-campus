@@ -14,6 +14,7 @@ class _WaterCard extends StatelessWidget {
       WaterStatus.active => state.validityText ?? '用水码生效中',
       WaterStatus.ended => '本次用水码已结束',
       WaterStatus.loading => '正在同步用水码…',
+      WaterStatus.missingAuth => '链接缺少融合凭证，请重新粘贴最初的一级入口链接',
       WaterStatus.needManual => state.message ?? '请在原网页查看用水码',
       WaterStatus.error => '同步失败，请查看原网页',
     };
@@ -59,24 +60,14 @@ class _WaterCard extends StatelessWidget {
                   fit: BoxFit.scaleDown,
                   child: Row(
                     children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: _ink.withValues(alpha: .035),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Text(
-                          state.prefix.isEmpty ? '--' : state.prefix,
-                          style: const TextStyle(
-                            fontSize: 42,
-                            fontWeight: FontWeight.w700,
-                            color: _soft,
-                            height: 1.2,
-                            fontFeatures: [FontFeature.tabularFigures()],
-                          ),
+                      Text(
+                        state.prefix.isEmpty ? '--' : state.prefix,
+                        style: TextStyle(
+                          fontSize: 46,
+                          fontWeight: FontWeight.w900,
+                          color: active ? _blue : _soft,
+                          height: 1.2,
+                          fontFeatures: const [FontFeature.tabularFigures()],
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -130,33 +121,20 @@ class _Uses extends StatelessWidget {
   final int count;
 
   @override
-  Widget build(BuildContext context) => DefaultTextStyle(
-    style: TextStyle(color: count <= 5 ? _warning : _sub, fontSize: 14),
-    child: Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        const Text('可用'),
-        const SizedBox(width: 6),
-        TweenAnimationBuilder<double>(
-          key: ValueKey(count),
-          tween: Tween(begin: .9, end: 1),
-          duration: const Duration(milliseconds: 260),
-          curve: Curves.easeOutBack,
-          builder: (_, scale, child) =>
-              Transform.scale(scale: scale, child: child),
-          child: Text(
-            '$count',
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.w700,
-              color: count <= 5 ? _warning : _ink,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
-        ),
-        const SizedBox(width: 6),
-        const Text('次'),
-      ],
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+    key: ValueKey(count),
+    tween: Tween(begin: .9, end: 1),
+    duration: const Duration(milliseconds: 260),
+    curve: Curves.easeOutBack,
+    builder: (_, scale, child) => Transform.scale(scale: scale, child: child),
+    child: Text(
+      '$count',
+      style: TextStyle(
+        fontSize: 18,
+        fontWeight: FontWeight.w700,
+        color: count <= 5 ? _warning : _ink,
+        fontFeatures: const [FontFeature.tabularFigures()],
+      ),
     ),
   );
 }
@@ -170,6 +148,11 @@ class _Digits extends StatefulWidget {
 }
 
 class _DigitsState extends State<_Digits> with SingleTickerProviderStateMixin {
+  final _random = Random();
+  late final _frames = List.generate(
+    (_stops.last / 38).ceil(),
+    (_) => List.generate(4, (_) => _random.nextInt(10).toString()),
+  );
   static const _stops = [260, 420, 580, 740];
   late final AnimationController _clock = AnimationController(
     vsync: this,
@@ -191,13 +174,13 @@ class _DigitsState extends State<_Digits> with SingleTickerProviderStateMixin {
       child: Transform.scale(
         scale: rolling ? 1 : 1 + .06 * bounce,
         child: Text(
-          rolling ? '${(elapsed ~/ 38 + 3 * i) % 10}' : widget.value[i],
+          rolling ? _frames[elapsed ~/ 38][i] : widget.value[i],
           key: ValueKey('water-slot-$i'),
           textAlign: TextAlign.center,
           style: TextStyle(
             fontSize: 46,
             height: 1.2,
-            color: rolling ? _blue : _ink,
+            color: _blue,
             fontWeight: FontWeight.w900,
             fontFeatures: const [FontFeature.tabularFigures()],
           ),

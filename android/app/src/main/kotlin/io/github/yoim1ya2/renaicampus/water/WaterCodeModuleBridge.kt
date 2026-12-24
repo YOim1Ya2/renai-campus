@@ -1,25 +1,47 @@
 package io.github.yoim1ya2.renaicampus.water
 
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
+import android.widget.FrameLayout
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import io.flutter.plugin.platform.PlatformView
+import io.flutter.plugin.platform.PlatformViewFactory
+import io.flutter.plugin.platform.PlatformViewRegistry
 
 internal class WaterCodeModuleBridge(
     private val activity: Activity,
     messenger: BinaryMessenger,
+    registry: PlatformViewRegistry,
 ) : EventChannel.StreamHandler {
     private val methods = MethodChannel(messenger, "renai_campus/water_code_webview")
     private val events = EventChannel(messenger, "renai_campus/water_code_webview_events")
     private val prefs = WaterCodePrefs(activity)
     private var sink: EventChannel.EventSink? = null
     private val engine = WaterCodeWebEngine(activity) { sink?.success(it) }
+    private var host: FrameLayout? = null
     private var requested = false
     private var suspended = false
 
     init {
+        registry.registerViewFactory("renai_campus/water_background", object : PlatformViewFactory(null) {
+            override fun create(context: Context, viewId: Int, args: Any?): PlatformView {
+                val container = FrameLayout(context)
+                host = container
+                return object : PlatformView {
+                    override fun getView() = container
+                    override fun dispose() {
+                        if (host === container) {
+                            stop()
+                            host = null
+                        }
+                    }
+                }
+            }
+        })
         methods.setMethodCallHandler(::handle)
         events.setStreamHandler(this)
     }
@@ -41,19 +63,22 @@ internal class WaterCodeModuleBridge(
 
     fun onPause() {
         suspended = true
-        if (requested) engine.stopSession()
+        if (requested) engine.pause()
     }
 
     fun onResume() {
         val restart = suspended && requested
         suspended = false
-        if (restart) start()
+        if (restart && !engine.resume()) start()
     }
 
-    private fun start(): Boolean {
+    private fun start(refresh: Boolean = false): Boolean {
         val url = prefs.getUrl() ?: return false
+        val container = host ?: return false
         requested = true
-        return suspended || engine.startSession(url)
+        if (suspended) return true
+        if (refresh && engine.loadEntry(url)) return true
+        return engine.startSession(container, url)
     }
 
     private fun handle(call: MethodCall, result: MethodChannel.Result) {
@@ -64,10 +89,9 @@ internal class WaterCodeModuleBridge(
                 "clearUrl" -> prefs.clearUrl().also { if (it) stop() }
                 "startSession" -> start()
                 "stopSession" -> stop()
-                "refresh" -> engine.refresh() || start()
-                "pinCurrentUrl" -> prefs.saveUrl(engine.currentUrl().orEmpty())
-                "triggerAction" -> return engine.triggerAction(call.argument("action"), result::success)
-                "openRawWebView" -> openRaw(call.argument("url"))
+                "refresh" -> start(refresh = true)
+                "triggerAction" -> !suspended && engine.triggerAction(call.argument("action"))
+                "openRawWebView" -> openRaw()
                 else -> return result.notImplemented()
             }
             result.success(value)
@@ -76,10 +100,9 @@ internal class WaterCodeModuleBridge(
         }
     }
 
-    private fun openRaw(raw: String?): Boolean {
-        val url = if (raw != null) WaterCodePrefs.validatedUrl(raw) else engine.currentUrl() ?: prefs.getUrl()
-        if (url == null) return false
-        activity.startActivity(Intent(activity, WaterCodeRawWebViewActivity::class.java).putExtra("url", url))
+    private fun openRaw(): Boolean {
+        if (prefs.getUrl() == null) return false
+        activity.startActivity(Intent(activity, WaterCodeRawWebViewActivity::class.java))
         return true
     }
 

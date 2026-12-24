@@ -54,7 +54,9 @@ class MainActivity : FlutterActivity() {
             flutterEngine.dartExecutor.binaryMessenger,
             AssistModuleBridge.CHANNEL,
         ).setMethodCallHandler { call, result -> assistBridge.onMethodCall(call, result) }
-        water = WaterCodeModuleBridge(this, flutterEngine.dartExecutor.binaryMessenger)
+        water = WaterCodeModuleBridge(
+            this, flutterEngine.dartExecutor.binaryMessenger, flutterEngine.platformViewsController.registry,
+        )
     }
 
     override fun onPause() {

@@ -39,6 +39,7 @@ void main() {
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   final calls = <MethodCall>[];
+  final views = <MethodCall>[];
   String? saved;
   String? copied;
   bool cancelled = false;
@@ -49,6 +50,8 @@ void main() {
     for (final valid in [
       '  $_url ',
       'http://example.invalid:80/a',
+      'http://example.invalid/start?from=app#/menu',
+      'HTTP://example.invalid/',
       'HTTPS://example.invalid/#/',
     ]) {
       expect(isWaterUrl(valid), isTrue);
@@ -58,6 +61,9 @@ void main() {
       '',
       '  ',
       'javascript:void(0)',
+      'JaVaScRiPt:alert(1)',
+      'data:text/html,hello',
+      'content://example.invalid/test',
       'ftp://example.invalid',
       'https://',
       'http:///abc',
@@ -100,6 +106,7 @@ void main() {
       for (final status in [
         'ended',
         'need_manual',
+        'missing_auth',
         'error',
         'unknown',
         'loading',
@@ -129,6 +136,17 @@ void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     calls.clear();
+    views.clear();
+    messenger.setMockMethodCallHandler(SystemChannels.platform_views, (
+      call,
+    ) async {
+      if (call.method == 'create') {
+        views.add(call);
+        return views.length;
+      }
+      if (call.method == 'resize') return call.arguments;
+      return null;
+    });
     cancelled = false;
     startOk = true;
     copied = saved = null;
@@ -197,6 +215,61 @@ void main() {
     await t.pump();
     await t.pump();
   }
+
+  test(
+    'bridge saves the original HTTP entry and rejects unsafe schemes',
+    () async {
+      const entry = 'http://example.invalid/start?from=app#/menu';
+      expect(await WaterCodeBridge.saveUrl(' $entry '), isTrue);
+      expect(await WaterCodeBridge.saveUrl('javascript:void(0)'), isFalse);
+      expect(await WaterCodeBridge.saveUrl('file:///test'), isFalse);
+      expect(calls.single.method, 'saveUrl');
+      expect(saved, entry);
+    },
+  );
+
+  testWidgets('one full-size noninteractive WebView survives water actions', (
+    t,
+  ) async {
+    await page(t);
+    final view = find.byType(AndroidView);
+    expect(views.single.arguments['viewType'], 'renai_campus/water_background');
+    expect(t.getSize(view), t.getSize(find.byType(Scaffold)));
+    expect(
+      find.ancestor(of: view, matching: find.byType(IgnorePointer)),
+      findsWidgets,
+    );
+    final opacity = t.widget<Opacity>(
+      find.ancestor(of: view, matching: find.byType(Opacity)).first,
+    );
+    expect(opacity.opacity, inExclusiveRange(0, 0.05));
+    await send(t, _active(cooldown: 1));
+    await t.pump(const Duration(seconds: 1));
+    await t.tap(find.text('重新获取'));
+    await t.pump(const Duration(seconds: 6));
+    expect(calls.last.arguments, {'action': 'reacquire'});
+    await send(t, _active(seed: 1));
+    await t.tap(find.text('立即结束'));
+    await send(t, {'status': 'ended'});
+    await t.pumpAndSettle();
+    expect(views, hasLength(1));
+    expect(calls.where((c) => c.method == 'startSession'), hasLength(1));
+  });
+
+  testWidgets('missing credentials offer direct entry replacement', (t) async {
+    await page(t);
+    await send(t, _active());
+    await t.tap(find.text('立即结束'));
+    await send(t, {'status': 'missing_auth'});
+    await t.pumpAndSettle();
+    expect(find.text('链接缺少融合凭证，请重新粘贴最初的一级入口链接'), findsOneWidget);
+    expect(find.text('查看原网页'), findsNothing);
+    expect(find.text('轻触复制'), findsNothing);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+    await t.tap(find.text('更换链接'));
+    await t.pumpAndSettle();
+    expect(find.byType(WaterCodeEntrySheet), findsOneWidget);
+  });
 
   testWidgets(
     'first tap validates, pastes, saves, and routes from the unchanged home tile',
@@ -267,21 +340,24 @@ void main() {
     (t) async {
       await page(t);
       expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      expect(find.text('用水码'), findsNothing);
       await send(t, _active(cooldown: 39));
+      final prefix = find.text(_digits(0).substring(0, 2));
+      expect(t.widget<Text>(prefix).style!.color, const Color(0xff2a7bf6));
       Text slot(int i) => t.widget<Text>(find.byKey(ValueKey('water-slot-$i')));
       for (final elapsed in [0, 260, 160, 160, 160].asMap().entries) {
         await t.pump(Duration(milliseconds: elapsed.value));
         for (var i = 0; i < 4; i++) {
           expect(slot(i).data, matches(RegExp(r'^\d$')));
-          expect(
-            slot(i).style!.color,
-            i < elapsed.key ? const Color(0xff1b1a18) : const Color(0xff2a7bf6),
-          );
+          expect(slot(i).style!.color, const Color(0xff2a7bf6));
+          if (i < elapsed.key) expect(slot(i).data, _digits(0)[i + 2]);
         }
       }
       await t.pumpAndSettle();
       expect(find.text('有效 360 分钟 · 多设备可用'), findsOneWidget);
       expect(find.text('50'), findsOneWidget);
+      expect(find.text('可用'), findsNothing);
+      expect(find.text('次'), findsNothing);
       expect(find.byType(LinearProgressIndicator), findsNothing);
       expect(find.byType(CircularProgressIndicator), findsNothing);
       expect(find.byType(Image), findsNothing);
@@ -291,15 +367,23 @@ void main() {
         ),
         findsNothing,
       );
-      await t.tap(find.text('重新获取 39s'));
+      await t.pump(const Duration(seconds: 1));
+      await t.tap(find.text('重新获取 38s'));
       await t.pump();
       expect(calls.last.method, 'startSession');
       await t.tap(find.byKey(const ValueKey('water-slot-1')));
       await t.pump();
       expect(copied == _digits(0), isTrue);
       expect(find.text('已复制'), findsOneWidget);
+      final beforeCountChange = t.element(
+        find.byKey(const ValueKey('water-slot-3')),
+      );
       await send(t, _active(uses: 5));
-      expect(slot(3).style!.color, const Color(0xff1b1a18));
+      expect(slot(3).data, _digits(0)[5]);
+      expect(
+        t.element(find.byKey(const ValueKey('water-slot-3'))),
+        same(beforeCountChange),
+      );
       expect(t.widget<Text>(find.text('5').first).style!.color, isNotNull);
       expect(
         find.byWidgetPredicate(
@@ -314,7 +398,8 @@ void main() {
       await t.pump();
       expect(calls.last.arguments, {'action': 'reacquire'});
       await send(t, _active(seed: 1));
-      expect(slot(0).style!.color, const Color(0xff2a7bf6));
+      await t.pump(const Duration(milliseconds: 750));
+      expect(slot(0).data, _digits(1)[2]);
       await t.pumpWidget(const SizedBox.shrink());
       await t.pump(const Duration(seconds: 6));
       expect(cancelled, isTrue);
@@ -344,7 +429,9 @@ void main() {
       await t.tap(find.text('获取水码'));
       await t.pump();
       expect(calls.last.arguments, {'action': 'acquire'});
-      await t.pump(const Duration(seconds: 6));
+      await t.pump(const Duration(seconds: 11));
+      expect(find.text('查看原网页'), findsNothing);
+      await t.pump(const Duration(seconds: 2));
       await t.pumpAndSettle();
       await t.tap(find.text('查看原网页'));
       expect(calls.last.method, 'openRawWebView');
@@ -353,18 +440,18 @@ void main() {
   );
 
   testWidgets(
-    'capsule dismisses outside and dispatches refresh, pin, raw and launcher',
+    'capsule dismisses outside and dispatches refresh, raw and launcher',
     (t) async {
       await page(t);
       await send(t, _active());
       await t.pumpAndSettle();
       await menu(t);
       expect(find.text('更换链接'), findsOneWidget);
+      expect(find.text('设为直达页'), findsNothing);
       await t.tapAt(const Offset(10, 100));
       await t.pump();
       expect(find.text('更换链接'), findsNothing);
       for (final item in {
-        '设为直达页': 'pinCurrentUrl',
         '查看原网页': 'openRawWebView',
         '打开易校园': 'launchPackage',
         '刷新页面': 'refresh',
