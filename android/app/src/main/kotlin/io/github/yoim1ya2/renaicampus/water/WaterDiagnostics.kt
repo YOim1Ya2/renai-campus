@@ -9,6 +9,7 @@ internal class WaterDiagnostics {
     private val fields = JSONObject()
         .put("host", "").put("path", "").put("webSize", "0x0")
         .put("lastError", "").put("lastDomStatus", "")
+        .put("lastTapResult", "").put("lastTapCoord", "").put("entryTags", "")
         .put("iframeCount", 0).put("hasEntryBtn", false).put("hasAcquireBtn", false)
         .put("pageSnippet", "")
 
@@ -31,12 +32,21 @@ internal class WaterDiagnostics {
         fields.put("lastError", "$source:$code")
     }
 
+    fun tap(result: String, coord: String) {
+        fields.put("lastTapResult", if (result in tapResults) result else "unknown")
+        fields.put("lastTapCoord", if (coord.matches(safeCoord)) coord else "")
+    }
+
     fun record(data: JSONObject) {
         val status = data.optString("status")
         fields.put("lastDomStatus", if (status in statuses) status else "unknown")
         fields.put("iframeCount", data.optInt("iframeCount").coerceIn(0, 10000))
         fields.put("hasEntryBtn", data.optBoolean("hasEntryBtn"))
         fields.put("hasAcquireBtn", data.optBoolean("hasAcquireBtn"))
+        val tags = data.optString("entryTags").take(80).trimEnd('>', '+')
+        if (tags.isNotEmpty() && tags.matches(safeTags)) {
+            fields.put("entryTags", tags)
+        }
         val snippet = data.optString("pageSnippet").take(160).replace(Regex("\\p{Nd}"), "#")
         fields.put("pageSnippet", safeText.findAll(snippet).joinToString("") { it.value })
     }
@@ -47,6 +57,12 @@ internal class WaterDiagnostics {
 
     private companion object {
         val statuses = setOf("waiting", "need_tap", "active", "ended", "need_manual", "missing_auth")
+        val tapResults = setOf(
+            "native_ok", "native_not_attached", "native_not_shown", "native_disabled",
+            "native_zero_size", "native_oob", "native_down_rejected", "fallback",
+        )
+        val safeCoord = Regex("^-?\\d+,-?\\d+/-?\\d+,-?\\d+->-?\\d+,-?\\d+$")
+        val safeTags = Regex("^[A-Z]+(?:[>+][A-Z]+)*$")
         val route = Regex(
             "(?:index|main|app|home|menu|entry|h5|web|page[s]?|login|auth|water|watercode|code|detail|user|service|api)(?:\\.html?|\\.jsp|\\.php)?",
             RegexOption.IGNORE_CASE,

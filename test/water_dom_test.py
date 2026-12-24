@@ -27,12 +27,15 @@ class WaterDomTest(unittest.TestCase):
         self.page.goto("http://example.invalid/")
         self.page.evaluate("window.inspectWater = " + SCRIPT)
 
-    def poll(self, action="initial", enter=True, allow_action=True):
-        return self.page.evaluate("args => inspectWater(...args)", [action, enter, allow_action])
+    def poll(self, action="initial", enter=True, allow_action=True, entry_attempt=0):
+        return self.page.evaluate(
+            "args => inspectWater(...args)", [action, enter, allow_action, entry_attempt]
+        )
 
-    def tap(self, kind, action="initial", enter=True):
-        event = self.poll(action, enter)
+    def tap(self, kind, action="initial", enter=True, entry_attempt=0):
+        event = self.poll(action, enter, entry_attempt=entry_attempt)
         self.assertEqual((event["status"], event["kind"], event["dpr"]), ("need_tap", kind, 2))
+        self.assertEqual((event["vw"], event["vh"]), (390, 800))
         self.page.touchscreen.tap(event["x"], event["y"])
         return event
 
@@ -122,26 +125,84 @@ class WaterDomTest(unittest.TestCase):
         self.assertEqual(active["status"], "active")
         self.assertEqual(active["suffix"], "3456")
 
+    def test_icon_and_label_menu_card_rotation_and_tags(self):
+        self.page.set_content("""
+            <div style="display:flex;gap:8px">
+              <div id="other1">扫码用水</div>
+              <div id="other2">浴室拥挤度</div>
+              <div id="other3">账单查询</div>
+              <div class="secret-card" id="card99">
+                <div class="icon-wrap">
+                  <img id="iconImg" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" width="48" height="48">
+                </div>
+                <p id="labelText">用水码</p>
+              </div>
+            </div>""")
+        self.page.evaluate("""() => {
+          window.hits = [];
+          document.getElementById('iconImg').addEventListener('click', () => hits.push('icon'));
+          document.getElementById('labelText').addEventListener('click', () => hits.push('label'));
+        }""")
+        icon_box = self.page.locator("#iconImg").bounding_box()
+        label_box = self.page.locator("#labelText").bounding_box()
+
+        first = self.tap("entry", entry_attempt=0)
+        self.assertEqual(first["entryTags"], "DIV>DIV>IMG+P")
+        self.assertRegex(first["entryTags"], r"^[A-Z]+(?:[>+][A-Z]+)*$")
+        self.assertAlmostEqual(first["x"], icon_box["x"] + icon_box["width"] / 2, delta=1)
+        self.assertAlmostEqual(first["y"], icon_box["y"] + icon_box["height"] / 2, delta=1)
+        self.assertEqual(self.page.evaluate("hits"), ["icon"])
+
+        # Simulate retry 3 after cooldown: native tap rotates from icon to label.
+        self.page.evaluate("window.__renaiWaterClick.time -= 1700")
+        third = self.tap("entry", entry_attempt=2)
+        self.assertAlmostEqual(third["x"], label_box["x"] + label_box["width"] / 2, delta=1)
+        self.assertAlmostEqual(third["y"], label_box["y"] + label_box["height"] / 2, delta=1)
+        self.assertEqual(self.page.evaluate("hits"), ["icon", "label"])
+
+    def test_visual_viewport_offset_and_size(self):
+        self.page.set_content("生活用水<button>用水码</button>")
+        btn_box = self.page.locator("button").bounding_box()
+        self.page.evaluate("""() => {
+          Object.defineProperty(window, 'visualViewport', {
+            configurable: true,
+            value: {width: 300, height: 600, offsetLeft: 10, offsetTop: 20},
+          });
+        }""")
+        event = self.poll()
+        self.assertEqual((event["status"], event["vw"], event["vh"]), ("need_tap", 300, 600))
+        self.assertAlmostEqual(event["x"], btn_box["x"] + btn_box["width"] / 2 - 10, delta=1)
+        self.assertAlmostEqual(event["y"], btn_box["y"] + btn_box["height"] / 2 - 20, delta=1)
+
     def test_fallback_bubbles_once_and_respects_cooldown(self):
         self.page.set_content("生活用水<div><span>用水码</span></div>")
         self.page.evaluate("""() => {
           window.seen = [];
+          window.hasPageCoords = true;
           for (const type of ['touchstart','touchend','pointerdown','pointerup','click']) {
-            document.querySelector('div').addEventListener(type, e => seen.push(e.type));
+            document.querySelector('div').addEventListener(type, e => {
+              seen.push(e.type);
+              if (type === 'click') {
+                if (typeof e.pageX !== 'number' || typeof e.pageY !== 'number') window.hasPageCoords = false;
+                if (typeof e.screenX !== 'number' || typeof e.screenY !== 'number') window.hasPageCoords = false;
+                e.preventDefault();
+              }
+            });
           }
         }""")
         self.assertEqual(self.poll(enter=False)["status"], "waiting")
         self.assertEqual(self.poll()["kind"], "entry")
         self.page.evaluate("window.__renaiWaterFallback('entry')")
         self.assertEqual(self.page.evaluate("seen"), ["touchstart","touchend","pointerdown","pointerup","click"])
+        self.assertTrue(self.page.evaluate("hasPageCoords"))
         self.assertEqual(self.poll()["status"], "waiting")
-        self.page.evaluate("window.__renaiWaterClick.time -= 2100")
+        self.page.evaluate("window.__renaiWaterClick.time -= 1700")
         self.assertEqual(self.poll()["kind"], "entry")
         self.page.set_content(DETAIL + '<button>点击获取</button>')
         self.assertEqual(self.poll(allow_action=False)["status"], "waiting")
         self.assertEqual(self.poll()["kind"], "acquire")
         self.assertEqual(self.poll()["status"], "waiting")
-        self.page.evaluate("window.__renaiWaterClick.time -= 2100")
+        self.page.evaluate("window.__renaiWaterClick.time -= 1700")
         self.assertEqual(self.poll()["kind"], "acquire")
 
     def test_safety_and_null_label(self):

@@ -16,6 +16,7 @@ import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
+import kotlin.math.roundToInt
 import org.json.JSONObject
 
 /** All calls, WebView callbacks and scheduled work run on the main looper. */
@@ -213,16 +214,57 @@ internal class WaterCodeWebEngine(
         emit(state)
     }
 
-    private fun nativeTap(view: WebView, data: JSONObject): Boolean {
-        if (!view.isAttachedToWindow || !view.isShown || !view.isEnabled ||
-            view.width < 2 || view.height < 2
-        ) return false
+    private fun formatCoord(v: Double): String = if (v.isFinite()) v.roundToInt().toString() else "-1"
+
+    private fun resolveTapPoint(view: WebView, data: JSONObject): Triple<Double, Double, String> {
+        val rawX = data.optDouble("x")
+        val rawY = data.optDouble("y")
+        val vw = data.optDouble("vw")
+        val vh = data.optDouble("vh")
         val dpr = data.optDouble("dpr")
-        val px = data.optDouble("x") * dpr
-        val py = data.optDouble("y") * dpr
-        if (!dpr.isFinite() || dpr <= 0 || !px.isFinite() || !py.isFinite() ||
+        val useViewport = vw.isFinite() && vh.isFinite() && vw > 0.0 && vh > 0.0
+        val px = when {
+            !rawX.isFinite() -> Double.NaN
+            useViewport -> (rawX / vw) * view.width
+            dpr.isFinite() && dpr > 0.0 -> rawX * dpr
+            else -> Double.NaN
+        }
+        val py = when {
+            !rawY.isFinite() -> Double.NaN
+            useViewport -> (rawY / vh) * view.height
+            dpr.isFinite() && dpr > 0.0 -> rawY * dpr
+            else -> Double.NaN
+        }
+        val coord = "${formatCoord(rawX)},${formatCoord(rawY)}/" +
+            "${formatCoord(if (useViewport) vw else 0.0)},${formatCoord(if (useViewport) vh else 0.0)}" +
+            "->${formatCoord(px)},${formatCoord(py)}"
+        return Triple(px, py, coord)
+    }
+
+    private fun nativeTap(view: WebView, data: JSONObject): Boolean {
+        if (!view.isAttachedToWindow) {
+            diagnostics.tap("native_not_attached", "")
+            return false
+        }
+        if (!view.isShown) {
+            diagnostics.tap("native_not_shown", "")
+            return false
+        }
+        if (!view.isEnabled) {
+            diagnostics.tap("native_disabled", "")
+            return false
+        }
+        if (view.width < 2 || view.height < 2) {
+            diagnostics.tap("native_zero_size", "")
+            return false
+        }
+        val (px, py, coord) = resolveTapPoint(view, data)
+        if (!px.isFinite() || !py.isFinite() ||
             px !in 0.0..view.width.toDouble() || py !in 0.0..view.height.toDouble()
-        ) return false
+        ) {
+            diagnostics.tap("native_oob", coord)
+            return false
+        }
         val x = px.toFloat().coerceIn(1f, view.width - 1f)
         val y = py.toFloat().coerceIn(1f, view.height - 1f)
         val down = SystemClock.uptimeMillis()
@@ -247,7 +289,11 @@ internal class WaterCodeWebEngine(
                 event.recycle()
             }
         }
-        if (!dispatch(MotionEvent.ACTION_DOWN)) return false
+        if (!dispatch(MotionEvent.ACTION_DOWN)) {
+            diagnostics.tap("native_down_rejected", coord)
+            return false
+        }
+        diagnostics.tap("native_ok", coord)
         cancelTouch = { dispatch(MotionEvent.ACTION_CANCEL) }
         handler.postDelayed({
             cancelTouch = null
@@ -269,7 +315,12 @@ internal class WaterCodeWebEngine(
         attempts.record(now)
         if (kind == "end") confirmUntil = now + 1200
         // Alternate methods instead of double-tapping a potentially slow page.
-        if (attempts.count == 2 || !nativeTap(view, data)) {
+        val forceFallback = attempts.count == 2
+        if (forceFallback || !nativeTap(view, data)) {
+            if (forceFallback) {
+                val (_, _, coord) = resolveTapPoint(view, data)
+                diagnostics.tap("fallback", coord)
+            }
             view.evaluateJavascript("window.__renaiWaterFallback && window.__renaiWaterFallback('$kind')", null)
         }
     }
@@ -279,7 +330,7 @@ internal class WaterCodeWebEngine(
         if (paused || !polling) return
         val ticket = revision
         val now = SystemClock.uptimeMillis()
-        val args = "'$goal', ${entry.ready(now)}, ${action.ready(now)}"
+        val args = "'$goal', ${entry.ready(now)}, ${action.ready(now)}, ${entry.count}"
         view.evaluateJavascript("$script($args)") { result ->
             if (ticket != revision || view !== web || paused) return@evaluateJavascript
             val data = runCatching { JSONObject(result.orEmpty()) }.getOrNull()
