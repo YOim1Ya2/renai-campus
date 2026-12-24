@@ -11,8 +11,10 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import io.github.yoim1ya2.renaicampus.assist.AssistModuleBridge
+import io.github.yoim1ya2.renaicampus.water.WaterCodeModuleBridge
 
 class MainActivity : FlutterActivity() {
+    private var water: WaterCodeModuleBridge? = null
     private val channelName = "newclass/native"
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -52,6 +54,23 @@ class MainActivity : FlutterActivity() {
             flutterEngine.dartExecutor.binaryMessenger,
             AssistModuleBridge.CHANNEL,
         ).setMethodCallHandler { call, result -> assistBridge.onMethodCall(call, result) }
+        water = WaterCodeModuleBridge(this, flutterEngine.dartExecutor.binaryMessenger)
+    }
+
+    override fun onPause() {
+        water?.onPause()
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        water?.onResume()
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        water?.dispose()
+        water = null
+        super.cleanUpFlutterEngine(flutterEngine)
     }
 
     /**

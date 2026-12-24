@@ -1,0 +1,457 @@
+import 'dart:async';
+import 'dart:ui' show ImageFilter;
+
+// This project uses the SDK Material library and has no material_ui dependency.
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../../core/platform/external_app_launcher.dart';
+import 'water_code.dart';
+
+part 'water_code_entry_sheet.dart';
+part 'water_code_card.dart';
+
+const _paper = Color(0xfff7f5f0);
+const _card = Color(0xfffdfbf7);
+const _ink = Color(0xff1b1a18);
+const _sub = Color(0xff6e6a63);
+const _soft = Color(0xff9e988e);
+const _blue = Color(0xff2a7bf6);
+const _line = Color(0xffeae5dc);
+const _warning = Color(0xffd95338);
+
+Future<bool> _launchCampus() async =>
+    await const MethodChannelExternalAppLauncher().launchPackage(
+      yixiaoyuanPackageName,
+    ) ==
+    LaunchResult.launched;
+
+/// Returns false only when the host predates the WebView module.
+Future<bool> openWaterCode(BuildContext context) async {
+  String? saved;
+  try {
+    saved = await WaterCodeBridge.getSavedUrl();
+  } on MissingPluginException {
+    return false;
+  } on PlatformException {
+    saved = null;
+  }
+  if (!context.mounted) return true;
+  if (!isWaterUrl(saved) && await _entry(context) != _EntryResult.saved) {
+    return true;
+  }
+  if (context.mounted) {
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(builder: (_) => const WaterCodePage()),
+    );
+  }
+  return true;
+}
+
+Widget _button(
+  String label,
+  VoidCallback? onTap, {
+  bool secondary = false,
+}) => FilledButton(
+  onPressed: onTap,
+  style: FilledButton.styleFrom(
+    padding: const EdgeInsets.symmetric(horizontal: 10),
+    minimumSize: const Size(0, 52),
+    backgroundColor: secondary ? _card : _blue,
+    foregroundColor: secondary ? _ink : Colors.white,
+    disabledBackgroundColor: secondary ? _card : _blue.withValues(alpha: .14),
+    disabledForegroundColor: secondary ? _soft : _blue.withValues(alpha: .72),
+    side: secondary ? const BorderSide(color: _line) : BorderSide.none,
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(17)),
+    textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+  ),
+  child: FittedBox(fit: BoxFit.scaleDown, child: Text(label)),
+);
+
+Widget _glass(Widget child, {bool dark = false}) {
+  final radius = BorderRadius.circular(20);
+  return DecoratedBox(
+    decoration: BoxDecoration(
+      borderRadius: radius,
+      boxShadow: const [
+        BoxShadow(
+          color: Color(0x0e261d0e),
+          blurRadius: 16,
+          offset: Offset(0, 4),
+        ),
+      ],
+    ),
+    child: ClipRRect(
+      borderRadius: radius,
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: dark
+                ? _ink.withValues(alpha: .85)
+                : _card.withValues(alpha: .72),
+            borderRadius: radius,
+            border: Border.all(
+              color: Colors.white.withValues(alpha: .8),
+              width: .8,
+            ),
+          ),
+          child: child,
+        ),
+      ),
+    ),
+  );
+}
+
+class WaterCodePage extends StatefulWidget {
+  const WaterCodePage({super.key});
+
+  @override
+  State<WaterCodePage> createState() => _WaterCodePageState();
+}
+
+class _WaterCodePageState extends State<WaterCodePage> {
+  WaterCodeState _state = const WaterCodeState(WaterStatus.loading);
+  late final StreamSubscription<WaterCodeState> _subscription;
+  Timer? _toastTimer;
+  Timer? _actionTimer;
+  String? _toast;
+  bool _menu = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _subscription = WaterCodeBridge.states.listen(
+      _receive,
+      onError: (_) => _receive(const WaterCodeState(WaterStatus.error)),
+    );
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _toastTimer?.cancel();
+    _actionTimer?.cancel();
+    _subscription.cancel();
+    WaterCodeBridge.stopSession();
+    super.dispose();
+  }
+
+  void _receive(WaterCodeState state) {
+    if (!mounted) return;
+    setState(() {
+      if (state.status != _state.status ||
+          state.code != _state.code ||
+          state.cooldownSeconds > _state.cooldownSeconds) {
+        _actionTimer?.cancel();
+        _actionTimer = null;
+      }
+      _state = state;
+    });
+  }
+
+  Future<void> _load({bool refresh = false}) async {
+    _receive(const WaterCodeState(WaterStatus.loading));
+    final ok = refresh
+        ? await WaterCodeBridge.refresh()
+        : await WaterCodeBridge.startSession();
+    if (!ok) _receive(const WaterCodeState(WaterStatus.error));
+  }
+
+  Future<void> _act(String action) async {
+    if (_actionTimer != null) return;
+    setState(() {
+      _actionTimer = Timer(const Duration(seconds: 5), () {
+        _receive(const WaterCodeState(WaterStatus.needManual));
+      });
+    });
+    if (!await WaterCodeBridge.triggerAction(action) && _actionTimer != null) {
+      _receive(const WaterCodeState(WaterStatus.needManual));
+    }
+  }
+
+  void _notify(String text) {
+    if (!mounted) return;
+    _toastTimer?.cancel();
+    setState(() => _toast = text);
+    _toastTimer = Timer(const Duration(milliseconds: 1600), () {
+      setState(() => _toast = null);
+    });
+  }
+
+  Future<void> _copy() async {
+    final code = _state.code;
+    if (code == null) return;
+    try {
+      await Clipboard.setData(ClipboardData(text: code));
+      _notify('已复制');
+    } on PlatformException {
+      _notify('复制失败');
+    }
+  }
+
+  Future<void> _edit() async {
+    final result = await _entry(context, editing: true);
+    if (!mounted) return;
+    if (result == _EntryResult.cleared) Navigator.pop(context);
+    if (result == _EntryResult.saved) await _load();
+  }
+
+  Future<void> _raw() async {
+    if (!await WaterCodeBridge.openRawWebView()) _notify('暂时无法打开原网页');
+    // The Android host re-reads the pinned URL when it resumes.
+  }
+
+  Widget _actions() {
+    final busy = _actionTimer != null;
+    final seconds = _state.cooldownSeconds;
+    switch (_state.status) {
+      case WaterStatus.loading:
+        return const SizedBox(height: 52);
+      case WaterStatus.active:
+        return Row(
+          children: [
+            Expanded(
+              flex: 125,
+              child: _button(
+                seconds > 0 ? '重新获取 ${seconds}s' : '重新获取',
+                busy || seconds > 0 ? null : () => _act('reacquire'),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              flex: 100,
+              child: _button(
+                '立即结束',
+                busy ? null : () => _act('end'),
+                secondary: true,
+              ),
+            ),
+          ],
+        );
+      case WaterStatus.ended:
+        return _button('获取水码', busy ? null : () => _act('acquire'));
+      case WaterStatus.needManual:
+      case WaterStatus.error:
+        return Row(
+          children: [
+            Expanded(child: _button('查看原网页', _raw)),
+            const SizedBox(width: 12),
+            Expanded(child: _button('更换链接', _edit, secondary: true)),
+          ],
+        );
+    }
+  }
+
+  Widget _capsule() {
+    Widget item(IconData icon, String label, VoidCallback onTap) => Semantics(
+      button: true,
+      label: label,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: SizedBox(
+          width: 46,
+          height: 36,
+          child: Icon(icon, color: _ink, size: 22),
+        ),
+      ),
+    );
+    return _glass(
+      Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          item(Icons.more_horiz, '更多', () => setState(() => _menu = !_menu)),
+          Container(width: .7, height: 16, color: _ink.withValues(alpha: .14)),
+          item(Icons.close, '关闭', () => Navigator.pop(context)),
+        ],
+      ),
+    );
+  }
+
+  Widget _options() {
+    Widget option(String title, VoidCallback run) => TextButton(
+      style: TextButton.styleFrom(
+        foregroundColor: _ink,
+        alignment: Alignment.centerLeft,
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 13),
+        textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
+      ),
+      onPressed: () {
+        setState(() => _menu = false);
+        run();
+      },
+      child: Text(title),
+    );
+    return _glass(
+      SizedBox(
+        width: 164,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              option('刷新页面', () => _load(refresh: true)),
+              option('查看原网页', _raw),
+              option('设为直达页', () async {
+                _notify(
+                  await WaterCodeBridge.pinCurrentUrl() ? '已设为直达页' : '暂时无法设置',
+                );
+              }),
+              option('更换链接', _edit),
+              option('打开易校园', () async {
+                if (!await _launchCampus()) _notify('暂时无法打开易校园');
+              }),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final loading =
+        _state.status == WaterStatus.loading || _actionTimer != null;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.dark,
+      child: Scaffold(
+        backgroundColor: _paper,
+        body: SafeArea(
+          child: PopScope(
+            canPop: !_menu,
+            onPopInvokedWithResult: (popped, _) {
+              if (!popped && _menu) setState(() => _menu = false);
+            },
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  top: 70,
+                  child: LayoutBuilder(
+                    builder: (_, constraints) {
+                      return SingleChildScrollView(
+                        padding: const EdgeInsets.symmetric(horizontal: 22),
+                        child: Center(
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxWidth: 440,
+                              minHeight: constraints.maxHeight,
+                            ),
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                SizedBox(
+                                  height: (constraints.maxHeight * .10).clamp(
+                                    16,
+                                    84,
+                                  ),
+                                ),
+                                Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    _WaterCard(state: _state, copy: _copy),
+                                    const SizedBox(height: 20),
+                                    _actions(),
+                                  ],
+                                ),
+                                const Padding(
+                                  padding: EdgeInsets.fromLTRB(0, 42, 0, 26),
+                                  child: Text(
+                                    '水机输入 6 位码后按 # 确认',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      color: Color(0xffa39d93),
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                const Positioned(
+                  left: 24,
+                  top: 16,
+                  child: Text(
+                    '用水码',
+                    style: TextStyle(
+                      color: _ink,
+                      fontSize: 26,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                if (_menu) ...[
+                  Positioned.fill(
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => setState(() => _menu = false),
+                    ),
+                  ),
+                  Positioned(
+                    top: 64,
+                    right: 20,
+                    bottom: 8,
+                    child: Align(
+                      alignment: Alignment.topRight,
+                      child: _options(),
+                    ),
+                  ),
+                ],
+                Positioned(top: 16, right: 20, child: _capsule()),
+                if (_toast != null)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 90,
+                    child: IgnorePointer(
+                      child: Center(
+                        child: _glass(
+                          Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 20,
+                              vertical: 10,
+                            ),
+                            child: Text(
+                              _toast!,
+                              style: const TextStyle(
+                                fontSize: 14,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 220),
+                    child: loading
+                        ? const LinearProgressIndicator(
+                            minHeight: 2.5,
+                            color: _blue,
+                            backgroundColor: Colors.transparent,
+                          )
+                        : const SizedBox.shrink(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

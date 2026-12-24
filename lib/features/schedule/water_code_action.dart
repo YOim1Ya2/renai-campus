@@ -117,6 +117,7 @@ class _WaterCodeActionState extends State<_WaterCodeAction>
     _task = null;
     _settings = false;
     try {
+      if (await openWaterCode(context)) return;
       var direct = false;
       while (mounted) {
         final before = _resumes;

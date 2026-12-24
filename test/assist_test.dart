@@ -61,6 +61,11 @@ void main() {
       'skipCount': 5,
       'whitelistPackages': ['hidden.app', 'fixed.app'],
     });
+    // Exercise the original assist flow on a host without the WebView module.
+    messenger.setMockMethodCallHandler(
+      const MethodChannel('renai_campus/water_code_webview'),
+      (_) async => throw MissingPluginException(),
+    );
     messenger.setMockMethodCallHandler(bridge.channel, (call) async {
       calls.add(call);
       final args = call.arguments;

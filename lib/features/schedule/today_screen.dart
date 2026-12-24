@@ -12,6 +12,7 @@ import '../../core/ui/portal_widgets.dart';
 import '../../data/tjrac_models.dart';
 import '../../theme/palette.dart';
 import '../campus/yixiaoyuan_shortcuts.dart';
+import '../water/water_code_page.dart';
 
 part 'today_dashboard_widgets.dart';
 part 'water_code_action.dart';
