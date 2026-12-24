@@ -1919,10 +1919,25 @@ class CampusAssistAccessibilityService : AccessibilityService() {
             } catch (_: Exception) {
                 rect.setEmpty()
             }
-            val visible = try {
-                w.isVisibleToUser
-            } catch (_: Exception) {
+            // AccessibilityWindowInfo 没有可见性属性：先排除无效边界，再用根节点判断可见性。
+            // 临时获取的其他窗口 root 立即释放；调用方传入的活动窗口 root 仍由其管理。
+            val visible = if (rect.isEmpty) {
                 false
+            } else {
+                try {
+                    val windowRoot: AccessibilityNodeInfo? = if (id == rootWindowId) root else w.root
+                    if (windowRoot == null) {
+                        false
+                    } else {
+                        try {
+                            windowRoot.isVisibleToUser
+                        } finally {
+                            if (id != rootWindowId) recycleNodeSafe(windowRoot)
+                        }
+                    }
+                } catch (_: Exception) {
+                    false
+                }
             }
             val type = try {
                 w.type
