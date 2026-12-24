@@ -49,6 +49,7 @@ class AssistModuleBridge(context: Context) {
                 "setWhitelistPackages" -> handleSetWhitelistPackages(call, result)
                 "launchWaterCode" -> handleLaunchWaterCode(call, result)
                 "getWaterCodeTaskStatus" -> handleTaskStatus(call, result)
+                "getLastWaterCodeTaskStatus" -> handleLastTaskStatus(result)
                 "cancelWaterCode" -> handleCancelWaterCode(call, result)
                 else -> result.notImplemented()
             }
@@ -379,6 +380,29 @@ class AssistModuleBridge(context: Context) {
             return
         }
         runOnMain { result.success(CampusAssistRuntime.taskState.query(taskId)) }
+    }
+
+    /**
+     * 只读查询最近一次水码任务状态，参数可省略。
+     * 同一次主线程查询内读取一致快照：有效活动任务优先，其次最近终态（含脱敏 reason），均无返回 null。
+     * 不创建、不延长、不取消任务，也不触发任何点击。
+     */
+    private fun handleLastTaskStatus(result: MethodChannel.Result) {
+        runOnMain {
+            val state = CampusAssistRuntime.taskState
+            // 与既有 query 入口一致：截止时间已到但超时回调尚未运行时，先按超时终态收敛。
+            state.expireIfDue()
+            val running = state.activeSnapshot()
+            val payload: Map<String, Any?>? = if (running != null) {
+                linkedMapOf<String, Any?>(
+                    "status" to WaterCodeTaskState.Status.RUNNING.apiName.uppercase(Locale.ROOT),
+                    "reason" to null,
+                )
+            } else {
+                state.latestResult()?.toMap()
+            }
+            result.success(payload)
+        }
     }
 
     private fun handleCancelWaterCode(call: MethodCall, result: MethodChannel.Result) {

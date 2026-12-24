@@ -13,10 +13,34 @@ import java.util.UUID
 class WaterCodeTaskState(private val clock: () -> Long) {
 
     companion object {
-        const val DEFAULT_TIMEOUT_MS = 18_000L
+        const val DEFAULT_TIMEOUT_MS = 28_000L
         const val MIN_ACTION_INTERVAL_MS = 650L
         const val RETRY_WAIT_MS = 2_000L
-        const val AD_SKIP_WINDOW_MS = 9_000L
+        const val AD_SKIP_WINDOW_MS = 15_000L
+
+        /** 允许通过状态通道返回的固定原因码；其余动态文本一律映射为 UNKNOWN。 */
+        private val ALLOWED_REASONS: Set<String> = setOf(
+            "timeout",
+            "cancelled",
+            "user_cancelled",
+            "service_disconnected",
+            "service_connected_without_resume",
+            "keyguard",
+            "left_before_target",
+            "left_target_app",
+            "system_sensitive_page",
+            "sensitive_page",
+            "home_entry_missing",
+            "water_code_entry_missing",
+            "acquire_button_missing",
+            "acquire_unconfirmed",
+            "page_reached",
+            "acquired",
+            "already_available",
+        )
+
+        fun sanitizeReason(reason: String): String =
+            if (reason in ALLOWED_REASONS) reason else "UNKNOWN"
     }
 
     enum class Step(val apiName: String) {
@@ -73,6 +97,8 @@ class WaterCodeTaskState(private val clock: () -> Long) {
         val armedAtMs: Long,
         val deadlineAtMs: Long,
         val enteredTargetApp: Boolean,
+        /** 任务开始后首次确认目标应用位于前台的时间；用于 15 秒广告窗口起算。 */
+        val firstForegroundAtMs: Long?,
         val autoTapAcquire: Boolean,
         val step: Step,
         val pendingAction: Action?,
@@ -82,7 +108,7 @@ class WaterCodeTaskState(private val clock: () -> Long) {
         val acquireSubmitted: Boolean,
     )
 
-    /** 最近一次任务的脱敏结果；reason 仅用于内部记录，不通过通道返回。 */
+    /** 最近一次任务的脱敏结果；toMap 只返回固定枚举原因码。 */
     data class TaskResult(
         val taskId: String,
         val status: Status,
@@ -95,6 +121,7 @@ class WaterCodeTaskState(private val clock: () -> Long) {
                 "taskId" to taskId,
                 "status" to status.apiName,
                 "step" to step.apiName,
+                "reason" to sanitizeReason(reason),
             )
             if (status == Status.SUCCESS && outcome != null) {
                 map["outcome"] = outcome.apiName
@@ -111,6 +138,7 @@ class WaterCodeTaskState(private val clock: () -> Long) {
         val autoTapAcquire: Boolean,
     ) {
         var enteredTargetApp: Boolean = false
+        var firstForegroundAtMs: Long? = null
         var step: Step = Step.NONE
         var pendingAction: Action? = null
         var pendingSinceMs: Long? = null
@@ -125,6 +153,7 @@ class WaterCodeTaskState(private val clock: () -> Long) {
             armedAtMs = armedAtMs,
             deadlineAtMs = deadlineAtMs,
             enteredTargetApp = enteredTargetApp,
+            firstForegroundAtMs = firstForegroundAtMs,
             autoTapAcquire = autoTapAcquire,
             step = step,
             pendingAction = pendingAction,
@@ -204,6 +233,7 @@ class WaterCodeTaskState(private val clock: () -> Long) {
         if (isPastDeadline(task)) return false
         if (!task.enteredTargetApp) {
             task.enteredTargetApp = true
+            task.firstForegroundAtMs = clock()
             if (task.step == Step.NONE) task.step = Step.LAUNCHED
         }
         return true
@@ -233,15 +263,20 @@ class WaterCodeTaskState(private val clock: () -> Long) {
         if (previous != null && now < previous + MIN_ACTION_INTERVAL_MS) return Submission.THROTTLED
         val attempts = task.attempts[action] ?: 0
         val maxAttempts = when (action) {
-            Action.CLOSE_AD, Action.ACQUIRE_CODE -> 1
+            // 广告点击的会话级配额由服务层统一控制；这里保留状态机内的兼容上限。
+            Action.CLOSE_AD -> 2
+            Action.ACQUIRE_CODE -> 1
             Action.OPEN_WATER_CONTROL, Action.ENTER_WATER_CODE -> 2
         }
         if (attempts >= maxAttempts) return Submission.LIMIT_REACHED
         val allowed = when (action) {
-            Action.CLOSE_AD ->
+            Action.CLOSE_AD -> {
+                val firstForeground = task.firstForegroundAtMs
                 task.enteredTargetApp &&
+                    firstForeground != null &&
                     task.step.ordinal < Step.WATER_CONTROL.ordinal &&
-                    now <= task.armedAtMs + AD_SKIP_WINDOW_MS
+                    now < firstForeground + AD_SKIP_WINDOW_MS
+            }
             Action.OPEN_WATER_CONTROL ->
                 task.enteredTargetApp && task.step == Step.LAUNCHED
             Action.ENTER_WATER_CODE ->
