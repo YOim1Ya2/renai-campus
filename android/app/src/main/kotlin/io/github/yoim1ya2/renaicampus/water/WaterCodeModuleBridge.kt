@@ -3,6 +3,9 @@ package io.github.yoim1ya2.renaicampus.water
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.widget.FrameLayout
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.EventChannel
@@ -29,7 +32,15 @@ internal class WaterCodeModuleBridge(
     init {
         registry.registerViewFactory("renai_campus/water_background", object : PlatformViewFactory(null) {
             override fun create(context: Context, viewId: Int, args: Any?): PlatformView {
-                val container = FrameLayout(context)
+                // Flutter places this platform view beneath the opaque, interactive page.
+                val container = object : FrameLayout(context) {
+                    // Only direct dispatch to the WebView may initiate a gesture.
+                    override fun dispatchTouchEvent(event: MotionEvent) = false
+                }.apply {
+                    layoutParams = FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)
+                    visibility = View.VISIBLE
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                }
                 host = container
                 return object : PlatformView {
                     override fun getView() = container
@@ -87,6 +98,7 @@ internal class WaterCodeModuleBridge(
                 "getSavedUrl" -> prefs.getUrl()
                 "saveUrl" -> prefs.saveUrl(call.argument<String>("url").orEmpty())
                 "clearUrl" -> prefs.clearUrl().also { if (it) stop() }
+                "getDiagnostics" -> engine.getDiagnostics()
                 "startSession" -> start()
                 "stopSession" -> stop()
                 "refresh" -> start(refresh = true)

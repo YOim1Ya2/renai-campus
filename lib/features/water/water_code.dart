@@ -89,6 +89,16 @@ abstract final class WaterCodeBridge {
   static Future<String?> getSavedUrl() =>
       _channel.invokeMethod<String>('getSavedUrl');
 
+  static Future<String> getDiagnostics() async {
+    try {
+      return await _channel.invokeMethod<String>('getDiagnostics') ?? '';
+    } on PlatformException {
+      return '';
+    } on MissingPluginException {
+      return '';
+    }
+  }
+
   static Future<bool> _call(String method, [Map<String, String>? args]) async {
     try {
       return await _channel.invokeMethod<bool>(method, args) ?? false;

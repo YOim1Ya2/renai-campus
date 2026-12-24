@@ -200,6 +200,21 @@ class _WaterCodePageState extends State<WaterCodePage> {
     }
   }
 
+  Future<void> _copyDiagnostics() async {
+    final text = await WaterCodeBridge.getDiagnostics();
+    if (!mounted) return;
+    if (text.isEmpty) {
+      _notify('暂无脱敏诊断');
+      return;
+    }
+    try {
+      await Clipboard.setData(ClipboardData(text: text));
+      _notify('已复制脱敏诊断');
+    } on PlatformException {
+      _notify('复制失败');
+    }
+  }
+
   Future<void> _edit() async {
     final result = await _entry(context, editing: true);
     if (!mounted) return;
@@ -244,11 +259,23 @@ class _WaterCodePageState extends State<WaterCodePage> {
         return _button('更换链接', _edit);
       case WaterStatus.needManual:
       case WaterStatus.error:
-        return Row(
+        return Column(
           children: [
-            Expanded(child: _button('查看原网页', _raw)),
-            const SizedBox(width: 12),
-            Expanded(child: _button('更换链接', _edit, secondary: true)),
+            Row(
+              children: [
+                Expanded(child: _button('查看原网页', _raw)),
+                const SizedBox(width: 12),
+                Expanded(child: _button('更换链接', _edit, secondary: true)),
+              ],
+            ),
+            TextButton(
+              onPressed: _copyDiagnostics,
+              style: TextButton.styleFrom(
+                foregroundColor: _sub,
+                textStyle: const TextStyle(fontSize: 12),
+              ),
+              child: const Text('复制脱敏诊断'),
+            ),
           ],
         );
     }
@@ -315,6 +342,29 @@ class _WaterCodePageState extends State<WaterCodePage> {
     );
   }
 
+  Widget _layers(Widget foreground) => Stack(
+    fit: StackFit.expand,
+    children: [
+      Positioned.fill(
+        child: ExcludeSemantics(
+          child: IgnorePointer(
+            child: Opacity(
+              opacity: .01,
+              child: AndroidView(
+                viewType: 'renai_campus/water_background',
+                onPlatformViewCreated: (_) {
+                  if (mounted) _load();
+                },
+              ),
+            ),
+          ),
+        ),
+      ),
+      const Positioned.fill(child: ColoredBox(color: _paper)),
+      SafeArea(child: foreground),
+    ],
+  );
+
   @override
   Widget build(BuildContext context) {
     final loading =
@@ -323,30 +373,14 @@ class _WaterCodePageState extends State<WaterCodePage> {
       value: SystemUiOverlayStyle.dark,
       child: Scaffold(
         backgroundColor: _paper,
-        body: SafeArea(
-          child: PopScope(
+        body: _layers(
+          PopScope(
             canPop: !_menu,
             onPopInvokedWithResult: (popped, _) {
               if (!popped && _menu) setState(() => _menu = false);
             },
             child: Stack(
               children: [
-                Positioned.fill(
-                  child: ExcludeSemantics(
-                    child: IgnorePointer(
-                      child: Opacity(
-                        opacity: .01,
-                        child: AndroidView(
-                          viewType: 'renai_campus/water_background',
-                          onPlatformViewCreated: (_) {
-                            if (mounted) _load();
-                          },
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                const Positioned.fill(child: ColoredBox(color: _paper)),
                 Positioned.fill(
                   top: 70,
                   child: LayoutBuilder(

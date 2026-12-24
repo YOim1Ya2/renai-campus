@@ -153,6 +153,8 @@ void main() {
     messenger.setMockMethodCallHandler(_methods, (call) async {
       calls.add(call);
       switch (call.method) {
+        case 'getDiagnostics':
+          return '{"lastDomStatus":"waiting","pageSnippet":"######"}';
         case 'getSavedUrl':
           return saved;
         case 'saveUrl':
@@ -231,6 +233,8 @@ void main() {
   testWidgets('one full-size noninteractive WebView survives water actions', (
     t,
   ) async {
+    t.view.padding = const FakeViewPadding(top: 24, bottom: 28);
+    addTearDown(t.view.resetPadding);
     await page(t);
     final view = find.byType(AndroidView);
     expect(views.single.arguments['viewType'], 'renai_campus/water_background');
@@ -254,6 +258,40 @@ void main() {
     await t.pumpAndSettle();
     expect(views, hasLength(1));
     expect(calls.where((c) => c.method == 'startSession'), hasLength(1));
+  });
+
+  testWidgets('only failure states offer explicit diagnostic copying', (
+    t,
+  ) async {
+    await page(t);
+    final copy = find.text('复制脱敏诊断');
+    expect(copy, findsNothing);
+    for (final state in [
+      _active(),
+      {'status': 'ended'},
+      {'status': 'missing_auth'},
+    ]) {
+      await send(t, state);
+      expect(copy, findsNothing);
+    }
+    for (final status in ['need_manual', 'error']) {
+      await send(t, {'status': status});
+      await t.pumpAndSettle();
+      expect(copy, findsOneWidget);
+      expect(
+        t.getTopLeft(copy).dy,
+        greaterThan(t.getBottomLeft(find.text('更换链接')).dy),
+      );
+      expect(copied, isNull);
+      await t.tap(copy);
+      await t.pump();
+      expect(calls.last.method, 'getDiagnostics');
+      expect(copied, '{"lastDomStatus":"waiting","pageSnippet":"######"}');
+      expect(find.text('已复制脱敏诊断'), findsOneWidget);
+      copied = null;
+      await t.pump(const Duration(seconds: 2));
+    }
+    expect(calls.where((c) => c.method == 'getDiagnostics'), hasLength(2));
   });
 
   testWidgets('missing credentials offer direct entry replacement', (t) async {

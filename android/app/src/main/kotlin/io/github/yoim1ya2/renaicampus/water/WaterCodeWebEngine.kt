@@ -1,15 +1,20 @@
 package io.github.yoim1ya2.renaicampus.water
 
 import android.app.Activity
+import android.net.http.SslError
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.JsResult
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.SslErrorHandler
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import org.json.JSONObject
 
@@ -19,8 +24,8 @@ internal class WaterCodeWebEngine(
     private val emit: (Map<String, Any?>) -> Unit,
 ) {
     private companion object {
-        const val MAX_ENTRY_ATTEMPTS = 3
-        const val ENTRY_RETRY_DELAY_MS = 1800L
+        const val MAX_ATTEMPTS = 3
+        const val RETRY_DELAY_MS = 2000L
         const val SESSION_TIMEOUT_MS = 15_000L
     }
 
@@ -30,17 +35,37 @@ internal class WaterCodeWebEngine(
     }
     private var web: WebView? = null
     private var revision = 0
-    private var entryAttempts = 0
-    private var nextEntryAt = 0L
+
+    private class Attempts {
+        var count = 0
+            private set
+        private var nextAt = 0L
+
+        fun ready(now: Long) = count < MAX_ATTEMPTS && now >= nextAt
+
+        fun record(now: Long) {
+            count++
+            nextAt = now + RETRY_DELAY_MS
+        }
+    }
+
+    private var entry = Attempts()
+    private var action = Attempts()
+    private var diagnostics = WaterDiagnostics()
+    private var cancelTouch: (() -> Unit)? = null
     private var prefix = ""
     private var last: Map<String, Any?>? = null
     private var paused = false
     private var polling = false
-    private var clicked = false
     private var goal = "initial"
     private var confirmUntil = 0L
     private val poll = Runnable { sync() }
     private val timeout = Runnable { manual() }
+
+    fun getDiagnostics(): String {
+        web?.let(diagnostics::size)
+        return diagnostics.snapshot(goal, entry.count, action.count)
+    }
 
     fun startSession(container: ViewGroup, url: String): Boolean {
         stopSession()
@@ -50,7 +75,9 @@ internal class WaterCodeWebEngine(
             view.apply {
                 configureWaterPage()
                 alpha = 0.01f
-                isClickable = false
+                visibility = View.VISIBLE
+                isEnabled = true
+                isClickable = true
                 isLongClickable = false
                 isFocusableInTouchMode = false
                 isFocusable = false
@@ -62,6 +89,11 @@ internal class WaterCodeWebEngine(
             loadEntry(url)
         } catch (_: Exception) {
             stopSession()
+            diagnostics = WaterDiagnostics()
+            diagnostics.location(url)
+            goal = "initial"
+            entry = Attempts()
+            action = Attempts()
             publish("error")
             false
         }
@@ -73,17 +105,32 @@ internal class WaterCodeWebEngine(
         cancelWork()
         polling = false
         prefix = ""
-        entryAttempts = 0
-        nextEntryAt = 0L
+        entry = Attempts()
+        action = Attempts()
+        goal = "initial"
+        diagnostics = WaterDiagnostics()
+        diagnostics.location(url)
         publish("loading")
         // Bound stalled navigation separately. SPA transitions share one poll deadline.
         handler.postDelayed(timeout, SESSION_TIMEOUT_MS)
-        view.loadUrl(url)
+        // PlatformView creation can precede attachment and the first Android layout.
+        fun loadWhenReady() {
+            if (view !== web || paused || last?.get("status") != "loading") return
+            diagnostics.size(view)
+            if (view.isAttachedToWindow && view.isShown && view.width > 0 && view.height > 0) {
+                view.loadUrl(url)
+            } else {
+                handler.postDelayed({ loadWhenReady() }, 50)
+            }
+        }
+        loadWhenReady()
         return true
     }
 
     private fun cancelWork() {
         revision++
+        cancelTouch?.invoke()
+        cancelTouch = null
         handler.removeCallbacksAndMessages(null)
         confirmUntil = 0
     }
@@ -97,13 +144,11 @@ internal class WaterCodeWebEngine(
         polling = false
         paused = false
         prefix = ""
-        entryAttempts = 0
-        nextEntryAt = 0L
     }
 
     fun pause() {
         paused = true
-        handler.removeCallbacksAndMessages(null)
+        cancelWork()
         web?.onPause()
     }
 
@@ -115,33 +160,36 @@ internal class WaterCodeWebEngine(
             schedule()
         } else {
             when (last?.get("status")) {
-                "loading" -> begin("initial")
+                "loading" -> return false
                 "active", "ended" -> begin("observe")
             }
         }
         return true
     }
 
-    private fun begin(action: String) {
-        goal = action
-        entryAttempts = 0
-        nextEntryAt = 0L
-        clicked = false
+    private fun begin(command: String) {
+        goal = command
+        entry = Attempts()
+        action = Attempts()
         polling = true
         schedule()
     }
 
     private fun schedule() {
         cancelWork()
-        handler.postDelayed(timeout, SESSION_TIMEOUT_MS)
+        // Complete manual actions before Flutter's 13 s fallback can show failure controls.
+        val delay = if (goal == "initial" || goal == "observe") SESSION_TIMEOUT_MS else 12_000L
+        handler.postDelayed(timeout, delay)
         handler.post(poll)
     }
 
     private fun finish(status: String, data: JSONObject? = null, message: String? = null) {
         cancelWork()
         polling = false
-        entryAttempts = 0
-        nextEntryAt = 0L
+        if (status == "active" || status == "ended") {
+            entry = Attempts()
+            action = Attempts()
+        }
         val value = data?.optString("prefix").orEmpty()
         if (value.matches(Regex("[0-9]{2}"))) prefix = value
         publish(status, data, message)
@@ -165,43 +213,102 @@ internal class WaterCodeWebEngine(
         emit(state)
     }
 
+    private fun nativeTap(view: WebView, data: JSONObject): Boolean {
+        if (!view.isAttachedToWindow || !view.isShown || !view.isEnabled ||
+            view.width < 2 || view.height < 2
+        ) return false
+        val dpr = data.optDouble("dpr")
+        val px = data.optDouble("x") * dpr
+        val py = data.optDouble("y") * dpr
+        if (!dpr.isFinite() || dpr <= 0 || !px.isFinite() || !py.isFinite() ||
+            px !in 0.0..view.width.toDouble() || py !in 0.0..view.height.toDouble()
+        ) return false
+        val x = px.toFloat().coerceIn(1f, view.width - 1f)
+        val y = py.toFloat().coerceIn(1f, view.height - 1f)
+        val down = SystemClock.uptimeMillis()
+        val finger = MotionEvent.PointerProperties().apply {
+            id = 0
+            toolType = MotionEvent.TOOL_TYPE_FINGER
+        }
+        val point = MotionEvent.PointerCoords().also {
+            it.x = x
+            it.y = y
+            it.size = 1f
+        }
+        fun dispatch(type: Int): Boolean {
+            point.pressure = if (type == MotionEvent.ACTION_DOWN) 1f else 0f
+            val event = MotionEvent.obtain(
+                down, SystemClock.uptimeMillis(), type, 1, arrayOf(finger), arrayOf(point),
+                0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0,
+            )
+            return try {
+                view.dispatchTouchEvent(event)
+            } finally {
+                event.recycle()
+            }
+        }
+        if (!dispatch(MotionEvent.ACTION_DOWN)) return false
+        cancelTouch = { dispatch(MotionEvent.ACTION_CANCEL) }
+        handler.postDelayed({
+            cancelTouch = null
+            dispatch(if (view.isAttachedToWindow) MotionEvent.ACTION_UP else MotionEvent.ACTION_CANCEL)
+        }, 45L)
+        return true
+    }
+
+    private fun tap(view: WebView, data: JSONObject) {
+        val kind = data.optString("kind")
+        val attempts = when {
+            kind == "entry" -> entry
+            kind == "acquire" && goal == "initial" -> action
+            kind == goal && kind in setOf("acquire", "reacquire", "end") -> action
+            else -> return
+        }
+        val now = SystemClock.uptimeMillis()
+        if (!attempts.ready(now)) return
+        attempts.record(now)
+        if (kind == "end") confirmUntil = now + 1200
+        // Alternate methods instead of double-tapping a potentially slow page.
+        if (attempts.count == 2 || !nativeTap(view, data)) {
+            view.evaluateJavascript("window.__renaiWaterFallback && window.__renaiWaterFallback('$kind')", null)
+        }
+    }
+
     private fun sync() {
         val view = web ?: return
         if (paused || !polling) return
         val ticket = revision
-        val command = if (clicked) "observe" else goal
-        if (command == "end") confirmUntil = SystemClock.uptimeMillis() + 1200
-        val allowEntry = entryAttempts < MAX_ENTRY_ATTEMPTS &&
-            SystemClock.uptimeMillis() >= nextEntryAt
-        view.evaluateJavascript("$script('$command', $allowEntry)") { result ->
-            if (ticket != revision) return@evaluateJavascript
+        val now = SystemClock.uptimeMillis()
+        val args = "'$goal', ${entry.ready(now)}, ${action.ready(now)}"
+        view.evaluateJavascript("$script($args)") { result ->
+            if (ticket != revision || view !== web || paused) return@evaluateJavascript
             val data = runCatching { JSONObject(result.orEmpty()) }.getOrNull()
-            when (data?.optString("status")) {
-                "missing_auth" -> return@evaluateJavascript finish("missing_auth")
-                "entered" -> {
-                    entryAttempts = minOf(entryAttempts + 1, MAX_ENTRY_ATTEMPTS)
-                    nextEntryAt = SystemClock.uptimeMillis() + ENTRY_RETRY_DELAY_MS
-                }
-                "clicked" -> clicked = true
-                "need_manual" -> {
-                    val message = data?.optString("message")?.takeIf { it.isNotBlank() }
-                        ?: "请在原网页完成验证或查看用水码"
-                    return@evaluateJavascript manual(message)
-                }
-                "ended" -> if (goal == "end" || goal == "observe") {
-                    return@evaluateJavascript finish("ended", data)
-                }
-                "active" -> {
-                    val unchanged = goal == "reacquire" &&
-                        data?.optString("prefix").orEmpty() == prefix &&
-                        data?.optString("suffix") == last?.get("suffix")
-                    // The previous code can stay visible while the request is in flight.
-                    if (goal != "end" && !unchanged) {
+            diagnostics.size(view)
+            diagnostics.location(view.url)
+            if (data != null) {
+                diagnostics.record(data)
+                val status = data.optString("status")
+                val changed = data.optString("prefix") != prefix ||
+                    data.optString("suffix") != last?.get("suffix")
+                // A new code can arrive between retries while the same button remains visible.
+                if (goal == "reacquire" && changed && data.has("suffix") &&
+                    (status == "active" || status == "need_tap")
+                ) return@evaluateJavascript finish("active", data)
+                when (status) {
+                    "missing_auth" -> return@evaluateJavascript finish("missing_auth")
+                    "need_tap" -> tap(view, data)
+                    "need_manual" -> return@evaluateJavascript manual(
+                        data.optString("message").ifBlank { "请在原网页完成验证或查看用水码" },
+                    )
+                    "ended" -> if (goal == "end" || goal == "observe") {
+                        return@evaluateJavascript finish("ended", data)
+                    }
+                    "active" -> if (goal != "end" && goal != "reacquire") {
                         return@evaluateJavascript finish("active", data)
                     }
                 }
             }
-            if (!paused) handler.postDelayed(poll, 350)
+            if (ticket == revision) handler.postDelayed(poll, 350)
         }
     }
 
@@ -217,16 +324,34 @@ internal class WaterCodeWebEngine(
     }
 
     private inner class Client : WaterPageClient() {
-        override fun onPageFinished(view: WebView, url: String?) {
-            if (view === web && !paused && !polling && last?.get("status") == "loading") {
-                begin("initial")
-            }
+        // A slow subresource may delay onPageFinished even though the menu is ready.
+        override fun onPageCommitVisible(view: WebView, url: String?) = pageReady(view, url)
+
+        override fun onPageFinished(view: WebView, url: String?) = pageReady(view, url)
+
+        private fun pageReady(view: WebView, url: String?) {
+            if (view !== web) return
+            diagnostics.location(url)
+            if (!paused && !polling && last?.get("status") == "loading") begin("initial")
         }
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-            if (view === web && request.isForMainFrame && last?.get("status") != "missing_auth") {
+            if (view !== web) return
+            diagnostics.error("onReceivedError", error.errorCode)
+            if (request.isForMainFrame && last?.get("status") != "missing_auth") {
                 manual()
             }
+        }
+
+        override fun onReceivedHttpError(
+            view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse,
+        ) {
+            if (view === web) diagnostics.error("onReceivedHttpError", errorResponse.statusCode)
+        }
+
+        override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
+            handler.cancel()
+            if (view === web) diagnostics.error("onReceivedSslError", error.primaryError)
         }
 
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
