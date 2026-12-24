@@ -103,4 +103,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     implementation("javax.inject:javax.inject:1")
     implementation("androidx.webkit:webkit:1.11.0")
+
+    // 仅用于本地 JVM 单元测试（状态机），不进入 APK 运行时。
+    testImplementation("junit:junit:4.13.2")
 }

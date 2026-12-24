@@ -10,6 +10,7 @@ import com.aggapp.app.ui.ExpressHostActivity
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import io.github.yoim1ya2.renaicampus.assist.AssistModuleBridge
 
 class MainActivity : FlutterActivity() {
     private val channelName = "newclass/native"
@@ -45,6 +46,12 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+        // 用水码/全局开屏跳过助手：独立通道，不接管上面的 Cookie、付款码和快递契约。
+        val assistBridge = AssistModuleBridge(applicationContext)
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            AssistModuleBridge.CHANNEL,
+        ).setMethodCallHandler { call, result -> assistBridge.onMethodCall(call, result) }
     }
 
     /**
