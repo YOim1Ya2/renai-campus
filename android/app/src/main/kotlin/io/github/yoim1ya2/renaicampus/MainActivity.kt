@@ -18,7 +18,15 @@ class MainActivity : FlutterActivity() {
                 when (call.method) {
                     "getCookies" -> result.cookieSnapshot(call.argument<String>("url"))
                     "clearCookies" -> result.clearWebViewCookies()
-                    "openXiaofubaoPayCode" -> result.openXiaofubaoPayCode(call.argument<String>("url"))
+                    else -> result.notImplemented()
+                }
+            }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "renai_campus/external_app_launcher")
+            .setMethodCallHandler { call, result ->
+                val target = call.argument<String>("packageName")
+                when (call.method) {
+                    "launchPackage" -> result.success(launchPackage(target))
+                    "openAppMarket" -> result.success(openAppMarket(target))
                     else -> result.notImplemented()
                 }
             }
@@ -51,26 +59,29 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun MethodChannel.Result.openXiaofubaoPayCode(rawUrl: String?) {
-        val uri = rawUrl?.let(Uri::parse)
-        val expected = uri != null && uri.scheme == "pay.xiaofubao.com" &&
-            uri.host == "school" && uri.getQueryParameter("pageId") == "payCode"
-        if (!expected) {
-            error("bad_args", "Unsupported campus deep link", null)
-            return
-        }
-        val intent = Intent(Intent.ACTION_VIEW, uri)
-        if (intent.resolveActivity(packageManager) == null) {
-            success("not_installed")
-            return
-        }
-        try {
-            startActivity(intent)
-            success("ok")
+    private fun launchPackage(packageName: String?): String {
+        if (packageName.isNullOrBlank()) return "error"
+        return try {
+            val intent = packageManager.getLaunchIntentForPackage(packageName)
+                ?: return "not_installed"
+            startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            "launched"
         } catch (_: ActivityNotFoundException) {
-            success("not_installed")
+            "error"
+        } catch (_: SecurityException) {
+            "error"
+        }
+    }
+
+    private fun openAppMarket(packageName: String?): Boolean {
+        if (packageName.isNullOrBlank()) return false
+        return try {
+            val uri = Uri.parse("market://details?id=${Uri.encode(packageName)}")
+            val intent = Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(intent)
+            true
         } catch (_: Exception) {
-            success("failed")
+            false
         }
     }
 

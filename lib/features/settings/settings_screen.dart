@@ -132,7 +132,7 @@ class SettingsScreen extends StatelessWidget {
           ),
           const SizedBox(height: 18),
           _section(context, '校园入口'),
-          Card(child: ListTile(key: const ValueKey('settings-campus'), leading: const Icon(Icons.account_balance_outlined), title: const Text('校园'), subtitle: const Text('成绩、考试安排、易校园付款码'), trailing: const Icon(Icons.chevron_right_rounded), onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => CampusScreen(state: state))))),
+          Card(child: ListTile(key: const ValueKey('settings-campus'), leading: const Icon(Icons.account_balance_outlined), title: const Text('校园'), subtitle: const Text('成绩、考试安排、易校园服务'), trailing: const Icon(Icons.chevron_right_rounded), onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => CampusScreen(state: state))))),
           const SizedBox(height: 18),
           _section(context, '关于与开源'),
           const Card(

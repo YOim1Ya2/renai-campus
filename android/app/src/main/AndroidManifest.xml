@@ -52,7 +52,7 @@
         <package android:name="cn.com.yunma.school.app" />
         <intent>
             <action android:name="android.intent.action.VIEW" />
-            <data android:scheme="pay.xiaofubao.com" />
+            <data android:scheme="market" />
         </intent>
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT" />
