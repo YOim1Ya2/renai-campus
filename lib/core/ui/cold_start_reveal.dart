@@ -18,11 +18,11 @@ class _ColdStartRevealState extends State<ColdStartReveal>
     vsync: this,
     duration: const Duration(milliseconds: 280),
   );
-  late final Animation<double> _progress = CurvedAnimation(
+  late final CurvedAnimation _progress = CurvedAnimation(
     parent: _controller,
     curve: Curves.easeOutCubic,
   );
-  late final Animation<double> _opacity = CurvedAnimation(
+  late final CurvedAnimation _opacity = CurvedAnimation(
     parent: _controller,
     curve: const Interval(0.0, 0.75, curve: Curves.easeOutCubic),
   );
