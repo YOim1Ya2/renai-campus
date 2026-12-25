@@ -51,6 +51,7 @@ void main() {
       '  $_url ',
       'http://example.invalid:80/a',
       'http://example.invalid/start?from=app#/menu',
+      'https://open.xiaofubao.com/open/third/authorize/getCodeV2?appId=demo&state=1',
       'HTTP://example.invalid/',
       'HTTPS://example.invalid/#/',
     ]) {
@@ -104,6 +105,8 @@ void main() {
     'ended, unknown, malformed and manual events never expose a stale code',
     () {
       for (final status in [
+        'ready',
+        'idle',
         'ended',
         'need_manual',
         'missing_auth',
@@ -118,6 +121,10 @@ void main() {
         expect(state.code, isNull);
         expect(state.suffix, isEmpty);
         expect(state.remainingUses, isNull);
+        if (status == 'ready' || status == 'idle') {
+          expect(state.status, WaterStatus.ready);
+          expect(state.prefix, isEmpty);
+        }
         if (status == 'ended') expect(state.prefix, isNotEmpty);
         if (status == 'need_manual') {
           expect(state.status, WaterStatus.needManual);
@@ -268,6 +275,7 @@ void main() {
     expect(copy, findsNothing);
     for (final state in [
       _active(),
+      {'status': 'ready'},
       {'status': 'ended'},
       {'status': 'missing_auth'},
     ]) {
@@ -454,17 +462,18 @@ void main() {
       await t.tap(find.text('立即结束'));
       await t.pump();
       expect(calls.last.arguments, {'action': 'end'});
-      await send(t, {..._active(), 'status': 'ended'});
+      await send(t, {..._active(), 'status': 'ready'});
       await t.pumpAndSettle();
+      expect(find.text('--'), findsOneWidget);
       expect(find.text('----'), findsOneWidget);
-      expect(find.text('已结束'), findsOneWidget);
       expect(find.text('轻触复制'), findsNothing);
+      expect(calls.where((c) => c.method == 'openRawWebView'), isEmpty);
       final button = t.widget<FilledButton>(find.byType(FilledButton));
       expect(
         button.style!.backgroundColor!.resolve({}),
         const Color(0xff2a7bf6),
       );
-      await t.tap(find.text('获取水码'));
+      await t.tap(find.text('获取用水码'));
       await t.pump();
       expect(calls.last.arguments, {'action': 'acquire'});
       await t.pump(const Duration(seconds: 11));

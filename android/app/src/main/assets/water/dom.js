@@ -226,9 +226,42 @@
       fallback(fallbackTargets, localX, localY);
     };
     if (kind === 'end') {
-      win.__renaiEnd = {previous: button(doc.body, /^(确定|确认)$/), time: now};
+      const confirmPattern = /^(确定|确认|确定结束|确认结束|继续结束)$/;
+      window.__renaiEnd = {
+        previous: button(doc.body, confirmPattern) ||
+          (document.body ? button(document.body, confirmPattern) : null),
+        time: now,
+        confirmed: false,
+      };
     }
     return {...state, status: 'need_tap', kind, x, y, vw, vh, dpr: window.devicePixelRatio || 1};
+  }
+
+  function findEndConfirmButton(body, previous) {
+    const yes = button(body, /^(确定|确认|确定结束|确认结束|继续结束)$/);
+    if (!yes || yes === previous) return null;
+    const dialog = yes.closest(
+      '[role=dialog],[role=alertdialog],dialog,[class*=dialog],[class*=modal],[class*=popup],[class*=confirm],[class*=message-box],[class*=msgbox]',
+    ) || (yes.parentElement && yes.parentElement.parentElement);
+    if (!dialog || dialog === body || dialog === body.ownerDocument.documentElement) return null;
+    const dialogText = (dialog.innerText || dialog.textContent || '').replace(/\s/g, '');
+    return /结束|终止|取消|停止|关闭|释放|用水码|预约码/.test(dialogText) ? yes : null;
+  }
+
+  function confirmEndDialog(body) {
+    const pending = window.__renaiEnd;
+    if (!pending || pending.confirmed) return false;
+    if (performance.now() - pending.time >= 4000) return false;
+    const yes = findEndConfirmButton(body, pending.previous);
+    if (!yes) return false;
+    pending.confirmed = true;
+    pending.time = performance.now();
+    const win = yes.ownerDocument.defaultView;
+    const rect = yes.getBoundingClientRect();
+    const x = rect.width > 0 ? rect.left + rect.width / 2 : 0;
+    const y = rect.height > 0 ? rect.top + rect.height / 2 : 0;
+    dispatchSequence(yes, x, y, win);
+    return true;
   }
 
   function tapEntry(entry) {
@@ -255,12 +288,26 @@
     if (entry && !info.entryTags) info.entryTags = tagSkeleton(entry.tile);
     const frames = body.querySelectorAll('iframe');
     info.iframeCount += frames.length;
+    if (/因权限问题或行为非法|访问被拒绝|禁止访问|403\s*forbidden/i.test(compact + doc.title)) {
+      return {status: 'blocked', pageSnippet: snippet,
+        message: '校园水控拒绝访问，请稍后再试'};
+    }
+    if (/用户token为空/i.test(compact + doc.title)) {
+      return {status: 'blocked', pageSnippet: snippet,
+        message: '授权凭证已失效，请稍后重试或更换链接'};
+    }
     if (/缺少必要参数|融合token/i.test(compact + doc.title)) {
-      return {status: 'need_manual', pageSnippet: snippet,
+      return {status: 'need_manual', reason: 'missing_auth', pageSnippet: snippet,
         message: '链接缺少融合凭证，请重新粘贴最初的一级入口链接'};
     }
-    if (/登录已过期|请先登录|重新登录|安全验证|人机验证/.test(compact)) {
+    if (/登录已过期|请先登录|重新登录/.test(compact + doc.title)) {
+      return {status: 'missing_auth', reason: 'missing_auth', pageSnippet: snippet};
+    }
+    if (/安全验证|人机验证/.test(compact)) {
       return {status: 'waiting', pageSnippet: snippet};
+    }
+    if (action === 'end' && confirmEndDialog(body)) {
+      return {};
     }
     if (!info.pageSnippet || entry || acquire) info.pageSnippet = snippet;
     const detail = /我的用水码|预约码/.test(compact) ||
@@ -332,7 +379,7 @@
       if (groups.length === 1) digits = groups[0];
     }
     const prefix = cleaned.match(/(?:^|\D)(\d{2})\s*[-—*]{4}/);
-    const ended = acquire || prefix || /用水码已结束|预约码已结束/.test(compact);
+    const ready = Boolean(acquire || prefix || /用水码已结束|预约码已结束/.test(compact));
     const active = digits && (uses || minutes || /我的用水码|重新获取|立即结束/.test(compact)) ? {
       status: 'active', prefix: digits.slice(0, 2), suffix: digits.slice(2),
       remainingUses: uses ? Number(uses[1]) : null,
@@ -340,22 +387,18 @@
       cooldownSeconds: cooldown ? Number(cooldown[1]) : 0
     } : null;
 
-    if (action === 'end' && (!ended || digits)) {
-      const win = body.ownerDocument.defaultView;
-      const pending = win.__renaiEnd;
-      if (pending && performance.now() - pending.time < 2000) {
-        const yes = button(body, /^(确定|确认)$/);
-        if (yes && yes !== pending.previous) {
-          const dialog = yes.closest('[role=dialog],dialog,[class*=dialog],[class*=modal],[class*=popup]') ||
-            (yes.parentElement && yes.parentElement.parentElement);
-          if (dialog && dialog !== body && /结束|终止/.test(dialog.innerText || '')) {
-            win.__renaiEnd = null;
-            yes.click();
-          }
+    if (action === 'end' && (!ready || digits)) {
+      const pending = window.__renaiEnd;
+      if (pending) {
+        const elapsed = performance.now() - pending.time;
+        if (!pending.confirmed && elapsed < 4000 && confirmEndDialog(body)) {
+          return {};
         }
-        return {};
+        if (pending.confirmed ? elapsed < 2500 : elapsed < 1800) {
+          return {};
+        }
       }
-      const end = button(body, /^立即结束$/);
+      const end = button(body, /^(立即结束|结束用水|结束使用|终止使用)$/);
       if (end) return tap(end, 'end');
     }
     if (action === 'reacquire' && !(cooldown && Number(cooldown[1]))) {
@@ -364,8 +407,11 @@
       if (again) return tap(again, 'reacquire', active || {});
     }
     if (active) return active;
-    if (acquire && (action === 'initial' || action === 'acquire')) return tap(acquire, 'acquire');
-    if (ended) return {status: 'ended', prefix: prefix ? prefix[1] : ''};
+    if (acquire && action === 'acquire') return tap(acquire, 'acquire');
+    if (ready) {
+      window.__renaiEnd = null;
+      return {status: 'ready', prefix: prefix ? prefix[1] : ''};
+    }
     return null;
   }
 

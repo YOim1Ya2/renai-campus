@@ -53,7 +53,12 @@ class WaterDomTest(unittest.TestCase):
         self.assertEqual(self.page.evaluate("sessionStorage.visits"), "1")
         self.page.evaluate("location.hash = 'detail'")
         self.page.set_content(DETAIL + '<button onclick="this.textContent=sessionStorage.visits">点击获取</button>')
-        self.assertTrue(self.tap("acquire", enter=False)["hasAcquireBtn"])
+        # Entering with no active code must stay in ready state and never auto-click acquire.
+        ready = self.poll("initial", enter=False)
+        self.assertEqual(ready["status"], "ready")
+        self.assertTrue(ready["hasAcquireBtn"])
+        self.assertEqual(self.page.locator("button").inner_text(), "点击获取")
+        self.assertTrue(self.tap("acquire", action="acquire", enter=False)["hasAcquireBtn"])
         self.assertEqual(self.page.locator("button").inner_text(), "1")
         self.assertEqual(self.poll("observe")["status"], "waiting")
         self.page.set_content(DETAIL + "<p>012345</p>剩余可用设备数：0")
@@ -74,7 +79,8 @@ class WaterDomTest(unittest.TestCase):
         self.tap("end", "end")
         self.poll("end", allow_action=False)
         self.page.get_by_text("点击获取").wait_for(timeout=2000)
-        self.assertEqual(self.poll("observe")["status"], "ended")
+        self.assertEqual(self.poll("end")["status"], "ready")
+        self.assertEqual(self.poll("observe")["status"], "ready")
         self.tap("acquire", "acquire")
 
     def test_mixed_layout_and_existing_code(self):
@@ -88,9 +94,20 @@ class WaterDomTest(unittest.TestCase):
     def test_auth_errors_preempt_clicks(self):
         for message in ["缺少必要参数", "融合 Token"]:
             self.page.set_content(DETAIL + message + "<button>点击获取</button>")
-            result = self.poll()
+            result = self.poll("acquire")
             self.assertEqual(result["status"], "need_manual")
+            self.assertEqual(result["reason"], "missing_auth")
             self.assertEqual(result["message"], "链接缺少融合凭证，请重新粘贴最初的一级入口链接")
+        for message in ["登录已过期", "请先登录", "重新登录"]:
+            self.page.set_content(DETAIL + message + "<button>点击获取</button>")
+            result = self.poll("initial")
+            self.assertEqual(result["status"], "missing_auth")
+            self.assertEqual(result["reason"], "missing_auth")
+        for message in ["因权限问题或行为非法", "访问被拒绝", "用户token为空"]:
+            self.page.set_content(DETAIL + message + "<button>点击获取</button>")
+            result = self.poll("initial")
+            self.assertEqual(result["status"], "blocked")
+            self.assertTrue(result["message"])
 
     def test_nested_frames_coordinates_and_diagnostics(self):
         self.page.set_content("""
@@ -107,7 +124,8 @@ class WaterDomTest(unittest.TestCase):
         self.assertAlmostEqual(event["y"], bounds["y"] + bounds["height"] / 2, delta=1)
         self.assertEqual(child.locator("button").inner_text(), "true")
         child.set_content(DETAIL + "<button>点击获取</button>")
-        self.assertTrue(self.tap("acquire")["hasAcquireBtn"])
+        self.assertEqual(self.poll("initial")["status"], "ready")
+        self.assertTrue(self.tap("acquire", "acquire")["hasAcquireBtn"])
         child.set_content(DETAIL + "<p>023456</p> " + "private" * 50)
         active = self.poll()
         self.assertEqual(active["status"], "active")
@@ -119,7 +137,8 @@ class WaterDomTest(unittest.TestCase):
         self.page.set_content("<h1>我的用水码</h1><button>用水码</button><iframe></iframe>")
         child = self.page.frames[-1]
         child.set_content("<button>点击获取</button>")
-        self.assertEqual(self.poll()["kind"], "acquire")
+        self.assertEqual(self.poll("initial")["status"], "ready")
+        self.assertEqual(self.poll("acquire")["kind"], "acquire")
         child.set_content("<div>023456</div><button>重新获取</button>")
         active = self.poll()
         self.assertEqual(active["status"], "active")
@@ -199,20 +218,46 @@ class WaterDomTest(unittest.TestCase):
         self.page.evaluate("window.__renaiWaterClick.time -= 1700")
         self.assertEqual(self.poll()["kind"], "entry")
         self.page.set_content(DETAIL + '<button>点击获取</button>')
-        self.assertEqual(self.poll(allow_action=False)["status"], "waiting")
-        self.assertEqual(self.poll()["kind"], "acquire")
-        self.assertEqual(self.poll()["status"], "waiting")
+        self.assertEqual(self.poll("initial")["status"], "ready")
+        self.assertEqual(self.poll("acquire", allow_action=False)["status"], "waiting")
+        self.assertEqual(self.poll("acquire")["kind"], "acquire")
+        self.assertEqual(self.poll("acquire")["status"], "waiting")
         self.page.evaluate("window.__renaiWaterClick.time -= 1700")
-        self.assertEqual(self.poll()["kind"], "acquire")
+        self.assertEqual(self.poll("acquire")["kind"], "acquire")
 
     def test_safety_and_null_label(self):
         self.page.set_content("生活用水<button>用水码</button><span></span>")
         self.page.evaluate("Object.defineProperty(document.querySelector('span'), 'textContent', {value:null})")
         self.assertEqual(self.poll()["kind"], "entry")
         self.page.set_content(DETAIL + "<button>点击获取</button><div style='position:fixed;inset:0'></div>")
-        self.assertEqual(self.poll()["status"], "waiting")
+        self.assertEqual(self.poll("acquire")["status"], "waiting")
         self.page.set_content(DETAIL + "安全验证<button>点击获取</button>")
         self.assertEqual(self.poll()["status"], "waiting")
+
+    def test_end_confirm_custom_modal_transitions_to_ready(self):
+        self.page.set_content(
+            DETAIL
+            + """
+            <p>028451</p>
+            <p>剩余可用设备数：10</p>
+            <button id="endBtn">立即结束</button>
+            <div id="modalRoot"></div>
+            """
+        )
+        self.page.evaluate("""() => {
+          document.getElementById('endBtn').addEventListener('click', () => {
+            document.getElementById('modalRoot').innerHTML =
+              '<div class="van-dialog"><div>确认结束当前用水码？</div>' +
+              '<div role="button" id="confirmEnd">确定结束</div></div>';
+            document.getElementById('confirmEnd').addEventListener('click', () => {
+              document.body.innerHTML = '<h1>我的用水码</h1><button>点击获取</button>';
+            });
+          });
+        }""")
+        self.tap("end", "end")
+        self.poll("end", allow_action=False)
+        self.page.get_by_text("点击获取").wait_for(timeout=2000)
+        self.assertEqual(self.poll("end")["status"], "ready")
 
     def test_noise_and_cooldown(self):
         for noise in ["", "12345<br>1 台", "1234567", "360 分钟 360 分钟"]:

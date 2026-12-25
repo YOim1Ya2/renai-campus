@@ -10,6 +10,9 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 
+private const val WATER_UA_SUFFIX =
+    " ZJYXYwebviewbroswer ZJYXYAndroid tourCustomer/yunmaapp.NET/7.9.6"
+
 @SuppressLint("SetJavaScriptEnabled")
 @Suppress("DEPRECATION")
 internal fun WebView.configureWaterPage() {
@@ -20,6 +23,10 @@ internal fun WebView.configureWaterPage() {
         mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
         allowFileAccess = false
         allowContentAccess = false
+        val baseUa = userAgentString.orEmpty()
+        if (!baseUa.contains("ZJYXYwebviewbroswer")) {
+            userAgentString = baseUa + WATER_UA_SUFFIX
+        }
     }
     CookieManager.getInstance().apply {
         setAcceptCookie(true)

@@ -28,11 +28,13 @@ class WaterCodeRawWebViewActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val url = WaterCodePrefs(this).getUrl()
-        if (url == null) {
+        val prefs = WaterCodePrefs(this)
+        val primaryUrl = prefs.getUrl()
+        if (primaryUrl == null) {
             finish()
             return
         }
+        val initialUrl = prefs.getUsableCachedEntryUrl() ?: primaryUrl
         window.statusBarColor = paper
         window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or
             View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
@@ -72,7 +74,7 @@ class WaterCodeRawWebViewActivity : Activity() {
             FrameLayout.LayoutParams(dp(48), MATCH_PARENT, Gravity.START))
         val title = label("原网页", 17f)
         bar.addView(title, FrameLayout.LayoutParams(dp(72), MATCH_PARENT, Gravity.CENTER))
-        bar.addView(label("刷新", 13f) { web.loadUrl(url) },
+        bar.addView(label("刷新", 13f) { web.loadUrl(prefs.getUsableCachedEntryUrl() ?: primaryUrl) },
             FrameLayout.LayoutParams(dp(60), MATCH_PARENT, Gravity.END))
         root.addView(bar, MATCH_PARENT, dp(52))
         val loading = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
@@ -94,7 +96,7 @@ class WaterCodeRawWebViewActivity : Activity() {
                 OnBackInvokedDispatcher.PRIORITY_DEFAULT, ::goBack,
             )
         }
-        web.loadUrl(url)
+        web.loadUrl(initialUrl)
     }
 
     private fun goBack() {

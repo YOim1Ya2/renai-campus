@@ -1,6 +1,7 @@
 package io.github.yoim1ya2.renaicampus.water
 
 import android.app.Activity
+import android.graphics.Bitmap
 import android.net.http.SslError
 import android.os.Handler
 import android.os.Looper
@@ -22,12 +23,23 @@ import org.json.JSONObject
 /** All calls, WebView callbacks and scheduled work run on the main looper. */
 internal class WaterCodeWebEngine(
     private val activity: Activity,
+    private val prefs: WaterCodePrefs,
     private val emit: (Map<String, Any?>) -> Unit,
 ) {
     private companion object {
         const val MAX_ATTEMPTS = 3
         const val RETRY_DELAY_MS = 2000L
         const val SESSION_TIMEOUT_MS = 15_000L
+        const val END_CONFIRM_WINDOW_MS = 5_000L
+        const val MAX_EXCHANGE_RETRIES = 1
+        val BLOCKED_PATTERN = Regex(
+            "因权限问题或行为非法|访问被拒绝|禁止访问|用户\\s*token\\s*为空",
+            RegexOption.IGNORE_CASE,
+        )
+        val AUTH_EXPIRED_PATTERN = Regex(
+            "缺少必要参数|融合\\s*token|登录已过期|请先登录|重新登录",
+            RegexOption.IGNORE_CASE,
+        )
     }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -60,12 +72,27 @@ internal class WaterCodeWebEngine(
     private var polling = false
     private var goal = "initial"
     private var confirmUntil = 0L
+    private var primaryEntryUrl = ""
+    private var isAuthExchangeEntry = false
+    private var usingAuthExchange = false
+    private var cacheHit = false
+    private var exchangeRetriesUsed = 0
+    private var sessionBlocked = false
+    private var timeoutResetForLanded = false
     private val poll = Runnable { sync() }
     private val timeout = Runnable { manual() }
 
     fun getDiagnostics(): String {
         web?.let(diagnostics::size)
         return diagnostics.snapshot(goal, entry.count, action.count)
+    }
+
+    fun resetExchangeState() {
+        exchangeRetriesUsed = 0
+        sessionBlocked = false
+        usingAuthExchange = false
+        cacheHit = false
+        timeoutResetForLanded = false
     }
 
     fun startSession(container: ViewGroup, url: String): Boolean {
@@ -100,8 +127,46 @@ internal class WaterCodeWebEngine(
         }
     }
 
-    // Refresh from the original entry even if the SPA has changed the current URL.
+    // Load from primary entry (or valid cached uwc_webapp entry for open.xiaofubao.com).
     fun loadEntry(url: String): Boolean {
+        if (web == null) return false
+        primaryEntryUrl = url
+        isAuthExchangeEntry = WaterCodePrefs.isAuthExchangeUrl(url)
+        exchangeRetriesUsed = 0
+        sessionBlocked = false
+        timeoutResetForLanded = false
+        diagnostics = WaterDiagnostics()
+
+        val targetUrl = if (isAuthExchangeEntry) {
+            val nowMs = System.currentTimeMillis()
+            val cached = prefs.getUsableCachedEntryUrl(nowMs)
+            if (cached != null) {
+                usingAuthExchange = false
+                cacheHit = true
+                cached
+            } else {
+                if (!prefs.canExchangeNow(nowMs)) {
+                    usingAuthExchange = false
+                    cacheHit = false
+                    diagnostics.location(url)
+                    diagnostics.sessionMeta(isAuthExchangeEntry, cacheHit, exchangeRetriesUsed, false)
+                    finish("need_manual", message = "请求过于频繁，请稍后重试")
+                    return true
+                }
+                prefs.recordExchangeAttempt(nowMs)
+                usingAuthExchange = true
+                cacheHit = false
+                url
+            }
+        } else {
+            usingAuthExchange = false
+            cacheHit = false
+            url
+        }
+        return loadResolvedUrl(targetUrl)
+    }
+
+    private fun loadResolvedUrl(targetUrl: String): Boolean {
         val view = web ?: return false
         cancelWork()
         polling = false
@@ -109,8 +174,8 @@ internal class WaterCodeWebEngine(
         entry = Attempts()
         action = Attempts()
         goal = "initial"
-        diagnostics = WaterDiagnostics()
-        diagnostics.location(url)
+        diagnostics.location(targetUrl)
+        diagnostics.sessionMeta(isAuthExchangeEntry, cacheHit, exchangeRetriesUsed, sessionBlocked)
         publish("loading")
         // Bound stalled navigation separately. SPA transitions share one poll deadline.
         handler.postDelayed(timeout, SESSION_TIMEOUT_MS)
@@ -119,13 +184,64 @@ internal class WaterCodeWebEngine(
             if (view !== web || paused || last?.get("status") != "loading") return
             diagnostics.size(view)
             if (view.isAttachedToWindow && view.isShown && view.width > 0 && view.height > 0) {
-                view.loadUrl(url)
+                view.loadUrl(targetUrl)
             } else {
                 handler.postDelayed({ loadWhenReady() }, 50)
             }
         }
         loadWhenReady()
         return true
+    }
+
+    private fun capturePrimaryEntryUrl(url: String?) {
+        if (!isAuthExchangeEntry || url.isNullOrBlank()) return
+        if (!WaterCodePrefs.isPrimaryWaterEntryUrl(url)) return
+        // Only cache the first-level uwc_webapp entry; never overwrite saved_url.
+        prefs.saveCachedEntry(url, System.currentTimeMillis())
+        if (usingAuthExchange) {
+            usingAuthExchange = false
+            if (!timeoutResetForLanded && last?.get("status") == "loading") {
+                timeoutResetForLanded = true
+                handler.removeCallbacks(timeout)
+                handler.postDelayed(timeout, SESSION_TIMEOUT_MS)
+            }
+        }
+        diagnostics.sessionMeta(isAuthExchangeEntry, cacheHit, exchangeRetriesUsed, sessionBlocked)
+    }
+
+    private fun finishBlocked(message: String) {
+        sessionBlocked = true
+        if (isAuthExchangeEntry) prefs.clearCachedEntry()
+        diagnostics.sessionMeta(isAuthExchangeEntry, cacheHit, exchangeRetriesUsed, sessionBlocked)
+        finish("need_manual", message = message)
+    }
+
+    private fun handleAuthExpired(fallbackStatus: String = "missing_auth", fallbackMessage: String? = null) {
+        if (sessionBlocked) return
+        if (!isAuthExchangeEntry) {
+            finish(fallbackStatus, message = fallbackMessage)
+            return
+        }
+        prefs.clearCachedEntry()
+        val nowMs = System.currentTimeMillis()
+        if (!usingAuthExchange && exchangeRetriesUsed < MAX_EXCHANGE_RETRIES) {
+            if (!prefs.canExchangeNow(nowMs)) {
+                sessionBlocked = true
+                diagnostics.sessionMeta(isAuthExchangeEntry, cacheHit, exchangeRetriesUsed, sessionBlocked)
+                finish("need_manual", message = "请求过于频繁，请稍后重试")
+                return
+            }
+            exchangeRetriesUsed++
+            prefs.recordExchangeAttempt(nowMs)
+            usingAuthExchange = true
+            cacheHit = false
+            timeoutResetForLanded = false
+            loadResolvedUrl(primaryEntryUrl)
+            return
+        }
+        sessionBlocked = true
+        diagnostics.sessionMeta(isAuthExchangeEntry, cacheHit, exchangeRetriesUsed, sessionBlocked)
+        finish("missing_auth", message = fallbackMessage ?: "授权凭证已失效，请重新粘贴有效链接")
     }
 
     private fun cancelWork() {
@@ -145,6 +261,7 @@ internal class WaterCodeWebEngine(
         polling = false
         paused = false
         prefix = ""
+        resetExchangeState()
     }
 
     fun pause() {
@@ -162,7 +279,7 @@ internal class WaterCodeWebEngine(
         } else {
             when (last?.get("status")) {
                 "loading" -> return false
-                "active", "ended" -> begin("observe")
+                "active", "ready", "ended" -> begin("observe")
             }
         }
         return true
@@ -187,12 +304,16 @@ internal class WaterCodeWebEngine(
     private fun finish(status: String, data: JSONObject? = null, message: String? = null) {
         cancelWork()
         polling = false
-        if (status == "active" || status == "ended") {
+        if (status == "active" || status == "ready" || status == "ended") {
             entry = Attempts()
             action = Attempts()
         }
-        val value = data?.optString("prefix").orEmpty()
-        if (value.matches(Regex("[0-9]{2}"))) prefix = value
+        if (status == "ready") {
+            prefix = ""
+        } else if (status == "active" || status == "ended") {
+            val value = data?.optString("prefix").orEmpty()
+            if (value.matches(Regex("[0-9]{2}"))) prefix = value
+        }
         publish(status, data, message)
     }
 
@@ -204,10 +325,10 @@ internal class WaterCodeWebEngine(
         val state = mapOf(
             "status" to status,
             "prefix" to if (status == "active" || status == "ended") prefix else "",
-            "suffix" to (data?.optString("suffix") ?: ""),
-            "remainingUses" to data?.optInt("remainingUses", -1)?.takeIf { it >= 0 },
-            "validityText" to (data?.opt("validityText") as? String),
-            "cooldownSeconds" to (data?.optInt("cooldownSeconds") ?: 0),
+            "suffix" to if (status == "active") (data?.optString("suffix") ?: "") else "",
+            "remainingUses" to if (status == "active") data?.optInt("remainingUses", -1)?.takeIf { it >= 0 } else null,
+            "validityText" to if (status == "active") (data?.opt("validityText") as? String) else null,
+            "cooldownSeconds" to if (status == "active") (data?.optInt("cooldownSeconds") ?: 0) else 0,
             "message" to message,
         )
         last = state
@@ -306,14 +427,13 @@ internal class WaterCodeWebEngine(
         val kind = data.optString("kind")
         val attempts = when {
             kind == "entry" -> entry
-            kind == "acquire" && goal == "initial" -> action
             kind == goal && kind in setOf("acquire", "reacquire", "end") -> action
             else -> return
         }
         val now = SystemClock.uptimeMillis()
         if (!attempts.ready(now)) return
         attempts.record(now)
-        if (kind == "end") confirmUntil = now + 1200
+        if (kind == "end") confirmUntil = now + END_CONFIRM_WINDOW_MS
         // Alternate methods instead of double-tapping a potentially slow page.
         val forceFallback = attempts.count == 2
         if (forceFallback || !nativeTap(view, data)) {
@@ -336,6 +456,7 @@ internal class WaterCodeWebEngine(
             val data = runCatching { JSONObject(result.orEmpty()) }.getOrNull()
             diagnostics.size(view)
             diagnostics.location(view.url)
+            capturePrimaryEntryUrl(view.url)
             if (data != null) {
                 diagnostics.record(data)
                 val status = data.optString("status")
@@ -346,13 +467,27 @@ internal class WaterCodeWebEngine(
                     (status == "active" || status == "need_tap")
                 ) return@evaluateJavascript finish("active", data)
                 when (status) {
-                    "missing_auth" -> return@evaluateJavascript finish("missing_auth")
-                    "need_tap" -> tap(view, data)
-                    "need_manual" -> return@evaluateJavascript manual(
-                        data.optString("message").ifBlank { "请在原网页完成验证或查看用水码" },
+                    "blocked" -> return@evaluateJavascript finishBlocked(
+                        data.optString("message").ifBlank { "校园水控拒绝访问，请稍后再试" },
                     )
-                    "ended" -> if (goal == "end" || goal == "observe") {
-                        return@evaluateJavascript finish("ended", data)
+                    "missing_auth" -> return@evaluateJavascript handleAuthExpired(
+                        "missing_auth",
+                        data.optString("message").takeIf { it.isNotBlank() },
+                    )
+                    "need_tap" -> tap(view, data)
+                    "need_manual" -> {
+                        if (data.optString("reason") == "missing_auth") {
+                            return@evaluateJavascript handleAuthExpired(
+                                "need_manual",
+                                data.optString("message").ifBlank { "链接缺少融合凭证，请重新粘贴最初的一级入口链接" },
+                            )
+                        }
+                        return@evaluateJavascript manual(
+                            data.optString("message").ifBlank { "请在原网页完成验证或查看用水码" },
+                        )
+                    }
+                    "ready", "ended" -> if (goal == "initial" || goal == "end" || goal == "observe") {
+                        return@evaluateJavascript finish("ready", data)
                     }
                     "active" -> if (goal != "end" && goal != "reacquire") {
                         return@evaluateJavascript finish("active", data)
@@ -366,7 +501,7 @@ internal class WaterCodeWebEngine(
     fun triggerAction(action: String?): Boolean {
         if (web == null || paused || polling || action == null) return false
         val allowed = when (action) {
-            "acquire" -> last?.get("status") == "ended"
+            "acquire" -> last?.get("status") in setOf("ready", "ended")
             "reacquire", "end" -> last?.get("status") == "active"
             else -> false
         }
@@ -375,6 +510,30 @@ internal class WaterCodeWebEngine(
     }
 
     private inner class Client : WaterPageClient() {
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            if (view === web) capturePrimaryEntryUrl(request.url?.toString())
+            return super.shouldOverrideUrlLoading(view, request)
+        }
+
+        @Deprecated("For older WebViews")
+        @Suppress("DEPRECATION")
+        override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean {
+            if (view === web) capturePrimaryEntryUrl(url)
+            return super.shouldOverrideUrlLoading(view, url)
+        }
+
+        override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+            if (view !== web) return
+            diagnostics.location(url)
+            capturePrimaryEntryUrl(url)
+        }
+
+        override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+            if (view !== web) return
+            diagnostics.location(url)
+            capturePrimaryEntryUrl(url)
+        }
+
         // A slow subresource may delay onPageFinished even though the menu is ready.
         override fun onPageCommitVisible(view: WebView, url: String?) = pageReady(view, url)
 
@@ -383,13 +542,14 @@ internal class WaterCodeWebEngine(
         private fun pageReady(view: WebView, url: String?) {
             if (view !== web) return
             diagnostics.location(url)
-            if (!paused && !polling && last?.get("status") == "loading") begin("initial")
+            capturePrimaryEntryUrl(url)
+            if (!paused && !polling && !sessionBlocked && last?.get("status") == "loading") begin("initial")
         }
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
             if (view !== web) return
             diagnostics.error("onReceivedError", error.errorCode)
-            if (request.isForMainFrame && last?.get("status") != "missing_auth") {
+            if (request.isForMainFrame && !sessionBlocked && last?.get("status") != "missing_auth") {
                 manual()
             }
         }
@@ -397,7 +557,11 @@ internal class WaterCodeWebEngine(
         override fun onReceivedHttpError(
             view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse,
         ) {
-            if (view === web) diagnostics.error("onReceivedHttpError", errorResponse.statusCode)
+            if (view !== web) return
+            diagnostics.error("onReceivedHttpError", errorResponse.statusCode)
+            if (request.isForMainFrame && errorResponse.statusCode in setOf(403, 429)) {
+                finishBlocked("校园水控拒绝访问，请稍后再试")
+            }
         }
 
         override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
@@ -415,29 +579,45 @@ internal class WaterCodeWebEngine(
     }
 
     private inner class Chrome : WaterChromeClient() {
-        private fun missingAuth(view: WebView, message: String?): Boolean {
-            if (view !== web || message == null ||
-                !Regex("缺少必要参数|融合\\s*token", RegexOption.IGNORE_CASE).containsMatchIn(message)
-            ) return false
-            finish("missing_auth")
-            return true
+        private fun handleDialogMessage(message: String?): Boolean {
+            if (message.isNullOrBlank()) return false
+            if (BLOCKED_PATTERN.containsMatchIn(message)) {
+                val hint = if (message.contains("token", ignoreCase = true)) {
+                    "授权凭证已失效，请稍后重试或更换链接"
+                } else {
+                    "校园水控拒绝访问，请稍后再试"
+                }
+                finishBlocked(hint)
+                return true
+            }
+            if (AUTH_EXPIRED_PATTERN.containsMatchIn(message)) {
+                handleAuthExpired("missing_auth")
+                return true
+            }
+            return false
         }
 
         override fun onJsAlert(view: WebView, url: String?, message: String?, result: JsResult): Boolean {
             result.confirm()
-            missingAuth(view, message)
+            if (view === web) handleDialogMessage(message)
             return true
         }
 
         override fun onJsConfirm(view: WebView, url: String?, message: String?, result: JsResult): Boolean {
-            if (!missingAuth(view, message) && view === web &&
-                SystemClock.uptimeMillis() < confirmUntil && message?.contains("结束") == true
-            ) {
+            if (view !== web) {
+                result.cancel()
+                return true
+            }
+            if (handleDialogMessage(message)) {
+                result.cancel()
+                return true
+            }
+            val ending = goal == "end" && (polling || SystemClock.uptimeMillis() < confirmUntil)
+            if (ending) {
                 result.confirm()
             } else {
                 result.cancel()
             }
-            confirmUntil = 0
             return true
         }
     }

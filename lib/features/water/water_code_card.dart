@@ -9,14 +9,16 @@ class _WaterCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final active = state.status == WaterStatus.active;
+    final ready = state.status == WaterStatus.ready;
     final ended = state.status == WaterStatus.ended;
     final status = switch (state.status) {
       WaterStatus.active => state.validityText ?? '用水码生效中',
+      WaterStatus.ready => '用水码已就绪',
       WaterStatus.ended => '本次用水码已结束',
       WaterStatus.loading => '正在同步用水码…',
-      WaterStatus.missingAuth => '链接缺少融合凭证，请重新粘贴最初的一级入口链接',
+      WaterStatus.missingAuth => state.message ?? '链接缺少融合凭证，请重新粘贴最初的一级入口链接',
       WaterStatus.needManual => state.message ?? '请在原网页查看用水码',
-      WaterStatus.error => '同步失败，请查看原网页',
+      WaterStatus.error => state.message ?? '同步失败，请查看原网页',
     };
     return Container(
       padding: const EdgeInsets.fromLTRB(22, 23, 22, 20),
@@ -50,7 +52,7 @@ class _WaterCard extends StatelessWidget {
                 ),
             ],
           ),
-          if (active || ended || state.status == WaterStatus.loading) ...[
+          if (active || ready || ended || state.status == WaterStatus.loading) ...[
             GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: active ? copy : null,

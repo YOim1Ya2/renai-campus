@@ -2,26 +2,163 @@ package io.github.yoim1ya2.renaicampus.water
 
 import android.content.Context
 import android.net.Uri
+import android.util.Base64
+import java.util.Locale
+import org.json.JSONObject
 
 internal class WaterCodePrefs(context: Context) {
     private val prefs = context.getSharedPreferences("renai_water_code_prefs", Context.MODE_PRIVATE)
 
-    fun getUrl(): String? = validatedUrl(prefs.getString("saved_url", null))
+    fun getUrl(): String? = validatedUrl(prefs.getString(KEY_SAVED_URL, null))
 
     fun saveUrl(raw: String): Boolean {
         val url = validatedUrl(raw) ?: return false
-        return prefs.edit().putString("saved_url", url).commit()
+        return prefs.edit()
+            .putString(KEY_SAVED_URL, url)
+            .remove(KEY_CACHED_ENTRY_URL)
+            .remove(KEY_CACHED_ENTRY_EXP_MS)
+            .remove(KEY_CACHED_ENTRY_EXP_PARSED)
+            .remove(KEY_LAST_EXCHANGE_AT_MS)
+            .commit()
     }
 
-    fun clearUrl(): Boolean = prefs.edit().remove("saved_url").commit()
+    fun clearUrl(): Boolean = prefs.edit()
+        .remove(KEY_SAVED_URL)
+        .remove(KEY_CACHED_ENTRY_URL)
+        .remove(KEY_CACHED_ENTRY_EXP_MS)
+        .remove(KEY_CACHED_ENTRY_EXP_PARSED)
+        .remove(KEY_LAST_EXCHANGE_AT_MS)
+        .commit()
+
+    fun getUsableCachedEntryUrl(nowMs: Long = System.currentTimeMillis()): String? {
+        if (!isAuthExchangeUrl(getUrl())) return null
+        val cached = validatedUrl(prefs.getString(KEY_CACHED_ENTRY_URL, null)) ?: return null
+        if (!isPrimaryWaterEntryUrl(cached)) return null
+        val expMs = prefs.getLong(KEY_CACHED_ENTRY_EXP_MS, 0L)
+        if (expMs <= 0L) return null
+        val expParsed = prefs.getBoolean(KEY_CACHED_ENTRY_EXP_PARSED, false)
+        return if (expParsed) {
+            if (expMs - nowMs > EXP_SAFETY_MARGIN_MS) cached else null
+        } else {
+            val remaining = expMs - nowMs
+            if (remaining > 0L && remaining <= FALLBACK_CACHE_TTL_MS) cached else null
+        }
+    }
+
+    fun saveCachedEntry(raw: String, nowMs: Long = System.currentTimeMillis()): Boolean {
+        val url = validatedUrl(raw) ?: return false
+        if (!isPrimaryWaterEntryUrl(url)) return false
+        val token = extractToken(url) ?: return false
+        val jwtExpMs = parseJwtExpMs(token)
+        val expMs = jwtExpMs ?: (nowMs + FALLBACK_CACHE_TTL_MS)
+        return prefs.edit()
+            .putString(KEY_CACHED_ENTRY_URL, url)
+            .putLong(KEY_CACHED_ENTRY_EXP_MS, expMs)
+            .putBoolean(KEY_CACHED_ENTRY_EXP_PARSED, jwtExpMs != null)
+            .commit()
+    }
+
+    fun clearCachedEntry(): Boolean = prefs.edit()
+        .remove(KEY_CACHED_ENTRY_URL)
+        .remove(KEY_CACHED_ENTRY_EXP_MS)
+        .remove(KEY_CACHED_ENTRY_EXP_PARSED)
+        .commit()
+
+    fun canExchangeNow(nowMs: Long = System.currentTimeMillis()): Boolean {
+        val last = prefs.getLong(KEY_LAST_EXCHANGE_AT_MS, 0L)
+        return last <= 0L || nowMs < last || (nowMs - last) >= EXCHANGE_COOLDOWN_MS
+    }
+
+    fun recordExchangeAttempt(nowMs: Long = System.currentTimeMillis()): Boolean =
+        prefs.edit().putLong(KEY_LAST_EXCHANGE_AT_MS, nowMs).commit()
 
     companion object {
+        private const val KEY_SAVED_URL = "saved_url"
+        private const val KEY_CACHED_ENTRY_URL = "cached_entry_url"
+        private const val KEY_CACHED_ENTRY_EXP_MS = "cached_entry_exp_ms"
+        private const val KEY_CACHED_ENTRY_EXP_PARSED = "cached_entry_exp_parsed"
+        private const val KEY_LAST_EXCHANGE_AT_MS = "last_exchange_at_ms"
+
+        const val EXP_SAFETY_MARGIN_MS = 10 * 60 * 1000L
+        const val FALLBACK_CACHE_TTL_MS = 15 * 60 * 1000L
+        const val EXCHANGE_COOLDOWN_MS = 20 * 1000L
+
+        private val PRIMARY_HASH_ROUTES = setOf("", "/home", "home", "/index", "index", "/main", "main")
+
         fun validatedUrl(raw: String?): String? {
             val url = raw?.trim() ?: return null
             if (url.any { it.isWhitespace() || it.isISOControl() || it == '\\' }) return null
             val uri = Uri.parse(url).normalizeScheme()
             if (uri.scheme !in setOf("http", "https") || uri.host.isNullOrBlank()) return null
             return uri.toString()
+        }
+
+        fun isAuthExchangeUrl(raw: String?): Boolean {
+            val url = validatedUrl(raw) ?: return false
+            val host = Uri.parse(url).host?.lowercase(Locale.ROOT) ?: return false
+            return host == "open.xiaofubao.com"
+        }
+
+        fun isPrimaryWaterEntryUrl(raw: String?): Boolean {
+            val url = validatedUrl(raw) ?: return false
+            if (isAuthExchangeUrl(url)) return false
+            val uri = Uri.parse(url)
+            val path = uri.path.orEmpty().lowercase(Locale.ROOT).trimEnd('/')
+            val isPrimaryPath = path == "/uwc_webapp" ||
+                path.endsWith("/uwc_webapp") ||
+                path == "/uwc_webapp/index.html" ||
+                path.endsWith("/uwc_webapp/index.html")
+            if (!isPrimaryPath) return false
+            val fragRoute = uri.encodedFragment.orEmpty()
+                .substringBefore('?')
+                .trim()
+                .lowercase(Locale.ROOT)
+                .trimEnd('/')
+            if (fragRoute !in PRIMARY_HASH_ROUTES) return false
+            return extractToken(uri) != null
+        }
+
+        fun extractToken(raw: String?): String? {
+            val url = validatedUrl(raw) ?: return null
+            return extractToken(Uri.parse(url))
+        }
+
+        private fun extractToken(uri: Uri): String? {
+            val fromQuery = uri.getQueryParameter("token")?.trim()
+            if (!fromQuery.isNullOrEmpty()) return fromQuery
+            val frag = uri.encodedFragment.orEmpty()
+            val queryPart = frag.substringAfter('?', "")
+            if (queryPart.isEmpty()) return null
+            for (pair in queryPart.split('&')) {
+                val eq = pair.indexOf('=')
+                if (eq <= 0) continue
+                val key = Uri.decode(pair.substring(0, eq)).trim()
+                if (key.equals("token", ignoreCase = true)) {
+                    val value = Uri.decode(pair.substring(eq + 1)).trim()
+                    if (value.isNotEmpty()) return value
+                }
+            }
+            return null
+        }
+
+        fun parseJwtExpMs(token: String): Long? {
+            val parts = token.trim().split('.')
+            if (parts.size < 2 || parts[1].isBlank()) return null
+            return runCatching {
+                val b64 = parts[1].replace('-', '+').replace('_', '/')
+                val padded = when (b64.length % 4) {
+                    0 -> b64
+                    2 -> "$b64=="
+                    3 -> "$b64="
+                    else -> return@runCatching null
+                }
+                val bytes = Base64.decode(padded, Base64.DEFAULT)
+                val json = JSONObject(String(bytes, Charsets.UTF_8))
+                if (!json.has("exp") || json.isNull("exp")) return@runCatching null
+                val raw = json.opt("exp")?.toString()?.toDoubleOrNull()?.toLong() ?: return@runCatching null
+                if (raw <= 0L) return@runCatching null
+                if (raw < 10_000_000_000L) raw * 1000L else raw
+            }.getOrNull()
         }
     }
 }

@@ -10,7 +10,7 @@ bool isWaterUrl(String? raw) {
       uri.host.isNotEmpty;
 }
 
-enum WaterStatus { loading, active, ended, missingAuth, needManual, error }
+enum WaterStatus { loading, ready, active, ended, missingAuth, needManual, error }
 
 class WaterCodeState {
   const WaterCodeState(
@@ -51,6 +51,9 @@ class WaterCodeState {
     switch (event['status']) {
       case 'loading':
         return const WaterCodeState(WaterStatus.loading);
+      case 'ready':
+      case 'idle':
+        return const WaterCodeState(WaterStatus.ready);
       case 'active':
         final code = (text('code') ?? prefix + (text('suffix') ?? ''))
             .replaceAll(RegExp(r'\s'), '');
@@ -69,7 +72,7 @@ class WaterCodeState {
           prefix: RegExp(r'^\d{2}$').hasMatch(prefix) ? prefix : '',
         );
       case 'missing_auth':
-        return const WaterCodeState(WaterStatus.missingAuth);
+        return WaterCodeState(WaterStatus.missingAuth, message: text('message'));
       case 'need_manual':
         return WaterCodeState(WaterStatus.needManual, message: text('message'));
       default:

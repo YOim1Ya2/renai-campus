@@ -24,7 +24,7 @@ internal class WaterCodeModuleBridge(
     private val events = EventChannel(messenger, "renai_campus/water_code_webview_events")
     private val prefs = WaterCodePrefs(activity)
     private var sink: EventChannel.EventSink? = null
-    private val engine = WaterCodeWebEngine(activity) { sink?.success(it) }
+    private val engine = WaterCodeWebEngine(activity, prefs) { sink?.success(it) }
     private var host: FrameLayout? = null
     private var requested = false
     private var suspended = false
@@ -96,8 +96,15 @@ internal class WaterCodeModuleBridge(
         try {
             val value: Any? = when (call.method) {
                 "getSavedUrl" -> prefs.getUrl()
-                "saveUrl" -> prefs.saveUrl(call.argument<String>("url").orEmpty())
-                "clearUrl" -> prefs.clearUrl().also { if (it) stop() }
+                "saveUrl" -> prefs.saveUrl(call.argument<String>("url").orEmpty()).also {
+                    if (it) engine.resetExchangeState()
+                }
+                "clearUrl" -> prefs.clearUrl().also {
+                    if (it) {
+                        engine.resetExchangeState()
+                        stop()
+                    }
+                }
                 "getDiagnostics" -> engine.getDiagnostics()
                 "startSession" -> start()
                 "stopSession" -> stop()

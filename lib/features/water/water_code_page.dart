@@ -253,8 +253,9 @@ class _WaterCodePageState extends State<WaterCodePage> {
             ),
           ],
         );
+      case WaterStatus.ready:
       case WaterStatus.ended:
-        return _button('获取水码', busy ? null : () => _act('acquire'));
+        return _button('获取用水码', busy ? null : () => _act('acquire'));
       case WaterStatus.missingAuth:
         return _button('更换链接', _edit);
       case WaterStatus.needManual:
