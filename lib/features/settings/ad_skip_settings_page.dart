@@ -68,23 +68,40 @@ class _TileState extends State<AdSkipSettingsTile>
   @override
   AssistBridge get bridge => widget.bridge;
   @override
-  Widget build(BuildContext context) => Card(
-    child: ListTile(
-      leading: const Icon(Icons.skip_next_outlined),
-      title: const Text('开屏跳过'),
-      subtitle: Text(error ?? status?.label ?? '加载中…'),
-      trailing: error == null
-          ? const Icon(Icons.chevron_right_rounded)
-          : TextButton(onPressed: refresh, child: const Text('重试')),
-      onTap: () async {
-        await Navigator.push<void>(
-          context,
-          MaterialPageRoute(builder: (_) => AdSkipSettingsPage(bridge: bridge)),
-        );
-        if (mounted) refresh();
-      },
-    ),
-  );
+  Widget build(BuildContext context) {
+    final warm = isWarmToday(context);
+    final colors = Theme.of(context).colorScheme;
+    return Card(
+      child: ListTile(
+        leading: const Icon(Icons.skip_next_outlined),
+        title: const Text('开屏跳过'),
+        subtitle: Text(
+          error ?? status?.label ?? '加载中…',
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+            color: warm ? WarmPaper.inkMuted : colors.onSurfaceVariant,
+          ),
+        ),
+        trailing: error == null
+            ? Icon(
+                Icons.chevron_right_rounded,
+                size: 18,
+                color: warm
+                    ? WarmPaper.inkMuted.withValues(alpha: 0.55)
+                    : colors.onSurfaceVariant,
+              )
+            : TextButton(onPressed: refresh, child: const Text('重试')),
+        onTap: () async {
+          await Navigator.push<void>(
+            context,
+            MaterialPageRoute(
+              builder: (_) => AdSkipSettingsPage(bridge: bridge),
+            ),
+          );
+          if (mounted) refresh();
+        },
+      ),
+    );
+  }
 }
 
 class AdSkipSettingsPage extends StatefulWidget {
@@ -150,97 +167,135 @@ class _PageState extends State<AdSkipSettingsPage>
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final warm = isWarmToday(context);
+    final muted = warm ? WarmPaper.inkMuted : colors.onSurfaceVariant;
     final info = status;
     return PopScope(
       canPop: !saving,
-      child: Theme(
-        data: ThemeData.light().copyWith(
-          colorScheme: ColorScheme.fromSeed(
-            seedColor: assistInk,
-            primary: assistInk,
-            surface: assistPaper,
-            onSurface: assistInk,
-          ),
-          scaffoldBackgroundColor: assistPaper,
-          cardTheme: const CardThemeData(
-            color: assistCard,
-            elevation: 0,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.all(Radius.circular(20)),
-            ),
-          ),
-        ),
-        child: Scaffold(
-          appBar: AppBar(title: const Text('开屏跳过')),
-          body: SafeArea(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                children: [
-                  if (error != null)
-                    Center(
-                      child: TextButton(
-                        onPressed: refresh,
-                        child: Text('$error，重试'),
-                      ),
-                    ),
-                  if (info == null && error == null)
-                    const LinearProgressIndicator(),
-                  if (info != null) ...[
-                    Card(
-                      child: Column(
+      child: Scaffold(
+        appBar: AppBar(title: const Text('开屏跳过')),
+        body: SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (error != null)
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Row(
                         children: [
-                          ListTile(
-                            title: const Text('无障碍服务'),
-                            subtitle: Text(info.serviceLabel),
-                          ),
-                          if (!info.isReady)
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-                              child: Wrap(
-                                spacing: 8,
-                                children: [
-                                  FilledButton(
-                                    onPressed: () => openAssistSettings(
-                                      context,
-                                      bridge,
-                                      details: false,
-                                    ),
-                                    child: const Text('去开启无障碍'),
-                                  ),
-                                  OutlinedButton(
-                                    onPressed: () => openAssistSettings(
-                                      context,
-                                      bridge,
-                                      details: true,
-                                    ),
-                                    child: const Text('打开应用信息'),
-                                  ),
-                                ],
+                          Expanded(
+                            child: Text(
+                              error!,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                color: colors.error,
                               ),
                             ),
+                          ),
+                          TextButton(
+                            onPressed: refresh,
+                            child: const Text('重试'),
+                          ),
                         ],
                       ),
                     ),
-                    const SizedBox(height: 8),
-                    Card(
-                      child: SwitchListTile(
-                        title: const Text('全局开屏跳过'),
-                        subtitle: Text('已自动跳过 ${info.skipCount} 次'),
-                        value: pending ?? info.adSkipEnabled,
-                        onChanged: saving ? null : _toggle,
+                  ),
+                if (info == null && error == null)
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          SizedBox.square(
+                            dimension: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: warm ? WarmPaper.ink : colors.primary,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Text(
+                            '正在读取服务状态…',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: muted,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(height: 8),
-                    _AppList(
-                      bridge: bridge,
-                      initial: info.whitelistPackages,
-                      onSaving: _listSaving,
-                      enabled: pending == null,
+                  ),
+                if (info != null) ...[
+                  Card(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        ListTile(
+                          title: const Text('无障碍服务'),
+                          subtitle: Text(
+                            info.serviceLabel,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: muted,
+                            ),
+                          ),
+                        ),
+                        if (!info.isReady)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+                            child: Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                FilledButton(
+                                  onPressed: () => openAssistSettings(
+                                    context,
+                                    bridge,
+                                    details: false,
+                                  ),
+                                  child: const Text('去开启无障碍'),
+                                ),
+                                OutlinedButton(
+                                  onPressed: () => openAssistSettings(
+                                    context,
+                                    bridge,
+                                    details: true,
+                                  ),
+                                  child: const Text('打开应用信息'),
+                                ),
+                              ],
+                            ),
+                          ),
+                      ],
                     ),
-                  ],
+                  ),
+                  const SizedBox(height: 10),
+                  Card(
+                    child: SwitchListTile(
+                      title: const Text('全局开屏跳过'),
+                      subtitle: Text(
+                        '已自动跳过 ${info.skipCount} 次',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: muted,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                      value: pending ?? info.adSkipEnabled,
+                      onChanged: saving ? null : _toggle,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  _AppList(
+                    bridge: bridge,
+                    initial: info.whitelistPackages,
+                    onSaving: _listSaving,
+                    enabled: pending == null,
+                  ),
                 ],
-              ),
+              ],
             ),
           ),
         ),
@@ -319,10 +374,7 @@ class _AppsState extends State<_AppList> {
           throw const AssistException('名单未保存');
         }
         if (!mounted) return;
-        // A failed read must not undo a successful write on the next edit.
         _confirmed = next;
-        // Android only exposes the union with mandatory protections. Read it
-        // back after every write, including attempts to remove protected apps.
         try {
           final effective = await widget.bridge.getStatus();
           if (!mounted) return;
@@ -342,6 +394,17 @@ class _AppsState extends State<_AppList> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final warm = isWarmToday(context);
+    final muted = warm ? WarmPaper.inkMuted : colors.onSurfaceVariant;
+    final hairline = warm
+        ? WarmPaper.border.withValues(alpha: 0.7)
+        : colors.outlineVariant;
+    final searchBorder = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(14),
+      borderSide: BorderSide.none,
+    );
     final apps = _apps;
     final visible =
         apps
@@ -359,52 +422,114 @@ class _AppsState extends State<_AppList> {
     return PopScope(
       canPop: !_writing,
       child: Card(
+        clipBehavior: Clip.antiAlias,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const ListTile(title: Text('不跳过的应用')),
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
               child: TextField(
-                decoration: const InputDecoration(
-                  prefixIcon: Icon(Icons.search),
+                decoration: InputDecoration(
+                  isDense: true,
+                  filled: true,
+                  fillColor: warm
+                      ? WarmPaper.groove
+                      : colors.surfaceContainerHighest,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                  prefixIcon: Icon(Icons.search, size: 20, color: muted),
                   hintText: '搜索名称或包名',
+                  border: searchBorder,
+                  enabledBorder: searchBorder,
+                  focusedBorder: searchBorder,
                 ),
                 onChanged: (value) =>
                     setState(() => _query = value.trim().toLowerCase()),
               ),
             ),
             if (_error != null || apps != null && apps.isEmpty)
-              TextButton(
-                onPressed: () {
-                  setState(() {
-                    _error = null;
-                    _apps = null;
-                  });
-                  _load();
-                },
-                child: Text('${_error ?? "暂无应用"}，重试'),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        _error ?? '暂无应用',
+                        style: theme.textTheme.bodySmall?.copyWith(color: muted),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    TextButton(
+                      onPressed: () {
+                        setState(() {
+                          _error = null;
+                          _apps = null;
+                        });
+                        _load();
+                      },
+                      child: const Text('重试'),
+                    ),
+                  ],
+                ),
               )
             else if (apps == null)
-              const LinearProgressIndicator()
-            else if (sorted.isEmpty)
-              const ListTile(title: Text('未找到应用'))
-            else
-              for (final app in sorted)
-                CheckboxListTile(
-                  key: ValueKey(app.packageName),
-                  title: Text(app.appName),
-                  subtitle: Text(
-                    app.packageName,
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    SizedBox.square(
+                      dimension: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: warm ? WarmPaper.ink : colors.primary,
+                      ),
                     ),
+                    const SizedBox(width: 10),
+                    Text(
+                      '正在加载应用列表…',
+                      style: theme.textTheme.bodySmall?.copyWith(color: muted),
+                    ),
+                  ],
+                ),
+              )
+            else if (sorted.isEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+                child: Center(
+                  child: Text(
+                    '未找到应用',
+                    style: theme.textTheme.bodySmall?.copyWith(color: muted),
                   ),
-                  value: _checked(app.packageName),
+                ),
+              )
+            else
+              for (var i = 0; i < sorted.length; i++) ...[
+                if (i > 0)
+                  Divider(
+                    height: 1,
+                    thickness: 0.5,
+                    indent: 16,
+                    endIndent: 16,
+                    color: hairline,
+                  ),
+                CheckboxListTile(
+                  key: ValueKey(sorted[i].packageName),
+                  title: Text(sorted[i].appName),
+                  subtitle: Text(
+                    sorted[i].packageName,
+                    style: theme.textTheme.bodySmall?.copyWith(color: muted),
+                  ),
+                  value: _checked(sorted[i].packageName),
                   onChanged: widget.enabled
-                      ? (value) => _change(app.packageName, value!)
+                      ? (value) => _change(sorted[i].packageName, value!)
                       : null,
                 ),
+              ],
           ],
         ),
       ),

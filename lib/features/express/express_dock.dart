@@ -163,12 +163,17 @@ class _Grip extends StatelessWidget {
   final double width;
 
   @override
-  Widget build(BuildContext context) => Container(
-    width: width,
-    height: 4,
-    decoration: BoxDecoration(
-      color: const Color(0x996E6C66),
-      borderRadius: BorderRadius.circular(4),
-    ),
-  );
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return Container(
+      width: width,
+      height: 4,
+      decoration: BoxDecoration(
+        color: dark
+            ? const Color(0x66F5F5F5)
+            : WarmPaper.inkMuted.withValues(alpha: 0.45),
+        borderRadius: BorderRadius.circular(4),
+      ),
+    );
+  }
 }

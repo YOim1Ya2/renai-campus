@@ -4,6 +4,7 @@ import '../../core/models/schedule_data.dart';
 import '../../theme/palette.dart';
 import '../../core/app_state.dart';
 import '../../core/ui/actions.dart';
+import '../../core/ui/portal_widgets.dart';
 import '../../core/platform/assist_bridge.dart';
 import '../../core/ui/assist_settings.dart';
 import '../campus/campus_screen.dart';
@@ -63,12 +64,118 @@ class SettingsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final warm = isWarmToday(context);
+    final muted = warm ? WarmPaper.inkMuted : colors.onSurfaceVariant;
+    final secondary = warm ? WarmPaper.inkSecondary : colors.onSurfaceVariant;
+    final hairline = warm
+        ? WarmPaper.border.withValues(alpha: 0.7)
+        : colors.outlineVariant;
+    final slotBadgeBg = warm
+        ? WarmPaper.groove
+        : colors.surfaceContainerHighest;
+    final slotInk = warm ? WarmPaper.ink : colors.onSurface;
+    final canClear = state.hasSession ||
+        state.schedule != null ||
+        state.gradeMeta != null ||
+        state.examMeta != null;
+
+    Widget slotGroupLabel(String label) => Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0.6,
+          color: muted,
+        ),
+      ),
+    );
+
+    final slotChildren = <Widget>[];
+    for (var i = 0; i < state.slots.length; i++) {
+      final slot = state.slots[i];
+      final section = slot.sections.first;
+      if (section == 1) {
+        slotChildren.add(slotGroupLabel('上午'));
+      } else if (section == 5) {
+        slotChildren.add(slotGroupLabel('下午'));
+      } else if (section == 9) {
+        slotChildren.add(slotGroupLabel('晚上'));
+      } else {
+        slotChildren.add(
+          Divider(height: 1, thickness: 0.5, indent: 52, color: hairline),
+        );
+      }
+      slotChildren.add(
+        ListTile(
+          dense: true,
+          visualDensity: VisualDensity.compact,
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 14,
+            vertical: 0,
+          ),
+          key: ValueKey('slot-$section'),
+          leading: Container(
+            width: 26,
+            height: 26,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: slotBadgeBg,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Text(
+              '$section',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: slotInk,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+          title: Text(
+            '第 $section 节',
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+              color: slotInk,
+            ),
+          ),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                slot.timeRange,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: secondary,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+              const SizedBox(width: 6),
+              Icon(Icons.edit_outlined, size: 16, color: muted),
+            ],
+          ),
+          onTap: () => _editSlot(context, section, slot),
+        ),
+      );
+    }
+
     return SafeArea(
       bottom: false,
       child: ListView(
-        padding: EdgeInsets.fromLTRB(20, 16, 20, MediaQuery.paddingOf(context).bottom + 4),
+        padding: EdgeInsets.fromLTRB(
+          20,
+          16,
+          20,
+          MediaQuery.paddingOf(context).bottom + 4,
+        ),
         children: [
-          Text('设置', style: Theme.of(context).textTheme.headlineSmall),
+          Text('设置', style: theme.textTheme.headlineSmall),
           const SizedBox(height: 16),
           Card(
             child: Padding(
@@ -76,115 +183,262 @@ class SettingsScreen extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Row(children: [
-                    Icon(state.hasSession ? Icons.verified_user_outlined : Icons.lock_open_outlined),
-                    const SizedBox(width: 8),
-                    Expanded(child: Text(state.hasSession ? '教务会话已保存' : '尚未登录教务', style: Theme.of(context).textTheme.titleMedium)),
-                  ]),
+                  Row(
+                    children: [
+                      Icon(
+                        state.hasSession
+                            ? Icons.verified_user_outlined
+                            : Icons.lock_open_outlined,
+                        size: 20,
+                        color: slotInk,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          state.hasSession ? '教务会话已保存' : '尚未登录教务',
+                          style: theme.textTheme.titleMedium,
+                        ),
+                      ),
+                    ],
+                  ),
                   const SizedBox(height: 6),
-                  const Text('仅保存官方 WebView 登录后的 JSESSIONID 与 route 两个会话 Cookie；不保存学号、密码，不记录个人查询结果。'),
-                  const SizedBox(height: 12),
-                  const Text('清除会话 Cookie 会保留离线数据。换账号前请先选择“退出并清除本地缓存”。'),
-                  Wrap(spacing: 8, runSpacing: 8, children: [
-                    FilledButton.icon(key: const ValueKey('settings-login'), onPressed: () => openPortalLogin(context, state, showBack: state.hasSession), icon: const Icon(Icons.login_rounded), label: Text(state.hasSession ? '重新登录教务' : '登录教务')),
-                    OutlinedButton.icon(key: const ValueKey('settings-clear-session'), onPressed: state.hasSession ? () => state.clearSession() : null, icon: const Icon(Icons.logout_rounded), label: const Text('清除会话 Cookie')),
-                    TextButton(onPressed: state.hasSession || state.schedule != null || state.gradeMeta != null || state.examMeta != null ? () => _clearEverything(context) : null, child: const Text('退出并清除本地缓存')),
-                    TextButton(onPressed: state.hasSession && !state.busy ? () => openPortalLogin(context, state) : null, child: const Text('刷新全部数据')),
-                  ]),
+                  Text(
+                    state.hasSession
+                        ? '仅保存会话 Cookie，不存密码'
+                        : '登录后同步课表、成绩与考试',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      fontSize: 12.5,
+                      color: muted,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  FilledButton.icon(
+                    key: const ValueKey('settings-login'),
+                    onPressed: () => openPortalLogin(
+                      context,
+                      state,
+                      showBack: state.hasSession,
+                    ),
+                    icon: const Icon(Icons.login_rounded, size: 19),
+                    label: Text(state.hasSession ? '重新登录教务' : '登录教务'),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    alignment: WrapAlignment.start,
+                    children: [
+                      OutlinedButton.icon(
+                        key: const ValueKey('settings-clear-session'),
+                        style: OutlinedButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          minimumSize: const Size(0, 36),
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          textStyle: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        onPressed: state.hasSession
+                            ? () => state.clearSession()
+                            : null,
+                        icon: const Icon(Icons.logout_rounded, size: 15),
+                        label: const Text('清除会话 Cookie'),
+                      ),
+                      TextButton(
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          minimumSize: const Size(0, 36),
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          textStyle: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        onPressed: canClear
+                            ? () => _clearEverything(context)
+                            : null,
+                        child: const Text('退出并清除缓存'),
+                      ),
+                      TextButton(
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          minimumSize: const Size(0, 36),
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          textStyle: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        onPressed: state.hasSession && !state.busy
+                            ? () => openPortalLogin(context, state)
+                            : null,
+                        child: const Text('刷新全部数据'),
+                      ),
+                    ],
+                  ),
                 ],
               ),
             ),
           ),
           const SizedBox(height: 18),
           Card(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              SwitchListTile(
-                key: const ValueKey('exam-reminder-switch'),
-                title: const Text('考前提醒'),
-                subtitle: Text('仅使用最近同步的考试安排${state.examMeta == null ? '' : '\n${state.examMeta!.termLabel}'}'),
-                value: state.remindersEnabled,
-                onChanged: (value) => _configure(context, value, state.reminderDays),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                child: Wrap(spacing: 8, children: [
-                  for (final days in [1, 3, 7])
-                    ChoiceChip(
-                      label: Text('提前 $days 天'),
-                      selected: state.reminderDays == days,
-                      onSelected: !state.remindersEnabled ? null : (_) => _configure(context, true, days),
-                    ),
-                ]),
-              ),
-            ]),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SwitchListTile(
+                  key: const ValueKey('exam-reminder-switch'),
+                  title: const Text('考前提醒'),
+                  subtitle: Text(
+                    '仅使用最近同步的考试安排${state.examMeta == null ? '' : '\n${state.examMeta!.termLabel}'}',
+                    style: theme.textTheme.bodySmall?.copyWith(color: muted),
+                  ),
+                  value: state.remindersEnabled,
+                  onChanged: (value) =>
+                      _configure(context, value, state.reminderDays),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                  child: Wrap(
+                    spacing: 8,
+                    children: [
+                      for (final days in [1, 3, 7])
+                        ChoiceChip(
+                          label: Text(
+                            '提前 $days 天',
+                            style: const TextStyle(
+                              fontFeatures: [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                          selected: state.reminderDays == days,
+                          onSelected: !state.remindersEnabled
+                              ? null
+                              : (_) => _configure(context, true, days),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
           const SizedBox(height: 18),
           const AdSkipSettingsTile(),
-          const SizedBox(height: 18),
+          const SizedBox(height: 20),
           _section(context, '应用主题'),
           Card(
             child: Padding(
               padding: const EdgeInsets.all(12),
-              child: Wrap(spacing: 8, runSpacing: 8, children: [
-                for (final p in AppPalette.values)
-                  ChoiceChip(
-                    key: ValueKey('palette-${p.name}'),
-                    selected: state.palette == p,
-                    label: Text(p.label),
-                    avatar: CircleAvatar(backgroundColor: p.light.accent),
-                    onSelected: (_) => state.setPalette(p),
-                  ),
-              ]),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final p in AppPalette.values)
+                    ChoiceChip(
+                      key: ValueKey('palette-${p.name}'),
+                      selected: state.palette == p,
+                      label: Text(p.label),
+                      avatar: CircleAvatar(backgroundColor: p.light.accent),
+                      onSelected: (_) => state.setPalette(p),
+                    ),
+                ],
+              ),
             ),
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 20),
           _section(context, '课表小组件'),
           Card(
             child: ListTile(
               leading: const Icon(Icons.widgets_outlined),
               title: const Text('添加「今日课表」到桌面'),
-              subtitle: const Text('离线显示今日课程、教室与时间，点「刷新」重新读取本地课表缓存'),
-              trailing: FilledButton.tonal(key: const ValueKey('pin-schedule-widget'), onPressed: () => _pin(context), child: const Text('添加')),
+              subtitle: Text(
+                '桌面直接查看今日课程',
+                style: theme.textTheme.bodySmall?.copyWith(color: muted),
+              ),
+              trailing: FilledButton.tonal(
+                key: const ValueKey('pin-schedule-widget'),
+                onPressed: () => _pin(context),
+                child: const Text('添加'),
+              ),
             ),
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 20),
           _section(context, '作息时间（第 1–12 节）'),
           Card(
-            child: Column(children: [
-              for (final slot in state.slots)
-                ListTile(
-                  dense: true,
-                  key: ValueKey('slot-${slot.sections.first}'),
-                  leading: CircleAvatar(radius: 16, child: Text('${slot.sections.first}', style: const TextStyle(fontSize: 12))),
-                  title: Text('第 ${slot.sections.first} 节'),
-                  subtitle: Text(slot.timeRange),
-                  trailing: const Icon(Icons.edit_outlined, size: 19),
-                  onTap: () => _editSlot(context, slot.sections.first, slot),
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ...slotChildren,
+                Divider(height: 1, thickness: 0.5, color: hairline),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 2, 12, 6),
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton(
+                      onPressed: () async {
+                        final saved = await state.resetSlots();
+                        if (!saved && context.mounted) {
+                          showMessage(context, '作息未保存，请重试');
+                        }
+                      },
+                      child: const Text('恢复默认时间'),
+                    ),
+                  ),
                 ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-                child: Align(alignment: Alignment.centerRight, child: TextButton(onPressed: () async {
-                  final saved = await state.resetSlots();
-                  if (!saved && context.mounted) showMessage(context, '作息未保存，请重试');
-                }, child: const Text('恢复默认时间'))),
-              ),
-            ]),
+              ],
+            ),
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 20),
           _section(context, '校园入口'),
-          Card(child: ListTile(key: const ValueKey('settings-campus'), leading: const Icon(Icons.account_balance_outlined), title: const Text('校园'), subtitle: const Text('成绩、考试安排、易校园服务'), trailing: const Icon(Icons.chevron_right_rounded), onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => CampusScreen(state: state))))),
-          const SizedBox(height: 18),
+          Card(
+            child: ListTile(
+              key: const ValueKey('settings-campus'),
+              leading: const Icon(Icons.account_balance_outlined),
+              title: const Text('校园'),
+              subtitle: Text(
+                '成绩、考试安排、易校园服务',
+                style: theme.textTheme.bodySmall?.copyWith(color: muted),
+              ),
+              trailing: Icon(
+                Icons.chevron_right_rounded,
+                size: 18,
+                color: warm ? WarmPaper.inkMuted.withValues(alpha: 0.55) : muted,
+              ),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => CampusScreen(state: state),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 20),
           _section(context, '关于与开源'),
-          const Card(
+          Card(
             child: Padding(
-              padding: EdgeInsets.all(16),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('仁爱校园 1.0.0 · Android', style: TextStyle(fontWeight: FontWeight.w700)),
-                SizedBox(height: 8),
-                SelectableText('本项目基于 adnogpu/newclass（MIT License）二次开发，保留原作者 Copyright (c) 2026 adnogpu 声明与完整 MIT 许可文本。'),
-                SizedBox(height: 8),
-                SelectableText('天津仁爱学院一站式校园 App · 仅进行课表、成绩、考试等只读查询。'),
-              ]),
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    '仁爱校园 1.0.0 · Android',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontFeatures: [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  SelectableText(
+                    '本项目基于 adnogpu/newclass（MIT License）二次开发，保留原作者 Copyright (c) 2026 adnogpu 声明与完整 MIT 许可文本。',
+                    style: theme.textTheme.bodySmall?.copyWith(color: secondary),
+                  ),
+                  const SizedBox(height: 6),
+                  SelectableText(
+                    '天津仁爱学院一站式校园 App · 仅进行课表、成绩、考试等只读查询。',
+                    style: theme.textTheme.bodySmall?.copyWith(color: muted),
+                  ),
+                ],
+              ),
             ),
           ),
         ],
@@ -192,8 +446,22 @@ class SettingsScreen extends StatelessWidget {
     );
   }
 
-  Widget _section(BuildContext context, String title) => Padding(
-    padding: const EdgeInsets.only(left: 4, bottom: 8),
-    child: Text(title, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-  );
+  Widget _section(BuildContext context, String title) {
+    final theme = Theme.of(context);
+    final warm = isWarmToday(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 0, 4, 10),
+      child: Text(
+        title,
+        style: theme.textTheme.labelMedium?.copyWith(
+          fontSize: 13,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0.8,
+          color: warm
+              ? WarmPaper.inkSecondary
+              : theme.colorScheme.onSurfaceVariant,
+        ),
+      ),
+    );
+  }
 }

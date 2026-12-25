@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../../core/app_state.dart';
+import '../../core/ui/portal_widgets.dart';
+import '../../theme/palette.dart';
 import '../exams/exam_screen.dart';
 import '../grades/grades_screen.dart';
 import 'yixiaoyuan_shortcuts.dart';
@@ -11,34 +13,111 @@ class CampusScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    Widget portalCard({required Key key, required IconData icon, required String title, required String subtitle, required VoidCallback onTap}) => Card(
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final warm = isWarmToday(context);
+    final sectionStyle = theme.textTheme.labelMedium?.copyWith(
+      fontSize: 13,
+      fontWeight: FontWeight.w700,
+      letterSpacing: 0.8,
+      color: warm ? WarmPaper.inkSecondary : colors.onSurfaceVariant,
+    );
+
+    Widget portalCard({
+      required Key key,
+      required IconData icon,
+      required String title,
+      required String subtitle,
+      required Color badgeBg,
+      required Color badgeFg,
+      required VoidCallback onTap,
+    }) => Card(
       clipBehavior: Clip.antiAlias,
       child: ListTile(
         key: key,
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        leading: Container(width: 44, height: 44, decoration: BoxDecoration(color: colors.primaryContainer, borderRadius: BorderRadius.circular(14)), child: Icon(icon, color: colors.onPrimaryContainer)),
-        title: Text(title, style: Theme.of(context).textTheme.titleMedium),
-        subtitle: Text(subtitle),
-        trailing: const Icon(Icons.chevron_right_rounded),
+        leading: Container(
+          width: 36,
+          height: 36,
+          decoration: BoxDecoration(
+            color: badgeBg,
+            borderRadius: BorderRadius.circular(11),
+            border: Border.all(
+              color: badgeFg.withValues(alpha: 0.14),
+              width: 0.6,
+            ),
+          ),
+          child: Icon(icon, size: 19, color: badgeFg),
+        ),
+        title: Text(
+          title,
+          style: theme.textTheme.titleMedium?.copyWith(
+            color: warm ? WarmPaper.ink : colors.onSurface,
+          ),
+        ),
+        subtitle: Text(
+          subtitle,
+          style: theme.textTheme.bodySmall?.copyWith(
+            fontSize: 12.5,
+            color: warm ? WarmPaper.inkMuted : colors.onSurfaceVariant,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+        trailing: Icon(
+          Icons.chevron_right_rounded,
+          size: 18,
+          color: warm
+              ? WarmPaper.inkMuted.withValues(alpha: 0.55)
+              : colors.onSurfaceVariant,
+        ),
         onTap: onTap,
       ),
     );
+
     return SafeArea(
       bottom: false,
       child: ListView(
-        padding: EdgeInsets.fromLTRB(20, 16, 20, MediaQuery.paddingOf(context).bottom + 4),
+        padding: EdgeInsets.fromLTRB(
+          20,
+          16,
+          20,
+          MediaQuery.paddingOf(context).bottom + 4,
+        ),
         children: [
-          Text('校园', style: Theme.of(context).textTheme.headlineSmall),
+          Text('校园', style: theme.textTheme.headlineSmall),
           const SizedBox(height: 20),
-          Text('教务查询', style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 8),
-          portalCard(key: const ValueKey('open-grades'), icon: Icons.assessment_outlined, title: '成绩查询', subtitle: state.gradeMeta?.termLabel ?? state.defaultSemester.label, onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => GradesScreen(state: state)))),
-          const SizedBox(height: 8),
-          portalCard(key: const ValueKey('open-exams'), icon: Icons.event_note_outlined, title: '考试安排', subtitle: state.examMeta?.termLabel ?? state.defaultSemester.label, onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => ExamScreen(state: state)))),
-          const SizedBox(height: 22),
-          Text('校园生活', style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 8),
+          Text('教务查询', style: sectionStyle),
+          const SizedBox(height: 10),
+          portalCard(
+            key: const ValueKey('open-grades'),
+            icon: Icons.assessment_outlined,
+            title: '成绩查询',
+            subtitle: state.gradeMeta?.termLabel ?? state.defaultSemester.label,
+            badgeBg: warm ? const Color(0xFFF2ECE1) : colors.primaryContainer,
+            badgeFg: warm ? const Color(0xFF7A5C38) : colors.onPrimaryContainer,
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute<void>(builder: (_) => GradesScreen(state: state)),
+            ),
+          ),
+          const SizedBox(height: 10),
+          portalCard(
+            key: const ValueKey('open-exams'),
+            icon: Icons.event_note_outlined,
+            title: '考试安排',
+            subtitle: state.examMeta?.termLabel ?? state.defaultSemester.label,
+            badgeBg: warm
+                ? WarmPaper.examBackground
+                : colors.primaryContainer,
+            badgeFg: warm ? WarmPaper.exam : colors.onPrimaryContainer,
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute<void>(builder: (_) => ExamScreen(state: state)),
+            ),
+          ),
+          const SizedBox(height: 20),
+          Text('校园生活', style: sectionStyle),
+          const SizedBox(height: 10),
           const YixiaoyuanShortcuts(),
         ],
       ),

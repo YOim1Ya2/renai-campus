@@ -1,11 +1,14 @@
 import 'package:flutter/widgets.dart';
 
+import '../../theme/palette.dart';
 import '../platform/assist_bridge.dart';
 import 'actions.dart';
 
-const assistPaper = Color(0xFFF7F5F0);
-const assistCard = Color(0xFFFDFBF7);
-const assistInk = Color(0xFF1B1A18);
+// Kept exported for compatibility with protected callers (e.g. water_code_action.dart),
+// harmonized with WarmPaper tokens.
+const assistPaper = Color(0xFFF6F5F0);
+const assistCard = WarmPaper.card;
+const assistInk = WarmPaper.ink;
 
 Future<void> openAssistSettings(
   BuildContext context,

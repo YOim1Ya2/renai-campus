@@ -6,11 +6,7 @@ import 'package:flutter/services.dart';
 import '../../core/platform/external_app_launcher.dart';
 import '../../core/ui/actions.dart';
 import '../../core/ui/portal_widgets.dart';
-
-const _paper = Color(0xFFFCFBF8);
-const _ink = Color(0xFF181816);
-const _muted = Color(0xFF6E6C66);
-const _line = BorderSide(color: Color(0xFFE5E2D9));
+import '../../theme/palette.dart';
 
 class YixiaoyuanShortcuts extends StatefulWidget {
   const YixiaoyuanShortcuts({
@@ -43,14 +39,16 @@ class _YixiaoyuanShortcutsState extends State<YixiaoyuanShortcuts> {
         case LaunchResult.failed:
           showMessage(context, '暂时无法打开易校园，请稍后重试');
         case LaunchResult.notInstalled:
+          final warm = isWarmToday(context);
+          final colors = Theme.of(context).colorScheme;
           final install = await showModalBottomSheet<bool>(
             context: context,
-            backgroundColor: _paper,
+            backgroundColor: warm ? WarmPaper.card : colors.surface,
+            showDragHandle: false,
             isScrollControlled: true,
             useSafeArea: true,
             shape: const RoundedRectangleBorder(
-              side: _line,
-              borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+              borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
             ),
             builder: (_) => const _InstallSheet(),
           );
@@ -124,17 +122,16 @@ class _Shortcut extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final warm = isWarmToday(context);
     final colors = Theme.of(context).colorScheme;
     final foreground = primary
-        ? _paper
-        : today
-        ? colors.onSurface
-        : _ink;
+        ? (today || warm ? WarmPaper.card : colors.onPrimary)
+        : (warm ? WarmPaper.ink : colors.onSurface);
     final secondary = primary
-        ? const Color(0xFFD7D4CB)
-        : today
-        ? colors.onSurfaceVariant
-        : _muted;
+        ? (today || warm
+              ? const Color(0xFFD7D4CB)
+              : colors.onPrimary.withValues(alpha: 0.72))
+        : (warm ? WarmPaper.inkMuted : colors.onSurfaceVariant);
     final content = Padding(
       padding: EdgeInsets.symmetric(horizontal: 14, vertical: today ? 12 : 14),
       child: Column(
@@ -167,10 +164,14 @@ class _Shortcut extends StatelessWidget {
       ),
     );
     if (today) return TodayCard(payment: primary, onTap: onTap, child: content);
+    final cardColor = primary
+        ? (warm ? WarmPaper.ink : colors.primary)
+        : (warm ? WarmPaper.card : colors.surfaceContainerLowest);
+    final border = warm ? WarmPaper.border : colors.outlineVariant;
     return Material(
-      color: primary ? _ink : _paper,
+      color: cardColor,
       shape: RoundedRectangleBorder(
-        side: primary ? BorderSide.none : _line,
+        side: primary ? BorderSide.none : BorderSide(color: border, width: 0.85),
         borderRadius: BorderRadius.circular(18),
       ),
       clipBehavior: Clip.antiAlias,
@@ -213,34 +214,52 @@ class _InstallSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final warm = isWarmToday(context);
+    final colors = Theme.of(context).colorScheme;
+    final ink = warm ? WarmPaper.ink : colors.onSurface;
+    final muted = warm ? WarmPaper.inkMuted : colors.onSurfaceVariant;
+    final surface = warm ? WarmPaper.card : colors.surface;
     return SafeArea(
       top: false,
       child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(24, 28, 24, 12),
+        padding: const EdgeInsets.fromLTRB(24, 12, 24, 12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text(
+            Center(
+              child: Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: warm
+                      ? WarmPaper.inkMuted.withValues(alpha: 0.35)
+                      : colors.outlineVariant,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+              ),
+            ),
+            const SizedBox(height: 20),
+            Text(
               '未检测到易校园',
               style: TextStyle(
                 fontSize: 20,
                 fontWeight: FontWeight.w600,
-                color: _ink,
+                color: ink,
               ),
             ),
             const SizedBox(height: 8),
-            const Text(
+            Text(
               '付款码与宿舍电费需通过易校园使用',
-              style: TextStyle(fontSize: 14, height: 1.5, color: _muted),
+              style: TextStyle(fontSize: 14, height: 1.5, color: muted),
             ),
             const SizedBox(height: 24),
             FilledButton(
               style: FilledButton.styleFrom(
-                backgroundColor: _ink,
-                foregroundColor: _paper,
-                minimumSize: const Size(0, 48),
+                backgroundColor: warm ? WarmPaper.ink : colors.primary,
+                foregroundColor: warm ? surface : colors.onPrimary,
+                minimumSize: const Size(0, 50),
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(24),
                 ),
               ),
               onPressed: () => Navigator.pop(context, true),
@@ -248,7 +267,7 @@ class _InstallSheet extends StatelessWidget {
             ),
             const SizedBox(height: 4),
             TextButton(
-              style: TextButton.styleFrom(foregroundColor: _muted),
+              style: TextButton.styleFrom(foregroundColor: muted),
               onPressed: () => Navigator.pop(context, false),
               child: const Text('暂不安装'),
             ),
