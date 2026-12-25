@@ -9,7 +9,7 @@ import 'package:flutter/widgets.dart';
 const _ink = Color(0xFF181816);
 const _pill = BorderRadius.all(Radius.circular(55));
 const _trackTime = Duration(milliseconds: 65);
-const _muted = Color(0xFF6E6C66);
+const _muted = Color(0xFF7A7770);
 
 class PrismLiquidDock extends StatefulWidget {
   const PrismLiquidDock({
@@ -171,8 +171,8 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
           borderRadius: _pill,
           boxShadow: [
             BoxShadow(
-              color: Color(0x16181816),
-              blurRadius: 24,
+              color: Color(0x14181816),
+              blurRadius: 22,
               offset: Offset(0, 8),
             ),
           ],
@@ -185,10 +185,18 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
             ClipRRect(
               borderRadius: _pill,
               child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+                filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
                 child: const CustomPaint(
                   foregroundPainter: _Rim(),
-                  child: ColoredBox(color: Color(0xF3FCFBF8)),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [Color(0xD2FCFBF8), Color(0xBFF6F3EC)],
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -335,9 +343,9 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
                     .clamp(maxScaleFactor: 1.3),
                 style: TextStyle(
                   color: color,
-                  fontSize: 10,
+                  fontSize: selected ? 10.5 : 10,
                   height: 1.2,
-                  fontWeight: FontWeight.w500,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
                 ),
               ),
             ),
@@ -354,9 +362,19 @@ class _Glass extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Color tone(double alpha) => Color.lerp(
-      const Color(0xCCEAE8E1),
-      const Color(0xFFFFFFFF).withValues(alpha: alpha),
+    final top = Color.lerp(
+      const Color(0xD9F4F2EC),
+      const Color(0xFFFFFFFF).withValues(alpha: .78),
+      blend,
+    )!;
+    final mid = Color.lerp(
+      const Color(0xBDEAE8E1),
+      const Color(0xFFFFFFFF).withValues(alpha: .42),
+      blend,
+    )!;
+    final bottom = Color.lerp(
+      const Color(0xBDEAE8E1),
+      const Color(0xFFFFFFFF).withValues(alpha: .65),
       blend,
     )!;
     return DecoratedBox(
@@ -365,7 +383,7 @@ class _Glass extends StatelessWidget {
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [tone(.78), tone(.42), tone(.65)],
+          colors: [top, mid, bottom],
         ),
         boxShadow: [
           BoxShadow(
@@ -388,7 +406,7 @@ class _Rim extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final rect = Offset.zero & size;
     final colors = blend == null
-        ? const [Color(0xE6FFFFFF), Color(0xFFDDD9CE)]
+        ? const [Color(0xF2FFFFFF), Color(0xCCDDD9CE)]
         : [
             Color.lerp(
               const Color(0xAAFFFFFF),

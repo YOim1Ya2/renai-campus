@@ -182,7 +182,9 @@ abstract final class AppTheme {
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(warm ? 18 : 22),
-          side: warm ? BorderSide(color: colors.outlineVariant) : BorderSide.none,
+          side: warm
+              ? BorderSide(color: colors.outlineVariant, width: 0.85)
+              : BorderSide.none,
         ),
         shadowColor: warm ? Colors.transparent : colors.shadow.withValues(alpha: .18),
         elevation: warm ? 0 : 2,

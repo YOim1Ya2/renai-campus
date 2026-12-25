@@ -11,12 +11,14 @@ class TodayCard extends StatefulWidget {
     super.key,
     this.tapKey,
     this.payment = false,
+    this.compact = false,
     required this.onTap,
     required this.child,
   });
 
   final Key? tapKey;
   final bool payment;
+  final bool compact;
   final VoidCallback onTap;
   final Widget child;
 
@@ -42,33 +44,50 @@ class _TodayCardState extends State<TodayCard> {
     );
     Widget surface;
     if (paper) {
+      final decoration = widget.compact
+          ? const BoxDecoration(
+              borderRadius: radius,
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [Color(0xFFFCFBF8), Color(0xFFF8F5EE)],
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: Color(0x08181816),
+                  blurRadius: 8,
+                  offset: Offset(0, 2),
+                ),
+              ],
+            )
+          : const BoxDecoration(
+              borderRadius: radius,
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [Color(0xFFFFFEFC), Color(0xFFFAF7F0)],
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: Color(0x0B181816),
+                  blurRadius: 14,
+                  offset: Offset(0, 4),
+                ),
+                BoxShadow(
+                  color: Color(0x06181816),
+                  blurRadius: 2,
+                  offset: Offset(0, 1),
+                ),
+              ],
+            );
+      final side = widget.compact
+          ? const BorderSide(color: Color(0x12181816), width: 0.8)
+          : const BorderSide(color: WarmPaper.hairline, width: 0.9);
       surface = DecoratedBox(
-        decoration: const BoxDecoration(
-          borderRadius: radius,
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [Color(0xFFFFFEFC), Color(0xFFFAF7F0)],
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: Color(0x0A181816),
-              blurRadius: 12,
-              offset: Offset(0, 3),
-            ),
-            BoxShadow(
-              color: Color(0x06181816),
-              blurRadius: 2,
-              offset: Offset(0, 1),
-            ),
-          ],
-        ),
+        decoration: decoration,
         child: Material(
           type: MaterialType.transparency,
-          shape: const RoundedRectangleBorder(
-            borderRadius: radius,
-            side: BorderSide(color: Color(0x0F181816)),
-          ),
+          shape: RoundedRectangleBorder(borderRadius: radius, side: side),
           clipBehavior: Clip.antiAlias,
           child: tap,
         ),

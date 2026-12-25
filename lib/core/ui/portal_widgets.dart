@@ -29,7 +29,12 @@ class PortalPageHeader extends StatelessWidget {
                 children: [
                   Text(title, style: Theme.of(context).textTheme.headlineSmall),
                   if (!alignRefreshToTitle && subtitle != null)
-                    Text(subtitle!, style: Theme.of(context).textTheme.bodySmall),
+                    Text(
+                      subtitle!,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -44,7 +49,12 @@ class PortalPageHeader extends StatelessWidget {
           ],
         ),
         if (alignRefreshToTitle && subtitle != null)
-          Text(subtitle!, style: Theme.of(context).textTheme.bodySmall),
+          Text(
+            subtitle!,
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
       ],
     ),
   );

@@ -121,8 +121,8 @@ class _ExamBadge extends StatelessWidget {
     }
     return _Badge(
       label,
-      soon ? const Color(0xFFA8502A) : const Color(0xFF5E5A53),
-      soon ? const Color(0xFFF6EAE1) : const Color(0xFFEFECE5),
+      soon ? const Color(0xFFA8502A) : WarmPaper.inkSecondary,
+      soon ? const Color(0xFFF6EAE1) : WarmPaper.groove,
     );
   }
 }
@@ -171,14 +171,18 @@ class _Badge extends StatelessWidget {
   Widget build(BuildContext context) => DecoratedBox(
     decoration: BoxDecoration(
       color: background,
-      borderRadius: BorderRadius.circular(20),
+      borderRadius: BorderRadius.circular(999),
     ),
     child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       child: Text(
         label,
-        style: Theme.of(context).textTheme.labelMedium
-            ?.copyWith(color: foreground, fontWeight: FontWeight.w700),
+        style: Theme.of(context).textTheme.labelMedium?.copyWith(
+          color: foreground,
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+          height: 1.15,
+        ),
       ),
     ),
   );
@@ -204,62 +208,119 @@ class _SummaryCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final muted = theme.colorScheme.onSurfaceVariant;
-    Widget detail(IconData icon, String value, {int lines = 2}) => Padding(
-      padding: const EdgeInsets.only(top: 5),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, size: 15, color: muted),
-          const SizedBox(width: 5),
-          Expanded(
-            child: Text(
-              value,
-              maxLines: lines,
-              overflow: TextOverflow.ellipsis,
-            ),
+    final warm = isWarmToday(context);
+    final titleColor = warm ? WarmPaper.ink : theme.colorScheme.onSurface;
+    final timeColor = warm
+        ? WarmPaper.inkSecondary
+        : theme.colorScheme.onSurfaceVariant;
+    final muted = warm
+        ? WarmPaper.inkMuted
+        : theme.colorScheme.onSurfaceVariant;
+    final hasRoom = room != null && room!.trim().isNotEmpty;
+    final hasMeta = time != null || hasRoom;
+
+    Widget detail(
+      IconData icon,
+      String value, {
+      required TextStyle style,
+      int lines = 2,
+    }) => Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 1),
+          child: Icon(icon, size: 14, color: muted),
+        ),
+        const SizedBox(width: 5),
+        Expanded(
+          child: Text(
+            value,
+            maxLines: lines,
+            overflow: TextOverflow.ellipsis,
+            style: style,
           ),
-        ],
-      ),
+        ),
+      ],
     );
 
     return TodayCard(
       onTap: onTap,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        child: DefaultTextStyle(
-          style: theme.textTheme.bodySmall!.copyWith(color: muted),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 26),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: heading,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 24),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: heading,
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 4),
-                    Icon(Icons.chevron_right_rounded, size: 18, color: muted),
+                      const SizedBox(width: 4),
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        size: 18,
+                        color: muted,
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    color: titleColor,
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w700,
+                    height: 1.25,
+                  ),
+                ),
+              ],
+            ),
+            if (hasMeta)
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (time != null)
+                      detail(
+                        Icons.schedule_outlined,
+                        time!,
+                        lines: timeLines,
+                        style: theme.textTheme.bodySmall!.copyWith(
+                          color: timeColor,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          height: 1.25,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    if (time != null && hasRoom) const SizedBox(height: 4),
+                    if (hasRoom)
+                      detail(
+                        Icons.location_on_outlined,
+                        room!,
+                        style: theme.textTheme.bodySmall!.copyWith(
+                          color: muted,
+                          fontSize: 11.5,
+                          height: 1.25,
+                        ),
+                      ),
                   ],
                 ),
               ),
-              const SizedBox(height: 6),
-              Text(
-                title,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.titleMedium,
-              ),
-              if (time != null)
-                detail(Icons.schedule_outlined, time!, lines: timeLines),
-              if (room != null && room!.trim().isNotEmpty)
-                detail(Icons.location_on_outlined, room!),
-            ],
-          ),
+          ],
         ),
       ),
     );
@@ -297,17 +358,24 @@ class _CampusGrid extends StatelessWidget {
           painter.dispose();
           final arrow = available >= 28 + 10 + 16;
           final compact = available < 28 + 10;
+          final iconColor = warm
+              ? Color(foreground)
+              : colors.onPrimaryContainer;
           final badge = Container(
             width: 36,
             height: 36,
             decoration: BoxDecoration(
               color: warm ? Color(background) : colors.primaryContainer,
               borderRadius: BorderRadius.circular(11),
+              border: Border.all(
+                color: iconColor.withValues(alpha: 0.14),
+                width: 0.6,
+              ),
             ),
             child: Icon(
               icon,
-              size: 20,
-              color: warm ? Color(foreground) : colors.onPrimaryContainer,
+              size: 19,
+              color: iconColor,
             ),
           );
           final label = Text(title, style: style);
@@ -315,6 +383,7 @@ class _CampusGrid extends StatelessWidget {
               width <
               16 + 36 + 6 + 2 * MediaQuery.textScalerOf(context).scale(15);
           return TodayCard(
+            compact: true,
             tapKey: key,
             onTap: onTap,
             child: Padding(
@@ -350,7 +419,9 @@ class _CampusGrid extends StatelessWidget {
                             child: Icon(
                               Icons.chevron_right_rounded,
                               size: 16,
-                              color: colors.onSurface.withValues(alpha: .26),
+                              color: warm
+                                  ? WarmPaper.inkMuted.withValues(alpha: 0.55)
+                                  : colors.onSurface.withValues(alpha: .26),
                             ),
                           ),
                       ],

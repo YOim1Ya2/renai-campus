@@ -27,6 +27,12 @@ abstract final class WarmPaper {
   static const lessonBackground = Color(0xFFE7F3EC);
   static const exam = Color(0xFFC2410C);
   static const examBackground = Color(0xFFF9ECE6);
+  static const Color groove = Color(0xFFEFECE5);
+  static const Color ink = Color(0xFF181816);
+  static const Color inkSecondary = Color(0xFF5E5B55);
+  static const Color inkMuted = Color(0xFF8E8A82);
+  static const Color hairline = Color(0x14181816);
+  static const Color topHighlight = Color(0xCCFFFFFF);
 }
 
 const _monoDark = PaletteColors(

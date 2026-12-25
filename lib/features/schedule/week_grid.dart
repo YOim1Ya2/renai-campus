@@ -3,6 +3,45 @@ part of 'timetable_screen.dart';
 const _axisWidth = 40.0;
 const _figures = [FontFeature.tabularFigures()];
 
+int? _todayColumnIndex(List<DateTime>? dates, DateTime now, bool isCurrentWeek) {
+  if (dates != null) {
+    for (var i = 0; i < dates.length && i < 7; i++) {
+      if (DateUtils.isSameDay(dates[i], now)) return i;
+    }
+    return null;
+  }
+  return isCurrentWeek ? now.weekday - 1 : null;
+}
+
+bool _isCourseOngoing(
+  Course course,
+  List<ScheduleSlot> slots,
+  DateTime now,
+  int? todayIndex,
+) {
+  if (todayIndex == null || course.day != todayIndex + 1) return false;
+  final candidate = ScheduleSlot.rangeFor(slots, course.sections);
+  final raw = candidate.isNotEmpty ? candidate : course.timeRange;
+  final parts = raw.split('-');
+  if (parts.length != 2) return false;
+  final start = _minutesOfDay(parts.first.trim());
+  final end = _minutesOfDay(parts.last.trim());
+  if (start == null || end == null || start >= end) return false;
+  final current = now.hour * 60 + now.minute;
+  return current >= start && current < end;
+}
+
+int? _minutesOfDay(String hhmm) {
+  final parts = hhmm.split(':');
+  if (parts.length != 2) return null;
+  final h = int.tryParse(parts[0]);
+  final m = int.tryParse(parts[1]);
+  if (h == null || m == null || h < 0 || h > 23 || m < 0 || m > 59) {
+    return null;
+  }
+  return h * 60 + m;
+}
+
 class _WeekHeader extends StatelessWidget {
   const _WeekHeader({
     required this.dates,
@@ -88,7 +127,7 @@ class _WeekHeader extends StatelessWidget {
             decoration: today
                 ? BoxDecoration(
                     color: _ink,
-                    borderRadius: BorderRadius.circular(6),
+                    borderRadius: BorderRadius.circular(7),
                   )
                 : null,
             child: Text(
@@ -235,12 +274,16 @@ class _WeekGrid extends StatelessWidget {
     required this.courses,
     required this.slots,
     required this.bottom,
+    required this.todayIndex,
+    required this.now,
     required this.onCourse,
   });
 
   final List<Course> courses;
   final List<ScheduleSlot> slots;
   final double bottom;
+  final int? todayIndex;
+  final DateTime now;
   final ValueChanged<Course> onCourse;
 
   @override
@@ -257,7 +300,7 @@ class _WeekGrid extends StatelessWidget {
           child: SizedBox(
             height: rows * CourseBlock.rowHeight,
             child: CustomPaint(
-              painter: const _GridLines(),
+              painter: _GridLines(todayIndex: todayIndex),
               child: Stack(
                 fit: StackFit.expand,
                 children: [
@@ -290,6 +333,12 @@ class _WeekGrid extends StatelessWidget {
                       height: block.height,
                       child: _CourseTile(
                         block: block,
+                        ongoing: _isCourseOngoing(
+                          block.course,
+                          slots,
+                          now,
+                          todayIndex,
+                        ),
                         onTap: () => onCourse(block.course),
                       ),
                     ),
@@ -361,8 +410,13 @@ class _Period extends StatelessWidget {
 }
 
 class _CourseTile extends StatelessWidget {
-  const _CourseTile({required this.block, required this.onTap});
+  const _CourseTile({
+    required this.block,
+    required this.ongoing,
+    required this.onTap,
+  });
   final CourseBlock block;
+  final bool ongoing;
   final VoidCallback onTap;
 
   @override
@@ -371,6 +425,7 @@ class _CourseTile extends StatelessWidget {
     final colors =
         coursePalette.where((c) => c.stripe == course.colorValue).firstOrNull ??
         colorsForCourse(course.name);
+    final stripe = Color(colors.stripe);
     final ink = Color(colors.ink);
     final room = course.room.trim();
     final roomLines = room.isEmpty
@@ -382,77 +437,117 @@ class _CourseTile extends StatelessWidget {
       1,
       6,
     );
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ColoredBox(
+          color: stripe,
+          child: const SizedBox(height: 2.5),
+        ),
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
+            child: MediaQuery.withClampedTextScaling(
+              maxScaleFactor: 1,
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Flexible(
+                    child: Text(
+                      course.name,
+                      textAlign: TextAlign.center,
+                      maxLines: maxLines,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: ink,
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                        height: 1.2,
+                      ),
+                    ),
+                  ),
+                  if (room.isNotEmpty) ...[
+                    const SizedBox(height: 3),
+                    Text(
+                      '@$room',
+                      textAlign: TextAlign.center,
+                      maxLines: roomLines,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: ink.withValues(alpha: 0.88),
+                        fontSize: 9.5,
+                        height: 1.2,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
     return Material(
       color: Color(colors.paper),
-      borderRadius: BorderRadius.circular(7),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(8),
+        side: BorderSide(
+          color: stripe.withValues(alpha: ongoing ? 0.85 : 0.28),
+          width: ongoing ? 1.25 : 0.6,
+        ),
+      ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            ColoredBox(
-              color: Color(colors.stripe),
-              child: const SizedBox(height: 3.5),
-            ),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
-                child: MediaQuery.withClampedTextScaling(
-                  maxScaleFactor: 1,
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Flexible(
-                        child: Text(
-                          course.name,
-                          textAlign: TextAlign.center,
-                          maxLines: maxLines,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: ink,
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w700,
-                            height: 1.2,
-                          ),
+        child: ongoing
+            ? Stack(
+                fit: StackFit.expand,
+                children: [
+                  content,
+                  Positioned(
+                    top: 5,
+                    right: 4,
+                    child: IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: stripe,
+                          shape: BoxShape.circle,
                         ),
+                        child: const SizedBox.square(dimension: 5),
                       ),
-                      if (room.isNotEmpty) ...[
-                        const SizedBox(height: 3),
-                        Text(
-                          '@$room',
-                          textAlign: TextAlign.center,
-                          maxLines: roomLines,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: ink.withValues(alpha: 0.88),
-                            fontSize: 9.5,
-                            height: 1.2,
-                          ),
-                        ),
-                      ],
-                    ],
+                    ),
                   ),
-                ),
-              ),
-            ),
-          ],
-        ),
+                ],
+              )
+            : content,
       ),
     );
   }
 }
 
 class _GridLines extends CustomPainter {
-  const _GridLines();
+  const _GridLines({this.todayIndex});
+  final int? todayIndex;
 
   @override
   void paint(Canvas canvas, Size size) {
+    final colWidth = (size.width - _axisWidth) / 7;
+    if (todayIndex != null && todayIndex! >= 0 && todayIndex! < 7) {
+      canvas.drawRect(
+        Rect.fromLTWH(
+          _axisWidth + todayIndex! * colWidth,
+          0,
+          colWidth,
+          size.height,
+        ),
+        Paint()..color = WarmPaper.groove.withValues(alpha: 0.55),
+      );
+    }
     final pen = Paint()
       ..strokeWidth = 0.5
       ..color = _line.withValues(alpha: 0.75);
     for (var i = 0; i < 7; i++) {
-      final x = _axisWidth + i * (size.width - _axisWidth) / 7;
+      final x = _axisWidth + i * colWidth;
       canvas.drawLine(Offset(x, 0), Offset(x, size.height), pen);
     }
     for (
@@ -465,5 +560,6 @@ class _GridLines extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_GridLines oldDelegate) => false;
+  bool shouldRepaint(_GridLines oldDelegate) =>
+      oldDelegate.todayIndex != todayIndex;
 }

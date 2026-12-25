@@ -9,6 +9,7 @@ import '../../core/models/schedule_data.dart';
 import '../../core/semester.dart';
 import '../../core/ui/actions.dart';
 import '../../core/ui/portal_widgets.dart';
+import '../../theme/palette.dart';
 import 'week_grid_layout.dart';
 
 part 'week_grid.dart';
@@ -516,24 +517,36 @@ class _TimetableScreenState extends State<TimetableScreen> {
                   week: week,
                   count: maxWeek,
                   onSelect: _selectWeek,
-                  buildWeek: (pageWeek) => Column(
-                    key: ValueKey('schedule-page-$pageWeek'),
-                    children: [
-                      _WeekHeader(
-                        dates: state.calendar?.dates(pageWeek),
-                        now: state.now(),
-                        isCurrentWeek: pageWeek == state.currentWeek,
-                      ),
-                      Expanded(
-                        child: _WeekGrid(
-                          courses: schedule.coursesFor(week: pageWeek),
-                          slots: state.slots,
-                          bottom: bottom,
-                          onCourse: (course) => _showCourse(course, pageWeek),
+                  buildWeek: (pageWeek) {
+                    final dates = state.calendar?.dates(pageWeek);
+                    final now = state.now();
+                    final isCurrentWeek = pageWeek == state.currentWeek;
+                    final todayIndex = _todayColumnIndex(
+                      dates,
+                      now,
+                      isCurrentWeek,
+                    );
+                    return Column(
+                      key: ValueKey('schedule-page-$pageWeek'),
+                      children: [
+                        _WeekHeader(
+                          dates: dates,
+                          now: now,
+                          isCurrentWeek: isCurrentWeek,
                         ),
-                      ),
-                    ],
-                  ),
+                        Expanded(
+                          child: _WeekGrid(
+                            courses: schedule.coursesFor(week: pageWeek),
+                            slots: state.slots,
+                            bottom: bottom,
+                            todayIndex: todayIndex,
+                            now: now,
+                            onCourse: (course) => _showCourse(course, pageWeek),
+                          ),
+                        ),
+                      ],
+                    );
+                  },
                 ),
               ),
           ],
