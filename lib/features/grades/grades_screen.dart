@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../../core/app_state.dart';
 import '../../core/semester.dart';
 import '../../core/ui/actions.dart';
+import '../../core/ui/dot_matrix_loader.dart';
+import '../../core/ui/paper_haptics.dart';
 import '../../core/ui/portal_widgets.dart';
 import '../../theme/palette.dart';
 
@@ -57,7 +59,10 @@ class GradesScreen extends StatelessWidget {
               onChanged: state.busy
                   ? null
                   : (value) {
-                      if (value != null) _select(context, value);
+                      if (value != null) {
+                        PaperHaptics.tick();
+                        _select(context, value);
+                      }
                     },
             ),
           ),
@@ -88,13 +93,21 @@ class GradesScreen extends StatelessWidget {
                   ),
                   onPressed: state.busy
                       ? null
-                      : () => runPortalAction(
-                          context,
-                          state,
-                          state.refreshGrades,
-                          success: '成绩已刷新',
-                        ),
-                  icon: const Icon(Icons.refresh_rounded, size: 17),
+                      : () {
+                          PaperHaptics.tap();
+                          runPortalAction(
+                            context,
+                            state,
+                            state.refreshGrades,
+                            success: '成绩已刷新',
+                          );
+                        },
+                  icon: state.busy
+                      ? DotMatrixLoader(
+                          size: 16,
+                          color: warm ? WarmPaper.ink : colors.primary,
+                        )
+                      : const Icon(Icons.refresh_rounded, size: 17),
                   label: const Text('刷新'),
                 ),
               ],

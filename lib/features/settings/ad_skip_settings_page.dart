@@ -140,6 +140,7 @@ class _PageState extends State<AdSkipSettingsPage>
 
   Future<void> _toggle(bool value) async {
     if (saving) return;
+    PaperHaptics.tick();
     revision++;
     setState(() => pending = value);
     try {
@@ -211,12 +212,9 @@ class _PageState extends State<AdSkipSettingsPage>
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          SizedBox.square(
-                            dimension: 18,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: warm ? WarmPaper.ink : colors.primary,
-                            ),
+                          DotMatrixLoader(
+                            size: 22,
+                            color: warm ? WarmPaper.ink : colors.primary,
                           ),
                           const SizedBox(width: 10),
                           Text(
@@ -482,12 +480,9 @@ class _AppsState extends State<_AppList> {
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    SizedBox.square(
-                      dimension: 16,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: warm ? WarmPaper.ink : colors.primary,
-                      ),
+                    DotMatrixLoader(
+                      size: 22,
+                      color: warm ? WarmPaper.ink : colors.primary,
                     ),
                     const SizedBox(width: 10),
                     Text(

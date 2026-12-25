@@ -9,7 +9,11 @@ class WarmFadePageTransitionsBuilder extends PageTransitionsBuilder {
   // until its reverse animation finishes.
   @override
   Duration get transitionDuration =>
-      disableAnimations ? Duration.zero : const Duration(milliseconds: 160);
+      disableAnimations ? Duration.zero : const Duration(milliseconds: 220);
+
+  @override
+  Duration get reverseTransitionDuration =>
+      disableAnimations ? Duration.zero : const Duration(milliseconds: 170);
 
   @override
   Widget buildTransitions<T>(
@@ -45,7 +49,7 @@ class _WarmFadeTransitionState extends State<WarmFadeTransition> {
 
   CurvedAnimation _curve() => CurvedAnimation(
     parent: widget.animation,
-    curve: Curves.easeOutCubic,
+    curve: const Cubic(0.22, 1.0, 0.36, 1.0),
     reverseCurve: Curves.easeInCubic,
   );
 
@@ -67,6 +71,13 @@ class _WarmFadeTransitionState extends State<WarmFadeTransition> {
   @override
   Widget build(BuildContext context) => FadeTransition(
     opacity: _progress,
-    child: widget.child,
+    child: AnimatedBuilder(
+      animation: _progress,
+      child: widget.child,
+      builder: (context, child) => Transform.translate(
+        offset: Offset(0, 10.0 * (1.0 - _progress.value)),
+        child: child,
+      ),
+    ),
   );
 }

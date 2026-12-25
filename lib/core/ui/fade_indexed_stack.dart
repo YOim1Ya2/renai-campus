@@ -7,7 +7,7 @@ class FadeIndexedStack extends StatefulWidget {
     required this.index,
     required this.children,
     this.duration = const Duration(milliseconds: 160),
-    this.curve = Curves.easeOutCubic,
+    this.curve = const Cubic(0.22, 1.0, 0.36, 1.0),
   }) : assert(index >= 0);
 
   final int index;
@@ -31,6 +31,7 @@ class _FadeIndexedStackState extends State<FadeIndexedStack>
   int? _previous;
   Animation<double> _enter = const AlwaysStoppedAnimation(1);
   Animation<double> _exit = const AlwaysStoppedAnimation(0);
+  Animation<double> _scale = const AlwaysStoppedAnimation(1);
 
   @override
   void didChangeDependencies() {
@@ -60,6 +61,7 @@ class _FadeIndexedStackState extends State<FadeIndexedStack>
     final outgoing = _controller.drive(CurveTween(curve: Curves.easeOutQuad));
     _enter = Tween(begin: opacity, end: 1.0).animate(incoming);
     _exit = Tween(begin: coverage, end: 0.0).animate(outgoing);
+    _scale = Tween(begin: 0.992, end: 1.0).animate(incoming);
     _controller.forward(from: 0);
   }
 
@@ -104,7 +106,12 @@ class _FadeIndexedStackState extends State<FadeIndexedStack>
               excluding: !active,
               child: FadeTransition(
                 opacity: opacity,
-                child: RepaintBoundary(child: child),
+                child: ScaleTransition(
+                  scale: active && !_disableAnimations
+                      ? _scale
+                      : const AlwaysStoppedAnimation(1.0),
+                  child: RepaintBoundary(child: child),
+                ),
               ),
             ),
           ),

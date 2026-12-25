@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/app_state.dart';
+import '../../core/ui/paper_pressable.dart';
 import '../../core/ui/portal_widgets.dart';
 import '../../theme/palette.dart';
 import '../exams/exam_screen.dart';
@@ -31,46 +32,50 @@ class CampusScreen extends StatelessWidget {
       required Color badgeBg,
       required Color badgeFg,
       required VoidCallback onTap,
-    }) => Card(
-      clipBehavior: Clip.antiAlias,
-      child: ListTile(
-        key: key,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        leading: Container(
-          width: 36,
-          height: 36,
-          decoration: BoxDecoration(
-            color: badgeBg,
-            borderRadius: BorderRadius.circular(11),
-            border: Border.all(
-              color: badgeFg.withValues(alpha: 0.14),
-              width: 0.6,
+    }) => PaperPressable(
+      key: key,
+      weight: PressWeight.heavy,
+      borderRadius: BorderRadius.circular(18),
+      onTap: onTap,
+      child: Card(
+        clipBehavior: Clip.antiAlias,
+        child: ListTile(
+          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          leading: Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              color: badgeBg,
+              borderRadius: BorderRadius.circular(11),
+              border: Border.all(
+                color: badgeFg.withValues(alpha: 0.14),
+                width: 0.6,
+              ),
+            ),
+            child: Icon(icon, size: 19, color: badgeFg),
+          ),
+          title: Text(
+            title,
+            style: theme.textTheme.titleMedium?.copyWith(
+              color: warm ? WarmPaper.ink : colors.onSurface,
             ),
           ),
-          child: Icon(icon, size: 19, color: badgeFg),
-        ),
-        title: Text(
-          title,
-          style: theme.textTheme.titleMedium?.copyWith(
-            color: warm ? WarmPaper.ink : colors.onSurface,
+          subtitle: Text(
+            subtitle,
+            style: theme.textTheme.bodySmall?.copyWith(
+              fontSize: 12.5,
+              color: warm ? WarmPaper.inkMuted : colors.onSurfaceVariant,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+          trailing: Icon(
+            Icons.chevron_right_rounded,
+            size: 18,
+            color: warm
+                ? WarmPaper.inkMuted.withValues(alpha: 0.55)
+                : colors.onSurfaceVariant,
           ),
         ),
-        subtitle: Text(
-          subtitle,
-          style: theme.textTheme.bodySmall?.copyWith(
-            fontSize: 12.5,
-            color: warm ? WarmPaper.inkMuted : colors.onSurfaceVariant,
-            fontFeatures: const [FontFeature.tabularFigures()],
-          ),
-        ),
-        trailing: Icon(
-          Icons.chevron_right_rounded,
-          size: 18,
-          color: warm
-              ? WarmPaper.inkMuted.withValues(alpha: 0.55)
-              : colors.onSurfaceVariant,
-        ),
-        onTap: onTap,
       ),
     );
 

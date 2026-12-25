@@ -4,6 +4,8 @@ import '../../core/models/schedule_data.dart';
 import '../../theme/palette.dart';
 import '../../core/app_state.dart';
 import '../../core/ui/actions.dart';
+import '../../core/ui/dot_matrix_loader.dart';
+import '../../core/ui/paper_haptics.dart';
 import '../../core/ui/portal_widgets.dart';
 import '../../core/platform/assist_bridge.dart';
 import '../../core/ui/assist_settings.dart';
@@ -48,7 +50,10 @@ class SettingsScreen extends StatelessWidget {
         ],
       ),
     );
-    if (confirmed == true) await state.clearSession(clearCache: true);
+    if (confirmed == true) {
+      PaperHaptics.confirm();
+      await state.clearSession(clearCache: true);
+    }
   }
 
   Future<void> _configure(BuildContext context, bool enabled, int days) async {
@@ -240,7 +245,10 @@ class SettingsScreen extends StatelessWidget {
                           ),
                         ),
                         onPressed: state.hasSession
-                            ? () => state.clearSession()
+                            ? () {
+                                PaperHaptics.confirm();
+                                state.clearSession();
+                              }
                             : null,
                         icon: const Icon(Icons.logout_rounded, size: 15),
                         label: const Text('清除会话 Cookie'),
@@ -294,8 +302,10 @@ class SettingsScreen extends StatelessWidget {
                     style: theme.textTheme.bodySmall?.copyWith(color: muted),
                   ),
                   value: state.remindersEnabled,
-                  onChanged: (value) =>
-                      _configure(context, value, state.reminderDays),
+                  onChanged: (value) {
+                    PaperHaptics.tick();
+                    _configure(context, value, state.reminderDays);
+                  },
                 ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
@@ -313,7 +323,10 @@ class SettingsScreen extends StatelessWidget {
                           selected: state.reminderDays == days,
                           onSelected: !state.remindersEnabled
                               ? null
-                              : (_) => _configure(context, true, days),
+                              : (_) {
+                                  PaperHaptics.tick();
+                                  _configure(context, true, days);
+                                },
                         ),
                     ],
                   ),
@@ -338,7 +351,10 @@ class SettingsScreen extends StatelessWidget {
                       selected: state.palette == p,
                       label: Text(p.label),
                       avatar: CircleAvatar(backgroundColor: p.light.accent),
-                      onSelected: (_) => state.setPalette(p),
+                      onSelected: (_) {
+                        PaperHaptics.tick();
+                        state.setPalette(p);
+                      },
                     ),
                 ],
               ),
@@ -376,6 +392,7 @@ class SettingsScreen extends StatelessWidget {
                     alignment: Alignment.centerRight,
                     child: TextButton(
                       onPressed: () async {
+                        PaperHaptics.confirm();
                         final saved = await state.resetSlots();
                         if (!saved && context.mounted) {
                           showMessage(context, '作息未保存，请重试');

@@ -487,18 +487,20 @@ class _CourseTile extends StatelessWidget {
         ),
       ],
     );
-    return Material(
-      color: Color(colors.paper),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(8),
-        side: BorderSide(
-          color: stripe.withValues(alpha: ongoing ? 0.85 : 0.28),
-          width: ongoing ? 1.25 : 0.6,
+    return PaperPressable(
+      weight: PressWeight.medium,
+      borderRadius: BorderRadius.circular(8),
+      onTap: onTap,
+      child: Material(
+        color: Color(colors.paper),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(8),
+          side: BorderSide(
+            color: stripe.withValues(alpha: ongoing ? 0.85 : 0.28),
+            width: ongoing ? 1.25 : 0.6,
+          ),
         ),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
+        clipBehavior: Clip.antiAlias,
         child: ongoing
             ? Stack(
                 fit: StackFit.expand,

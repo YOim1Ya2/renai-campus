@@ -36,7 +36,12 @@ class _TodayCardState extends State<TodayCard> {
     const radius = BorderRadius.all(Radius.circular(18));
     final tap = InkWell(
       key: widget.tapKey,
-      onTap: widget.onTap,
+      splashFactory: NoSplash.splashFactory,
+      highlightColor: Colors.transparent,
+      onTap: () {
+        PaperHaptics.tap();
+        widget.onTap();
+      },
       onHighlightChanged: (value) {
         if (mounted) setState(() => _pressed = value);
       },
@@ -105,8 +110,8 @@ class _TodayCardState extends State<TodayCard> {
     if (reduce) return surface;
     return AnimatedScale(
       scale: _pressed ? .97 : 1,
-      duration: const Duration(milliseconds: 100),
-      curve: Curves.easeOutCubic,
+      duration: Duration(milliseconds: _pressed ? 85 : 170),
+      curve: PaperPressable.curve,
       child: surface,
     );
   }

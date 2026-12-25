@@ -4,6 +4,9 @@ import '../../data/tjrac_api.dart';
 import '../../theme/palette.dart';
 import '../app_state.dart';
 import 'actions.dart';
+import 'dot_matrix_loader.dart';
+import 'paper_haptics.dart';
+import 'paper_pressable.dart';
 
 part 'today_card.dart';
 
@@ -41,9 +44,14 @@ class PortalPageHeader extends StatelessWidget {
             IconButton(
               key: ValueKey('refresh-$title'),
               tooltip: '刷新',
-              onPressed: state.busy ? null : () => runPortalAction(context, state, refresh),
+              onPressed: state.busy
+                  ? null
+                  : () {
+                      PaperHaptics.tap();
+                      runPortalAction(context, state, refresh);
+                    },
               icon: state.busy
-                  ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                  ? const DotMatrixLoader(size: 16)
                   : const Icon(Icons.refresh_rounded),
             ),
           ],

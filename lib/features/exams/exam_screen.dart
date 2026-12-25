@@ -4,6 +4,8 @@ import '../../core/app_state.dart';
 import '../../core/exam_reminders.dart';
 import '../../core/semester.dart';
 import '../../core/ui/actions.dart';
+import '../../core/ui/dot_matrix_loader.dart';
+import '../../core/ui/paper_haptics.dart';
 import '../../core/ui/portal_widgets.dart';
 import '../../theme/palette.dart';
 
@@ -52,6 +54,7 @@ class ExamScreen extends StatelessWidget {
                   ? null
                   : (term) async {
                       if (term == null) return;
+                      PaperHaptics.tick();
                       await runPortalAction(
                         context,
                         state,
@@ -84,13 +87,21 @@ class ExamScreen extends StatelessWidget {
                   ),
                   onPressed: state.busy
                       ? null
-                      : () => runPortalAction(
-                          context,
-                          state,
-                          state.refreshExams,
-                          success: '考试安排已刷新',
-                        ),
-                  icon: const Icon(Icons.refresh_rounded, size: 17),
+                      : () {
+                          PaperHaptics.tap();
+                          runPortalAction(
+                            context,
+                            state,
+                            state.refreshExams,
+                            success: '考试安排已刷新',
+                          );
+                        },
+                  icon: state.busy
+                      ? DotMatrixLoader(
+                          size: 16,
+                          color: warm ? WarmPaper.ink : colors.primary,
+                        )
+                      : const Icon(Icons.refresh_rounded, size: 17),
                   label: const Text('刷新'),
                 ),
               ],

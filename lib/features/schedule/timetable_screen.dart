@@ -8,6 +8,9 @@ import '../../core/models/course.dart';
 import '../../core/models/schedule_data.dart';
 import '../../core/semester.dart';
 import '../../core/ui/actions.dart';
+import '../../core/ui/dot_matrix_loader.dart';
+import '../../core/ui/paper_haptics.dart';
+import '../../core/ui/paper_pressable.dart';
 import '../../core/ui/portal_widgets.dart';
 import '../../theme/palette.dart';
 import 'week_grid_layout.dart';
@@ -51,6 +54,7 @@ class _TimetableScreenState extends State<TimetableScreen> {
 
   void _selectWeek(int week) {
     if (week < 1 || week > _maxWeek) return;
+    if (week != _weekShown) PaperHaptics.tick();
     setState(() {
       _weekTerm = _term;
       _browsedMonday = SemesterCalendar.mondayOf(state.now());
@@ -484,17 +488,16 @@ class _TimetableScreenState extends State<TimetableScreen> {
                       color: _ink,
                       onPressed: state.busy
                           ? null
-                          : () => _refresh(
-                              term: term == state.defaultSemester ? null : term,
-                            ),
+                          : () {
+                              PaperHaptics.tap();
+                              _refresh(
+                                term: term == state.defaultSemester
+                                    ? null
+                                    : term,
+                              );
+                            },
                       icon: state.busy
-                          ? const SizedBox.square(
-                              dimension: 18,
-                              child: CircularProgressIndicator(
-                                color: _ink,
-                                strokeWidth: 2,
-                              ),
-                            )
+                          ? const DotMatrixLoader(size: 16, color: _ink)
                           : const Icon(Icons.refresh_rounded, size: 23),
                     ),
                   ],

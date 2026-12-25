@@ -3,12 +3,14 @@ import 'dart:ui' show ImageFilter;
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart' show kPrimaryButton;
 import 'package:flutter/scheduler.dart' show SchedulerBinding;
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+
+import 'paper_haptics.dart';
 
 const _ink = Color(0xFF181816);
 const _pill = BorderRadius.all(Radius.circular(55));
 const _trackTime = Duration(milliseconds: 65);
+const _dockCurve = Cubic(0.22, 1.0, 0.36, 1.0);
 const _muted = Color(0xFF7A7770);
 
 class PrismLiquidDock extends StatefulWidget {
@@ -106,8 +108,8 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
     }
     _position.animateTo(
       index.toDouble(),
-      duration: const Duration(milliseconds: 160),
-      curve: Curves.easeOutCubic,
+      duration: const Duration(milliseconds: 260),
+      curve: _dockCurve,
     );
   }
 
@@ -116,7 +118,7 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
     final n = (event.localPosition.dx / width - .5).clamp(0.0, 3.0);
     if (_nearest != n.round()) {
       _nearest = n.round();
-      HapticFeedback.selectionClick();
+      PaperHaptics.tick();
     }
     if (_disableAnimations) return;
     _target = n;
@@ -231,10 +233,10 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
     final left = n * width;
     final blend = _icons.value;
 
-    final speed = _held ? (_position.velocity.abs() / 10).clamp(0.0, 1.0) : 0.0;
-    final swell = .07 * blend;
-    final scaleX = 1 + swell + (.11 - swell) * speed;
-    final scaleY = 1 + swell + (.06 - swell) * speed;
+    final velocity = (_position.velocity.abs() / 12).clamp(0.0, 1.0);
+    final swell = .035 * blend;
+    final scaleX = (1 + swell + 0.045 * velocity).clamp(1.0, 1.045);
+    final scaleY = 1 + .035 * blend;
 
     Color color(int i) =>
         Color.lerp(_muted, _ink, (1 - (n - i).abs()).clamp(0.0, 1.0))!;
@@ -324,7 +326,10 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
       selected: selected,
       button: true,
       excludeSemantics: true,
-      onTap: () => widget.onChanged(i),
+      onTap: () {
+        if (i != widget.index) PaperHaptics.tick();
+        widget.onChanged(i);
+      },
       child: Stack(
         alignment: Alignment.center,
         fit: StackFit.expand,

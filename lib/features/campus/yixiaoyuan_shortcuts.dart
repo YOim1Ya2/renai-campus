@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../../core/platform/external_app_launcher.dart';
 import '../../core/ui/actions.dart';
+import '../../core/ui/paper_pressable.dart';
 import '../../core/ui/portal_widgets.dart';
 import '../../theme/palette.dart';
 
@@ -168,14 +169,21 @@ class _Shortcut extends StatelessWidget {
         ? (warm ? WarmPaper.ink : colors.primary)
         : (warm ? WarmPaper.card : colors.surfaceContainerLowest);
     final border = warm ? WarmPaper.border : colors.outlineVariant;
-    return Material(
-      color: cardColor,
-      shape: RoundedRectangleBorder(
-        side: primary ? BorderSide.none : BorderSide(color: border, width: 0.85),
-        borderRadius: BorderRadius.circular(18),
+    return PaperPressable(
+      weight: PressWeight.medium,
+      borderRadius: BorderRadius.circular(18),
+      onTap: onTap,
+      child: Material(
+        color: cardColor,
+        shape: RoundedRectangleBorder(
+          side: primary
+              ? BorderSide.none
+              : BorderSide(color: border, width: 0.85),
+          borderRadius: BorderRadius.circular(18),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: content,
       ),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(onTap: onTap, child: content),
     );
   }
 }

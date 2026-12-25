@@ -18,8 +18,11 @@ abstract final class _Glass {
   static const edge = 16.0;
   static const dockGap = 12.0;
   static const gripHeight = 48.0;
-  static const duration = Duration(milliseconds: 240);
-  static const curve = Curves.easeOutCubic;
+  static const enterDuration = Duration(milliseconds: 240);
+  static const exitDuration = Duration(milliseconds: 165);
+  static const enterCurve = Cubic(0.16, 1.0, 0.3, 1.0);
+  static const exitCurve = Curves.easeInCubic;
+  static const curve = PaperPressable.curve;
   static const barrier = Color(0x29000000);
   static const radius = BorderRadius.all(Radius.circular(28));
   static const cardRadius = BorderRadius.all(Radius.circular(20));
@@ -72,11 +75,33 @@ class _ExpressOverlay extends StatefulWidget {
 
 class _ExpressOverlayState extends State<_ExpressOverlay> {
   late double _top = widget.initialTop;
+  late CurvedAnimation _progress = _createProgress();
+
+  CurvedAnimation _createProgress() => CurvedAnimation(
+    parent: widget.animation,
+    curve: _Glass.enterCurve,
+    reverseCurve: _Glass.exitCurve,
+  );
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback(_measure);
+  }
+
+  @override
+  void didUpdateWidget(_ExpressOverlay oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.animation != widget.animation) {
+      _progress.dispose();
+      _progress = _createProgress();
+    }
+  }
+
+  @override
+  void dispose() {
+    _progress.dispose();
+    super.dispose();
   }
 
   // Observe completed layouts without scheduling idle frames. The dock can
@@ -109,7 +134,6 @@ class _ExpressOverlayState extends State<_ExpressOverlay> {
   Widget build(BuildContext context) {
     final safe = MediaQuery.paddingOf(context);
     final reduced = MediaQuery.disableAnimationsOf(context);
-    final progress = widget.animation.drive(CurveTween(curve: _Glass.curve));
     return ScaffoldMessenger(
       child: Scaffold(
         backgroundColor: Colors.transparent,
@@ -140,21 +164,22 @@ class _ExpressOverlayState extends State<_ExpressOverlay> {
                       alignment: Alignment.bottomCenter,
                       child: reduced
                           ? panel
-                          : FadeTransition(
-                              opacity: progress,
-                              child: SlideTransition(
-                                position: Tween<Offset>(
-                                  begin: const Offset(0, 0.06),
-                                  end: Offset.zero,
-                                ).animate(progress),
-                                child: ScaleTransition(
-                                  scale: Tween<double>(
-                                    begin: 0.95,
-                                    end: 1,
-                                  ).animate(progress),
-                                  child: panel,
-                                ),
-                              ),
+                          : AnimatedBuilder(
+                              animation: _progress,
+                              child: panel,
+                              builder: (context, child) {
+                                final t = _progress.value;
+                                return Opacity(
+                                  opacity: t.clamp(0.0, 1.0),
+                                  child: Transform.translate(
+                                    offset: Offset(0, 18.0 * (1.0 - t)),
+                                    child: Transform.scale(
+                                      scale: 0.96 + 0.04 * t,
+                                      child: child,
+                                    ),
+                                  ),
+                                );
+                              },
                             ),
                     ),
                   ),
@@ -167,7 +192,7 @@ class _ExpressOverlayState extends State<_ExpressOverlay> {
   }
 }
 
-class _PanelSurface extends StatelessWidget {
+class _PanelSurface extends StatefulWidget {
   const _PanelSurface({
     required this.onClose,
     required this.pending,
@@ -178,9 +203,44 @@ class _PanelSurface extends StatelessWidget {
   final ValueChanged<_Destination> onSelect;
 
   @override
+  State<_PanelSurface> createState() => _PanelSurfaceState();
+}
+
+class _PanelSurfaceState extends State<_PanelSurface>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _rebound = AnimationController.unbounded(
+    vsync: this,
+    value: 0,
+  );
+
+  @override
+  void dispose() {
+    _rebound.dispose();
+    super.dispose();
+  }
+
+  void _setOffset(double offset) {
+    _rebound.stop();
+    _rebound.value = offset;
+  }
+
+  void _release() {
+    if (!mounted) return;
+    if (MediaQuery.disableAnimationsOf(context) || _rebound.value == 0) {
+      _rebound.value = 0;
+      return;
+    }
+    _rebound.animateTo(
+      0,
+      duration: const Duration(milliseconds: 220),
+      curve: _Glass.curve,
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
-    return Semantics(
+    final surface = Semantics(
       container: true,
       scopesRoute: true,
       explicitChildNodes: true,
@@ -212,7 +272,9 @@ class _PanelSurface extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     _VerticalGesture(
-                      onTrigger: onClose,
+                      onTrigger: widget.onClose,
+                      onOffset: _setOffset,
+                      onRelease: _release,
                       child: SizedBox(
                         key: const ValueKey('express-drag'),
                         width: double.infinity,
@@ -229,7 +291,7 @@ class _PanelSurface extends StatelessWidget {
                                 color: dark
                                     ? const Color(0xFFCCCCCC)
                                     : WarmPaper.inkMuted,
-                                onPressed: onClose,
+                                onPressed: widget.onClose,
                                 icon: const Icon(Icons.close_rounded, size: 20),
                               ),
                             ),
@@ -241,9 +303,11 @@ class _PanelSurface extends StatelessWidget {
                       child: SingleChildScrollView(
                         padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
                         child: ValueListenableBuilder<_Destination?>(
-                          valueListenable: pending,
-                          builder: (context, waiting, _) =>
-                              _Actions(waiting: waiting, onSelect: onSelect),
+                          valueListenable: widget.pending,
+                          builder: (context, waiting, _) => _Actions(
+                            waiting: waiting,
+                            onSelect: widget.onSelect,
+                          ),
                         ),
                       ),
                     ),
@@ -253,6 +317,14 @@ class _PanelSurface extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+    return AnimatedBuilder(
+      animation: _rebound,
+      child: surface,
+      builder: (context, child) => Transform.translate(
+        offset: Offset(0, _rebound.value),
+        child: child,
       ),
     );
   }
@@ -380,10 +452,7 @@ class _ShortcutState extends State<_Shortcut> {
     final spinner = Semantics(
       label: '正在打开${item.title}',
       liveRegion: true,
-      child: SizedBox.square(
-        dimension: 18,
-        child: CircularProgressIndicator(strokeWidth: 2, color: ink),
-      ),
+      child: DotMatrixLoader(size: 16, color: ink),
     );
 
     final bgColor = card
@@ -405,6 +474,12 @@ class _ShortcutState extends State<_Shortcut> {
             width: 0.6,
           );
 
+    final VoidCallback? onTap = widget.onTap == null
+        ? null
+        : () {
+            PaperHaptics.tap();
+            widget.onTap!();
+          };
     final button = Material(
       color: bgColor,
       animationDuration: Duration.zero,
@@ -415,9 +490,10 @@ class _ShortcutState extends State<_Shortcut> {
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         key: ValueKey('express-${item.name}'),
-        onTap: widget.onTap,
+        onTap: onTap,
         onHighlightChanged: (value) => setState(() => _pressed = value),
         splashFactory: NoSplash.splashFactory,
+        highlightColor: Colors.transparent,
         child: card
             ? Padding(
                 padding: const EdgeInsets.all(14),
@@ -471,7 +547,32 @@ class _ShortcutState extends State<_Shortcut> {
               ),
       ),
     );
-    return reduced || !card
+    if (!card) {
+      return PaperPressable(
+        key: ValueKey('express-${item.name}'),
+        weight: PressWeight.light,
+        borderRadius: _Glass.pillRadius,
+        haptic: false,
+        onTap: onTap,
+        child: Material(
+          color: bgColor,
+          animationDuration: Duration.zero,
+          shape: RoundedRectangleBorder(
+            borderRadius: _Glass.pillRadius,
+            side: side,
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 44),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              child: Center(child: widget.loading ? spinner : label),
+            ),
+          ),
+        ),
+      );
+    }
+    return reduced
         ? button
         : AnimatedScale(
             scale: pressed ? 0.97 : 1,
