@@ -3,6 +3,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'core/app_state.dart';
 import 'core/ui/actions.dart';
+import 'core/ui/cold_start_reveal.dart';
 import 'features/auth/tjrac_login_screen.dart';
 import 'features/shell/home_shell.dart';
 import 'theme/app_theme.dart';
@@ -30,7 +31,7 @@ class RenaiApp extends StatelessWidget {
         locale: const Locale('zh', 'CN'),
         supportedLocales: const [Locale('zh', 'CN')],
         localizationsDelegates: GlobalMaterialLocalizations.delegates,
-        home: _StartupPage(state: state),
+        home: ColdStartReveal(child: _StartupPage(state: state)),
       );
     },
   );
