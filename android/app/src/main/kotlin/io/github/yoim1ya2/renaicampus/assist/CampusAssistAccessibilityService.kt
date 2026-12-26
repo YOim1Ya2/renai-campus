@@ -14,6 +14,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import android.text.TextUtils
+import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
@@ -73,10 +74,19 @@ internal object CampusAssistRuleSet {
 private const val MAX_SCAN_NODES = 600
 private const val MAX_SCAN_DEPTH = 40
 private const val MAX_CHILDREN_PER_NODE = 200
-/** 全局前台会话的广告处理窗口：从确认新应用进入前台起算。 */
-private const val GLOBAL_SCAN_WINDOW_MS = 10_000L
+/** 全局前台会话的广告处理窗口：从确认新应用进入前台起算（4.5s 短窗口）。 */
+private const val GLOBAL_SCAN_WINDOW_MS = 4_500L
 private const val TASK_RECHECK_MS = 500L
-private const val GLOBAL_POLL_MS = 250L
+private const val GLOBAL_POLL_MS = 180L
+private const val GLOBAL_SKIP_COOLDOWN_MS = 2_000L
+private const val GLOBAL_GESTURE_FALLBACK_DELAY_MS = 250L
+private const val GLOBAL_GESTURE_VERIFY_DELAY_MS = 200L
+private const val GLOBAL_VERIFY_NULL_ROOT_RETRY_MS = 150L
+private const val GLOBAL_VERIFY_MAX_NULL_RETRIES = 2
+private const val GLOBAL_POSITION_TOLERANCE_PX = 48
+private const val GLOBAL_SKIP_MAX_TEXT_LEN = 8
+private const val GLOBAL_CLICK_MAX_PARENT_HOPS = 3
+private const val TAG_AD_SKIP = "RenaiAdSkip"
 private const val AD_REVIEW_DELAY_MS = 500L
 private const val AD_NORMAL_CONFIRM_GAP_MS = 200L
 private const val AD_REVIEW_GRACE_MS = 1_500L
@@ -279,6 +289,94 @@ private class AdAnalysis(
     val signature: String,
 )
 
+/**
+ * 全局开屏跳过纯文本匹配器（无 Android 依赖，供单测直接校验）。
+ * 规则：NFKC 归一化、忽略大小写、去首尾空白，原文长度 <= 8；
+ * 仅命中「跳过广告 / 关闭广告 / 跳过 / skip」及其合法倒计时形态，排除正文与引导文案。
+ */
+internal object GlobalAdSkipMatcher {
+    private val SKIP_AD_REGEX = Regex(
+        "^(?:(?:点击)?跳过广告(?:\\d{1,2}(?:s|秒)?)?|\\d{1,2}(?:s|秒)?后?跳过广告)$",
+    )
+    private val CLOSE_AD_REGEX = Regex(
+        "^(?:关闭广告(?:\\d{1,2}(?:s|秒)?)?|\\d{1,2}(?:s|秒)?后?关闭广告)$",
+    )
+    private val SKIP_CN_REGEX = Regex(
+        "^(?:(?:点击)?跳过(?:\\d{1,2}(?:s|秒)?)?|\\d{1,2}(?:s|秒)?后?跳过)$",
+    )
+    private val SKIP_EN_REGEX = Regex(
+        "^(?:skip(?:ad)?(?:\\d{1,2}s?)?|\\d{1,2}s?skip(?:ad)?)$",
+    )
+
+    data class Result(val rule: String, val score: Int)
+
+    fun matchTextAndDesc(text: String, description: String): Result? {
+        val textMatch = matchSingle(text, "text", sourceBonus = 2)
+        val descMatch = matchSingle(description, "desc", sourceBonus = 0)
+        return when {
+            textMatch == null -> descMatch
+            descMatch == null -> textMatch
+            textMatch.score >= descMatch.score -> textMatch
+            else -> descMatch
+        }
+    }
+
+    internal fun matchSingle(raw: String, source: String, sourceBonus: Int = 0): Result? {
+        if (raw.isEmpty()) return null
+        val trimmed = Normalizer.normalize(raw, Normalizer.Form.NFKC).trim()
+        if (trimmed.isEmpty() || trimmed.length > GLOBAL_SKIP_MAX_TEXT_LEN) return null
+        val compact = trimmed.lowercase(Locale.ROOT).filterNot { ch ->
+            ch.isWhitespace() || ch == '|' || ch == '丨' || ch == '·' || ch == '•' ||
+                ch == '(' || ch == ')' || ch == '（' || ch == '）' ||
+                ch == '>' || ch == '›' || ch == '»'
+        }
+        if (compact.isEmpty()) return null
+        return when {
+            SKIP_AD_REGEX.matches(compact) -> Result("$source:skip_ad", 40 + sourceBonus)
+            CLOSE_AD_REGEX.matches(compact) -> Result("$source:close_ad", 35 + sourceBonus)
+            SKIP_CN_REGEX.matches(compact) -> Result("$source:skip_cn", 30 + sourceBonus)
+            SKIP_EN_REGEX.matches(compact) -> Result("$source:skip_en", 25 + sourceBonus)
+            else -> null
+        }
+    }
+
+    fun isAreaWithinQuarter(
+        width: Int,
+        height: Int,
+        screenWidth: Int,
+        screenHeight: Int,
+    ): Boolean {
+        if (width <= 0 || height <= 0 || screenWidth <= 0 || screenHeight <= 0) return false
+        val nodeArea = width.toLong() * height.toLong()
+        val screenArea = screenWidth.toLong() * screenHeight.toLong()
+        return nodeArea > 0L && screenArea > 0L && nodeArea * 4L <= screenArea
+    }
+}
+
+private class GlobalSkipMatch(
+    val index: Int,
+    val rule: String,
+    val score: Int,
+    val signature: String,
+    val bounds: Rect,
+)
+
+private class GlobalSkipPending(
+    val sessionId: Long,
+    val packageName: String,
+    val rule: String,
+    val signature: String,
+    val bounds: Rect,
+    val clickedAtMs: Long,
+) {
+    var actionClickAccepted: Boolean = false
+    var gestureAttempted: Boolean = false
+    var gestureToken: Long = 0L
+    var gestureCompleted: Boolean = false
+    var nullRootRetries: Int = 0
+    var counted: Boolean = false
+}
+
 /** 当前提交给系统的广告动作上下文。taskId 为 null 表示全局路径。 */
 private class AdContext(
     val taskId: String?,
@@ -399,6 +497,18 @@ class CampusAssistAccessibilityService : AccessibilityService() {
     private var adLocked = false
     private var adPending: AdPending? = null
 
+    // ---- 全局开屏跳过短窗口状态（与任务路径隔离，主动让行） ----
+    private var globalWindowActive = false
+    private var globalWindowPkg: String? = null
+    private var globalWindowSessionId = -1L
+    private var globalWindowStartedAtMs = 0L
+    private var globalWindowEndMs = 0L
+    private var globalPollRunnable: Runnable? = null
+    private var globalVerifyRunnable: Runnable? = null
+    private var globalPendingSkip: GlobalSkipPending? = null
+    private val globalSkipCooldownUntilMs = HashMap<String, Long>()
+    private val globalFailedTargetKeys = HashSet<String>()
+
     // ---- 首页“统一水控”步骤：每任务一次原生点击、一次手势 ----
     private var homeAttemptsTaskId: String? = null
     private var homeNativeUsed = false
@@ -443,6 +553,7 @@ class CampusAssistAccessibilityService : AccessibilityService() {
         }
         clearTimeout()
         cancelScheduledEvaluate()
+        stopGlobalAdWindow("service_connected")
         invalidateGesture()
         resetPageTransient()
         clearBypass()
@@ -484,6 +595,7 @@ class CampusAssistAccessibilityService : AccessibilityService() {
     override fun onInterrupt() {
         // 停止待执行操作；已提交给系统的手势无法撤回，旧回调因 token 失效被忽略。
         cancelScheduledEvaluate()
+        stopGlobalAdWindow("interrupted")
         invalidateGesture()
     }
 
@@ -500,6 +612,7 @@ class CampusAssistAccessibilityService : AccessibilityService() {
         }
         clearTimeout()
         cancelScheduledEvaluate()
+        stopGlobalAdWindow("service_destroyed")
         invalidateGesture()
         endForegroundSessionInternal()
         clearBypass()
@@ -577,12 +690,14 @@ class CampusAssistAccessibilityService : AccessibilityService() {
         if (packageName == currentForegroundPkg) return
 
         invalidateGesture()
+        stopGlobalAdWindow("pkg_switch")
         currentForegroundPkg = packageName
         foregroundChangedAtMs = now
         sessionId += 1L
         resetAdSessionState()
         handleBypassOnForeground(packageName, now)
         handleTaskOnForeground(packageName, now)
+        maybeStartGlobalAdWindow(packageName, now)
         scheduleEvaluate(0L)
     }
 
@@ -596,6 +711,7 @@ class CampusAssistAccessibilityService : AccessibilityService() {
 
     /** 锁屏/断开时结束前台会话；不重置任务状态机（任务另行结束）与用户偏好。 */
     private fun endForegroundSessionInternal() {
+        stopGlobalAdWindow("session_end")
         invalidateGesture()
         currentForegroundPkg = null
         foregroundChangedAtMs = 0L
@@ -690,6 +806,7 @@ class CampusAssistAccessibilityService : AccessibilityService() {
     fun invalidateForNewRequest() {
         clearTimeout()
         cancelScheduledEvaluate()
+        stopGlobalAdWindow("yield_to_request")
         invalidateGesture()
         clearBypass()
         state.reset()
@@ -773,6 +890,7 @@ class CampusAssistAccessibilityService : AccessibilityService() {
     }
 
     fun onAdSkipDisabled() {
+        stopGlobalAdWindow("disabled")
         if (adPending?.taskId == null) adPending = null
         if (state.activeSnapshot() == null) {
             cancelScheduledEvaluate()
@@ -783,6 +901,7 @@ class CampusAssistAccessibilityService : AccessibilityService() {
     fun onWhitelistChanged() {
         val pkg = currentForegroundPkg
         if (pkg != null && prefs.isWhitelisted(pkg)) {
+            stopGlobalAdWindow("whitelisted")
             if (adPending?.packageName == pkg) adPending = null
             if (state.activeSnapshot() == null) {
                 cancelScheduledEvaluate()
@@ -867,6 +986,7 @@ class CampusAssistAccessibilityService : AccessibilityService() {
         val expired = state.expireIfDue()
         if (expired != null) onTaskEnded(expired)
         if (state.activeSnapshot() != null) {
+            stopGlobalAdWindow("yield_to_water_task")
             evaluateTask()
             if (state.activeSnapshot() != null) {
                 scheduleEvaluate(TASK_RECHECK_MS)
@@ -874,7 +994,6 @@ class CampusAssistAccessibilityService : AccessibilityService() {
             }
         }
         evaluateGlobal(now)
-        if (globalPollingNeeded()) scheduleEvaluate(GLOBAL_POLL_MS)
     }
 
     private fun onTaskEnded(result: WaterCodeTaskState.TaskResult) {
@@ -1546,31 +1665,130 @@ class CampusAssistAccessibilityService : AccessibilityService() {
         return foregroundChangedAtMs + GLOBAL_SCAN_WINDOW_MS
     }
 
-    private fun globalPollingNeeded(): Boolean {
-        if (!initialized || state.activeSnapshot() != null) return false
-        if (!prefs.isAdSkipEnabled()) return false
-        if (!baselineEstablished || sessionId <= 0L) return false
-        if (sessionId == globalSuppressedSessionId) return false
-        if (isDeviceLocked()) return false
-        val now = SystemClock.elapsedRealtime()
-        if (foregroundChangedAtMs <= 0L || now < foregroundChangedAtMs) return false
-        val pkg = currentForegroundPkg ?: return false
-        if (!isRealAppPackage(pkg)) return false
-        if (prefs.isWhitelisted(pkg)) return false
-        if (isBypassActive(pkg, now)) return false
-        val pending = adPending
-        if (pending != null && pending.sessionId == sessionId) {
-            val reviewEnd = minOf(pending.lastSubmitAtMs + AD_REVIEW_GRACE_MS, Long.MAX_VALUE)
-            if (now < reviewEnd) return true
-            // 复查宽限已到：立即收束并返回 false，撤销多余轮询。
-            adPending = null
-            adLocked = true
-            return false
+    private fun logAdSkip(message: String) {
+        Log.i(TAG_AD_SKIP, message)
+    }
+
+    private fun isGlobalEligiblePackage(packageName: String): Boolean {
+        if (packageName.isBlank()) return false
+        if (packageName == applicationContext.packageName) return false
+        if (packageName == CampusAssistPrefs.SYSTEM_UI_PACKAGE) return false
+        if (packageName.lowercase(Locale.ROOT).startsWith("com.android.systemui.")) return false
+        if (!isRealAppPackage(packageName)) return false
+        if (prefs.isDefaultHomePackage(packageName)) return false
+        if (prefs.isWhitelisted(packageName)) return false
+        return true
+    }
+
+    private fun pruneGlobalCooldowns(now: Long) {
+        val it = globalSkipCooldownUntilMs.entries.iterator()
+        while (it.hasNext()) {
+            if (now >= it.next().value) it.remove()
         }
-        if (adLocked || adCounted) return false
-        if (adClicksSubmitted >= MAX_AD_CLICKS_PER_SESSION) return false
-        val windowEnd = foregroundChangedAtMs + GLOBAL_SCAN_WINDOW_MS
-        return now < windowEnd
+    }
+
+    private fun maybeStartGlobalAdWindow(packageName: String, now: Long) {
+        if (!initialized || !prefs.isAdSkipEnabled()) return
+        // 自动用水码任务运行期间，全局开屏跳过主动让行。
+        if (state.activeSnapshot() != null) return
+        if (!baselineEstablished || sessionId <= 0L) return
+        if (sessionId == globalSuppressedSessionId) return
+        if (isDeviceLocked()) return
+        if (isBypassActive(packageName, now)) return
+        if (!isGlobalEligiblePackage(packageName)) return
+
+        pruneGlobalCooldowns(now)
+        val cooldownUntil = globalSkipCooldownUntilMs[packageName] ?: 0L
+        if (now < cooldownUntil) {
+            logAdSkip("skip_cooldown pkg=$packageName remainMs=${cooldownUntil - now}")
+            return
+        }
+
+        stopGlobalAdWindow("restart")
+        globalWindowActive = true
+        globalWindowPkg = packageName
+        globalWindowSessionId = sessionId
+        globalWindowStartedAtMs = now
+        globalWindowEndMs = now + GLOBAL_SCAN_WINDOW_MS
+        globalFailedTargetKeys.clear()
+        logAdSkip("window_open pkg=$packageName windowMs=$GLOBAL_SCAN_WINDOW_MS pollMs=$GLOBAL_POLL_MS")
+        ensureGlobalPollScheduled(now)
+    }
+
+    private fun stopGlobalAdWindow(reason: String) {
+        globalPollRunnable?.let(mainHandler::removeCallbacks)
+        globalPollRunnable = null
+        globalVerifyRunnable?.let(mainHandler::removeCallbacks)
+        globalVerifyRunnable = null
+        val wasActive = globalWindowActive
+        val pkg = globalWindowPkg
+        val startedAt = globalWindowStartedAtMs
+        globalWindowActive = false
+        globalWindowPkg = null
+        globalWindowSessionId = -1L
+        globalWindowStartedAtMs = 0L
+        globalWindowEndMs = 0L
+        globalPendingSkip = null
+        globalFailedTargetKeys.clear()
+        if (gestureInFlightPurpose == GesturePurpose.AD && gestureInFlightTaskId == null) {
+            clearGestureInFlight()
+        }
+        if (wasActive && pkg != null && reason != "timeout" && reason != "skipped") {
+            val elapsed = (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0L)
+            logAdSkip("window_close pkg=$pkg reason=$reason elapsedMs=$elapsed")
+        }
+    }
+
+    private fun ensureGlobalPollScheduled(now: Long) {
+        if (!initialized || !globalWindowActive) return
+        if (globalPollRunnable != null) return
+        if (now >= globalWindowEndMs) return
+        val runnable = object : Runnable {
+            override fun run() {
+                globalPollRunnable = null
+                if (!initialized || !globalWindowActive) return
+                val tickNow = SystemClock.elapsedRealtime()
+                if (state.activeSnapshot() != null) {
+                    stopGlobalAdWindow("yield_to_task")
+                    return
+                }
+                if (!prefs.isAdSkipEnabled()) {
+                    stopGlobalAdWindow("disabled")
+                    return
+                }
+                if (isDeviceLocked()) {
+                    stopGlobalAdWindow("locked")
+                    return
+                }
+                val pkg = globalWindowPkg
+                if (pkg == null || pkg != currentForegroundPkg || sessionId != globalWindowSessionId) {
+                    stopGlobalAdWindow("pkg_switch")
+                    return
+                }
+                if (!isGlobalEligiblePackage(pkg)) {
+                    stopGlobalAdWindow("ineligible")
+                    return
+                }
+                if (globalPendingSkip == null && tickNow >= globalWindowEndMs) {
+                    logAdSkip("window_timeout pkg=$pkg elapsedMs=${tickNow - globalWindowStartedAtMs}")
+                    stopGlobalAdWindow("timeout")
+                    return
+                }
+                if (globalPendingSkip == null) {
+                    evaluateGlobal(tickNow)
+                }
+                val afterNow = SystemClock.elapsedRealtime()
+                if (globalWindowActive && afterNow < globalWindowEndMs) {
+                    globalPollRunnable = this
+                    mainHandler.postDelayed(this, GLOBAL_POLL_MS)
+                } else if (globalWindowActive && globalPendingSkip == null) {
+                    logAdSkip("window_timeout pkg=$pkg elapsedMs=${afterNow - globalWindowStartedAtMs}")
+                    stopGlobalAdWindow("timeout")
+                }
+            }
+        }
+        globalPollRunnable = runnable
+        mainHandler.postDelayed(runnable, GLOBAL_POLL_MS)
     }
 
     private fun isBypassActive(packageName: String, now: Long): Boolean {
@@ -1584,28 +1802,50 @@ class CampusAssistAccessibilityService : AccessibilityService() {
     }
 
     private fun evaluateGlobal(now: Long) {
-        if (!prefs.isAdSkipEnabled()) return
-        if (state.activeSnapshot() != null) return
-        if (!baselineEstablished || sessionId <= 0L) return
-        if (sessionId == globalSuppressedSessionId) return
+        if (!initialized || !prefs.isAdSkipEnabled()) return
+        // 自动用水码任务运行态：主动让行，不抢事件、不干扰状态机。
+        if (state.activeSnapshot() != null) {
+            stopGlobalAdWindow("yield_to_task")
+            return
+        }
+        if (!globalWindowActive) return
+        if (!baselineEstablished || sessionId <= 0L || sessionId == globalSuppressedSessionId) {
+            stopGlobalAdWindow("suppressed")
+            return
+        }
         if (isDeviceLocked()) {
             endForegroundSessionOnLock()
             return
         }
-        if (foregroundChangedAtMs <= 0L || now < foregroundChangedAtMs) return
-        val packageName = currentForegroundPkg ?: return
-        if (!isRealAppPackage(packageName)) return
-        if (prefs.isWhitelisted(packageName)) {
-            if (adPending?.packageName == packageName) adPending = null
+        val packageName = globalWindowPkg ?: run {
+            stopGlobalAdWindow("no_pkg")
             return
         }
-        if (isBypassActive(packageName, now)) return
+        if (packageName != currentForegroundPkg || sessionId != globalWindowSessionId) {
+            stopGlobalAdWindow("pkg_switch")
+            return
+        }
+        if (!isGlobalEligiblePackage(packageName)) {
+            stopGlobalAdWindow("ineligible")
+            return
+        }
+        if (isBypassActive(packageName, now)) {
+            stopGlobalAdWindow("bypass")
+            return
+        }
+        if (globalPendingSkip != null) return
+        if (now >= globalWindowEndMs) {
+            logAdSkip("window_timeout pkg=$packageName elapsedMs=${now - globalWindowStartedAtMs}")
+            stopGlobalAdWindow("timeout")
+            return
+        }
+        val cooldownUntil = globalSkipCooldownUntilMs[packageName] ?: 0L
+        if (now < cooldownUntil) {
+            stopGlobalAdWindow("cooldown")
+            return
+        }
 
-        val root = safeRootNode()
-        if (root == null) {
-            interruptAdObservation()
-            return
-        }
+        val root = safeRootNode() ?: return
         var serviceScan: ServiceScan? = null
         var rootHandedOver = false
         try {
@@ -1616,28 +1856,66 @@ class CampusAssistAccessibilityService : AccessibilityService() {
             }
             rootHandedOver = true
             val scan = buildServiceScan(root, packageName)
-            if (scan == null) {
-                interruptAdObservation()
-                return
-            }
+                ?: buildFallbackRootScan(root, packageName)
+                ?: return
             serviceScan = scan
-            val top = scan.topOperable
-            if (top == null) {
-                interruptAdObservation()
+            val top = scan.topOperable ?: scan.windows.firstOrNull() ?: return
+            val page = analyzePage(top, null, scan.regularImePresent)
+            if (page.sensitive != null || page.inputActive) return
+
+            val dm = resources.displayMetrics
+            val screenW = dm.widthPixels
+            val screenH = dm.heightPixels
+            val match = findGlobalSkipMatch(top, packageName, screenW, screenH) ?: return
+            val targetKey = globalTargetKey(match.signature, match.bounds)
+            if (globalFailedTargetKeys.contains(targetKey)) return
+
+            val b = match.bounds
+            logAdSkip(
+                "hit pkg=$packageName rule=${match.rule} " +
+                    "bounds=[${b.left},${b.top},${b.right},${b.bottom}] size=${b.width()}x${b.height()}",
+            )
+
+            val nowAction = SystemClock.elapsedRealtime()
+            val pending = GlobalSkipPending(
+                sessionId = sessionId,
+                packageName = packageName,
+                rule = match.rule,
+                signature = match.signature,
+                bounds = Rect(b),
+                clickedAtMs = nowAction,
+            )
+
+            val clickable = findGlobalClickableTarget(
+                scan = top,
+                startIndex = match.index,
+                expectedPackage = packageName,
+                screenWidth = screenW,
+                screenHeight = screenH,
+                maxHops = GLOBAL_CLICK_MAX_PARENT_HOPS,
+            )
+            if (clickable != null) {
+                val (clickableIndex, hops) = clickable
+                val ok = tryNodeClick(top.nodes[clickableIndex].node)
+                logAdSkip("click pkg=$packageName method=ACTION_CLICK hops=$hops rule=${match.rule} ok=$ok")
+                if (ok) {
+                    pending.actionClickAccepted = true
+                    globalPendingSkip = pending
+                    scheduleGlobalVerify(pending, GLOBAL_GESTURE_FALLBACK_DELAY_MS)
+                    return
+                }
+            }
+
+            val safeBounds = safeGestureBoundsForGlobal(b, top.windowBounds, screenW, screenH)
+            if (safeBounds == null) {
+                globalFailedTargetKeys.add(targetKey)
                 return
             }
-            val page = analyzePage(top, null, scan.regularImePresent)
-            val ad = analyzeAd(top, packageName)
-            val nowAction = SystemClock.elapsedRealtime()
-            processAdObservation(
-                ctx = AdContext(null, packageName, Long.MAX_VALUE),
-                top = top,
-                page = page,
-                ad = ad,
-                now = nowAction,
-            )
+            val reason = if (clickable != null) "action_click_false" else "no_clickable_node"
+            globalPendingSkip = pending
+            dispatchGlobalGestureFallback(pending, safeBounds, reason, targetKey)
         } catch (_: Exception) {
-            // 失效节点/窗口切换：本轮不动作；不追记未确认结果。
+            // 失效节点或窗口切换：本轮忽略，等待下一次事件/180ms 轮询。
         } finally {
             val s = serviceScan
             if (s != null) {
@@ -1646,6 +1924,364 @@ class CampusAssistAccessibilityService : AccessibilityService() {
                 recycleNodeSafe(root)
             }
         }
+    }
+
+    private fun buildFallbackRootScan(root: AccessibilityNodeInfo, expectedPackage: String): ServiceScan? {
+        val rect = Rect()
+        try {
+            root.getBoundsInScreen(rect)
+        } catch (_: Exception) {
+            rect.setEmpty()
+        }
+        if (rect.width() <= 0 || rect.height() <= 0) {
+            val dm = resources.displayMetrics
+            if (dm.widthPixels > 0 && dm.heightPixels > 0) {
+                rect.set(0, 0, dm.widthPixels, dm.heightPixels)
+            } else {
+                return null
+            }
+        }
+        val geom = WindowGeometry(
+            id = try { root.windowId } catch (_: Exception) { 0 },
+            layer = 0,
+            type = AccessibilityWindowInfo.TYPE_APPLICATION,
+            displayId = 0,
+            bounds = rect,
+            visible = try { root.isVisibleToUser } catch (_: Exception) { true },
+        )
+        val ws = scanWindow(root, geom, listOf(geom))
+        return ServiceScan(expectedPackage, listOf(ws), listOf(geom), ws, false)
+    }
+
+    private fun passesGlobalAdBounds(
+        bounds: Rect,
+        windowBounds: Rect,
+        screenWidth: Int,
+        screenHeight: Int,
+    ): Boolean {
+        val refW = if (screenWidth > 0) screenWidth else windowBounds.width()
+        val refH = if (screenHeight > 0) screenHeight else windowBounds.height()
+        if (!GlobalAdSkipMatcher.isAreaWithinQuarter(bounds.width(), bounds.height(), refW, refH)) {
+            return false
+        }
+        val clipRef = if (windowBounds.width() > 0 && windowBounds.height() > 0) {
+            windowBounds
+        } else {
+            Rect(0, 0, refW, refH)
+        }
+        val inter = Rect()
+        return inter.setIntersect(bounds, clipRef) && inter.width() > 0 && inter.height() > 0
+    }
+
+    private fun safeGestureBoundsForGlobal(
+        bounds: Rect,
+        windowBounds: Rect,
+        screenWidth: Int,
+        screenHeight: Int,
+    ): Rect? {
+        if (!passesGlobalAdBounds(bounds, windowBounds, screenWidth, screenHeight)) return null
+        val refW = if (screenWidth > 0) screenWidth else windowBounds.width()
+        val refH = if (screenHeight > 0) screenHeight else windowBounds.height()
+        val clipRef = if (windowBounds.width() > 0 && windowBounds.height() > 0) {
+            windowBounds
+        } else {
+            Rect(0, 0, refW, refH)
+        }
+        val safe = Rect()
+        if (!safe.setIntersect(bounds, clipRef)) return null
+        return if (safe.width() > 0 && safe.height() > 0) safe else null
+    }
+
+    private fun findGlobalSkipMatch(
+        scan: WindowScan,
+        expectedPackage: String,
+        screenWidth: Int,
+        screenHeight: Int,
+    ): GlobalSkipMatch? {
+        var best: GlobalSkipMatch? = null
+        var bestArea = Long.MAX_VALUE
+        for (index in scan.nodes.indices) {
+            val n = scan.nodes[index]
+            if (!n.visible || !n.enabled || n.editable || n.password) continue
+            if (n.pkg != expectedPackage) continue
+            if (!passesGlobalAdBounds(n.bounds, scan.windowBounds, screenWidth, screenHeight)) continue
+            val matched = GlobalAdSkipMatcher.matchTextAndDesc(n.text, n.description) ?: continue
+            var score = matched.score
+            if (n.clickable) score += 3
+            val area = n.bounds.width().toLong() * n.bounds.height().toLong()
+            if (best == null || score > best.score || (score == best.score && area < bestArea)) {
+                best = GlobalSkipMatch(
+                    index = index,
+                    rule = matched.rule,
+                    score = score,
+                    signature = skipSignature(n),
+                    bounds = Rect(n.bounds),
+                )
+                bestArea = area
+            }
+        }
+        return best
+    }
+
+    private fun findGlobalClickableTarget(
+        scan: WindowScan,
+        startIndex: Int,
+        expectedPackage: String,
+        screenWidth: Int,
+        screenHeight: Int,
+        maxHops: Int,
+    ): Pair<Int, Int>? {
+        var current = startIndex
+        var hops = 0
+        while (current in scan.nodes.indices && hops <= maxHops) {
+            val n = scan.nodes[current]
+            if (n.clickable && n.pkg == expectedPackage && n.visible && n.enabled &&
+                !n.editable && !n.password &&
+                passesGlobalAdBounds(n.bounds, scan.windowBounds, screenWidth, screenHeight)
+            ) {
+                return current to hops
+            }
+            current = n.parentIndex
+            hops++
+        }
+        return null
+    }
+
+    private fun globalTargetKey(signature: String, bounds: Rect): String =
+        "$signature@${bounds.centerX() / 64},${bounds.centerY() / 64}"
+
+    private fun dispatchGlobalGestureFallback(
+        pending: GlobalSkipPending,
+        safeBounds: Rect,
+        reason: String,
+        targetKey: String,
+    ) {
+        pending.gestureAttempted = true
+        if (gestureInFlightToken != 0L) {
+            logAdSkip(
+                "click pkg=${pending.packageName} method=GESTURE reason=$reason " +
+                    "rule=${pending.rule} dispatched=false busy=true",
+            )
+            globalPendingSkip = null
+            ensureGlobalPollScheduled(SystemClock.elapsedRealtime())
+            return
+        }
+        val dispatched = dispatchGestureAt(safeBounds, GesturePurpose.AD, null, pending.sessionId)
+        val cx = safeBounds.centerX()
+        val cy = safeBounds.centerY()
+        logAdSkip(
+            "click pkg=${pending.packageName} method=GESTURE reason=$reason " +
+                "rule=${pending.rule} center=($cx,$cy) size=${safeBounds.width()}x${safeBounds.height()} " +
+                "dispatched=$dispatched",
+        )
+        if (dispatched) {
+            pending.gestureToken = gestureInFlightToken
+        } else {
+            globalFailedTargetKeys.add(targetKey)
+            globalPendingSkip = null
+            ensureGlobalPollScheduled(SystemClock.elapsedRealtime())
+        }
+    }
+
+    private fun scheduleGlobalVerify(pending: GlobalSkipPending, delayMs: Long) {
+        globalVerifyRunnable?.let(mainHandler::removeCallbacks)
+        val runnable = Runnable {
+            globalVerifyRunnable = null
+            verifyGlobalPendingSkip(pending)
+        }
+        globalVerifyRunnable = runnable
+        mainHandler.postDelayed(runnable, delayMs)
+    }
+
+    private fun verifyGlobalPendingSkip(pending: GlobalSkipPending) {
+        if (!initialized || !globalWindowActive) return
+        if (globalPendingSkip !== pending) return
+        if (state.activeSnapshot() != null) {
+            stopGlobalAdWindow("yield_to_task")
+            return
+        }
+        if (!prefs.isAdSkipEnabled()) {
+            stopGlobalAdWindow("disabled")
+            return
+        }
+        if (isDeviceLocked()) {
+            stopGlobalAdWindow("locked")
+            return
+        }
+        if (pending.sessionId != sessionId || currentForegroundPkg != pending.packageName) {
+            stopGlobalAdWindow("pkg_switch")
+            return
+        }
+        if (!isGlobalEligiblePackage(pending.packageName)) {
+            stopGlobalAdWindow("ineligible")
+            return
+        }
+
+        val now = SystemClock.elapsedRealtime()
+        val root = safeRootNode()
+        if (root == null) {
+            if (pending.nullRootRetries < GLOBAL_VERIFY_MAX_NULL_RETRIES) {
+                pending.nullRootRetries += 1
+                scheduleGlobalVerify(pending, GLOBAL_VERIFY_NULL_ROOT_RETRY_MS)
+                return
+            }
+            if (pending.actionClickAccepted || pending.gestureCompleted) {
+                val method = if (pending.gestureCompleted) "GESTURE" else "ACTION_CLICK"
+                confirmGlobalSkipSuccess(pending, method, now)
+            } else {
+                globalPendingSkip = null
+                if (now >= globalWindowEndMs) {
+                    logAdSkip("window_timeout pkg=${pending.packageName} elapsedMs=${now - globalWindowStartedAtMs}")
+                    stopGlobalAdWindow("timeout")
+                } else {
+                    ensureGlobalPollScheduled(now)
+                }
+            }
+            return
+        }
+        pending.nullRootRetries = 0
+
+        var serviceScan: ServiceScan? = null
+        var rootHandedOver = false
+        var stillPresent: GlobalSkipMatch? = null
+        var windowBoundsForFallback: Rect? = null
+        var screenW = 0
+        var screenH = 0
+        var leftPackage = false
+        try {
+            val rootPackage = root.packageName?.toString()
+            if (rootPackage != null && rootPackage != pending.packageName) {
+                leftPackage = true
+                if (isRealAppPackage(rootPackage)) switchForeground(rootPackage, now)
+                return
+            }
+            rootHandedOver = true
+            val scan = buildServiceScan(root, pending.packageName)
+                ?: buildFallbackRootScan(root, pending.packageName)
+                ?: return
+            serviceScan = scan
+            val top = scan.topOperable ?: scan.windows.firstOrNull() ?: return
+            windowBoundsForFallback = Rect(top.windowBounds)
+            val dm = resources.displayMetrics
+            screenW = dm.widthPixels
+            screenH = dm.heightPixels
+            stillPresent = findMatchingPendingSkipNode(top, pending, screenW, screenH)
+        } catch (_: Exception) {
+            return
+        } finally {
+            val s = serviceScan
+            if (s != null) {
+                s.release()
+            } else if (!rootHandedOver) {
+                recycleNodeSafe(root)
+            }
+        }
+        if (leftPackage) return
+
+        if (stillPresent == null) {
+            val method = if (pending.gestureCompleted) "GESTURE" else "ACTION_CLICK"
+            confirmGlobalSkipSuccess(pending, method, now)
+            return
+        }
+
+        if (!pending.gestureAttempted) {
+            logAdSkip(
+                "fallback_escalate pkg=${pending.packageName} from=ACTION_CLICK to=GESTURE " +
+                    "reason=still_present_250ms",
+            )
+            val safeBounds = safeGestureBoundsForGlobal(
+                stillPresent.bounds,
+                windowBoundsForFallback,
+                screenW,
+                screenH,
+            )
+            val key = globalTargetKey(stillPresent.signature, stillPresent.bounds)
+            if (safeBounds != null) {
+                dispatchGlobalGestureFallback(pending, safeBounds, "action_click_stuck", key)
+            } else {
+                globalFailedTargetKeys.add(key)
+                globalPendingSkip = null
+                if (now >= globalWindowEndMs) {
+                    logAdSkip("window_timeout pkg=${pending.packageName} elapsedMs=${now - globalWindowStartedAtMs}")
+                    stopGlobalAdWindow("timeout")
+                } else {
+                    ensureGlobalPollScheduled(now)
+                }
+            }
+        } else {
+            val key = globalTargetKey(pending.signature, pending.bounds)
+            globalFailedTargetKeys.add(key)
+            logAdSkip(
+                "skip_unconfirmed pkg=${pending.packageName} method=GESTURE " +
+                    "elapsedMs=${now - globalWindowStartedAtMs}",
+            )
+            globalPendingSkip = null
+            if (now >= globalWindowEndMs) {
+                logAdSkip("window_timeout pkg=${pending.packageName} elapsedMs=${now - globalWindowStartedAtMs}")
+                stopGlobalAdWindow("timeout")
+            } else {
+                ensureGlobalPollScheduled(now)
+            }
+        }
+    }
+
+    private fun findMatchingPendingSkipNode(
+        scan: WindowScan,
+        pending: GlobalSkipPending,
+        screenWidth: Int,
+        screenHeight: Int,
+    ): GlobalSkipMatch? {
+        val px = pending.bounds.centerX()
+        val py = pending.bounds.centerY()
+        for (index in scan.nodes.indices) {
+            val n = scan.nodes[index]
+            if (!n.visible || !n.enabled || n.editable || n.password) continue
+            if (n.pkg != pending.packageName) continue
+            if (!passesGlobalAdBounds(n.bounds, scan.windowBounds, screenWidth, screenHeight)) continue
+            val matched = GlobalAdSkipMatcher.matchTextAndDesc(n.text, n.description) ?: continue
+            val sig = skipSignature(n)
+            val nearSamePos = kotlin.math.abs(n.bounds.centerX() - px) <= GLOBAL_POSITION_TOLERANCE_PX &&
+                kotlin.math.abs(n.bounds.centerY() - py) <= GLOBAL_POSITION_TOLERANCE_PX
+            if (nearSamePos && (sig == pending.signature || matched.rule == pending.rule)) {
+                return GlobalSkipMatch(index, matched.rule, matched.score, sig, Rect(n.bounds))
+            }
+        }
+        return null
+    }
+
+    private fun onGlobalAdGestureResult(token: Long, session: Long, completed: Boolean, now: Long) {
+        val pending = globalPendingSkip ?: return
+        if (pending.sessionId != session || pending.gestureToken != token) return
+        pending.gestureToken = 0L
+        pending.gestureCompleted = completed
+        logAdSkip("gesture_result pkg=${pending.packageName} completed=$completed")
+        if (completed) {
+            scheduleGlobalVerify(pending, GLOBAL_GESTURE_VERIFY_DELAY_MS)
+        } else {
+            val key = globalTargetKey(pending.signature, pending.bounds)
+            globalFailedTargetKeys.add(key)
+            globalPendingSkip = null
+            if (now >= globalWindowEndMs) {
+                logAdSkip("window_timeout pkg=${pending.packageName} elapsedMs=${now - globalWindowStartedAtMs}")
+                stopGlobalAdWindow("timeout")
+            } else {
+                ensureGlobalPollScheduled(now)
+            }
+        }
+    }
+
+    private fun confirmGlobalSkipSuccess(pending: GlobalSkipPending, method: String, now: Long) {
+        if (pending.counted) return
+        pending.counted = true
+        val newCount = prefs.incrementSkipCount()
+        globalSkipCooldownUntilMs[pending.packageName] = now + GLOBAL_SKIP_COOLDOWN_MS
+        pruneGlobalCooldowns(now)
+        val elapsed = (now - globalWindowStartedAtMs).coerceAtLeast(0L)
+        logAdSkip(
+            "skip_ok pkg=${pending.packageName} method=$method rule=${pending.rule} " +
+                "count=$newCount elapsedMs=$elapsed",
+        )
+        stopGlobalAdWindow("skipped")
     }
 
     /** 广告观察统一入口：既处理首次提交，也处理复查、第二次提交、确认与计数。 */
@@ -2269,16 +2905,20 @@ class CampusAssistAccessibilityService : AccessibilityService() {
         if (taskId != null && state.activeTaskId() != taskId) return
         when (purpose) {
             GesturePurpose.AD -> {
-                val p = adPending
-                if (p != null && p.sessionId == session && p.taskId == taskId &&
-                    p.awaitingGestureToken == token && p.lastSubmitWasGesture
-                ) {
-                    p.awaitingGestureToken = 0L
-                    p.gestureFinishedAtMs = now
-                    p.gestureCompleted = completed
-                    if (completed) p.accepted = true
+                if (taskId == null) {
+                    onGlobalAdGestureResult(token, session, completed, now)
+                } else {
+                    val p = adPending
+                    if (p != null && p.sessionId == session && p.taskId == taskId &&
+                        p.awaitingGestureToken == token && p.lastSubmitWasGesture
+                    ) {
+                        p.awaitingGestureToken = 0L
+                        p.gestureFinishedAtMs = now
+                        p.gestureCompleted = completed
+                        if (completed) p.accepted = true
+                    }
+                    scheduleEvaluate(0L)
                 }
-                scheduleEvaluate(0L)
             }
             GesturePurpose.HOME -> {
                 val p = homePending

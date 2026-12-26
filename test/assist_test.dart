@@ -60,6 +60,7 @@ void main() {
       'adSkipEnabled': true,
       'skipCount': 5,
       'whitelistPackages': ['hidden.app', 'fixed.app'],
+      'isIgnoringBatteryOptimizations': false,
     });
     // Exercise the original assist flow on a host without the WebView module.
     messenger.setMockMethodCallHandler(
@@ -90,6 +91,8 @@ void main() {
         case 'openAppDetailsSettings':
         case 'openAccessibilitySettings':
           return false;
+        case 'requestIgnoreBatteryOptimizations':
+          return true;
         case 'getStatus':
           if (failRead) throw PlatformException(code: 'read');
           return status;
@@ -586,5 +589,21 @@ void main() {
     expect(find.text('已关闭'), findsOneWidget);
     expect((await bridge.getStatus()).isReady, isTrue);
     expect(requests('setAdSkipEnabled'), isEmpty);
+  });
+
+  testWidgets('battery optimization entry opens settings and refreshes on resume', (
+    t,
+  ) async {
+    await settings(t);
+    expect(find.text('后台保活（忽略电池优化）'), findsOneWidget);
+    expect(find.text('去设置'), findsOneWidget);
+    await tap(t, find.text('后台保活（忽略电池优化）'));
+    expect(requests('requestIgnoreBatteryOptimizations'), hasLength(1));
+    final reads = requests('getStatus').length;
+    status['isIgnoringBatteryOptimizations'] = true;
+    await resume(t);
+    expect(requests('getStatus').length, greaterThan(reads));
+    expect(find.text('已开启'), findsOneWidget);
+    expect(find.text('去设置'), findsNothing);
   });
 }

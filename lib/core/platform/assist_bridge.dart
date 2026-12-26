@@ -7,6 +7,7 @@ typedef AssistStatus = ({
   bool adSkipEnabled,
   int skipCount,
   List<String> whitelistPackages,
+  bool isIgnoringBatteryOptimizations,
 });
 
 extension AssistReadiness on AssistStatus {
@@ -51,6 +52,7 @@ class AssistBridge {
 
   Future<AssistStatus> getStatus() async {
     final data = await _call<Map>('getStatus');
+    final ignoring = data['isIgnoringBatteryOptimizations'];
     if (data
         case {
           'accessibilityEnabled': bool enabled,
@@ -59,13 +61,15 @@ class AssistBridge {
           'skipCount': int count,
           'whitelistPackages': List packages,
         }
-        when packages.every((p) => p is String)) {
+        when packages.every((p) => p is String) &&
+            (ignoring == null || ignoring is bool)) {
       return (
         accessibilityEnabled: enabled,
         serviceConnected: connected,
         adSkipEnabled: skip,
         skipCount: count,
         whitelistPackages: List<String>.unmodifiable(packages),
+        isIgnoringBatteryOptimizations: ignoring == true,
       );
     }
     throw const AssistException();
@@ -74,6 +78,8 @@ class AssistBridge {
   Future<bool> openAccessibilitySettings() =>
       _call('openAccessibilitySettings');
   Future<bool> openAppDetailsSettings() => _call('openAppDetailsSettings');
+  Future<bool> requestIgnoreBatteryOptimizations() =>
+      _call('requestIgnoreBatteryOptimizations');
   Future<bool> setAdSkipEnabled(bool enabled) =>
       _call('setAdSkipEnabled', {'enabled': enabled});
   Future<bool> setWhitelistPackages(List<String> packages) =>

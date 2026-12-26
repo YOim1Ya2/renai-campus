@@ -1,12 +1,15 @@
 package io.github.yoim1ya2.renaicampus.assist
 
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.provider.Settings
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
@@ -44,6 +47,7 @@ class AssistModuleBridge(context: Context) {
                 "getStatus" -> result.success(statusMap())
                 "openAccessibilitySettings" -> result.success(openAccessibilitySettings())
                 "openAppDetailsSettings" -> result.success(openAppDetailsSettings())
+                "requestIgnoreBatteryOptimizations" -> result.success(requestIgnoreBatteryOptimizations())
                 "setAdSkipEnabled" -> handleSetAdSkipEnabled(call, result)
                 "getInstalledApps" -> handleGetInstalledApps(result)
                 "setWhitelistPackages" -> handleSetWhitelistPackages(call, result)
@@ -73,7 +77,50 @@ class AssistModuleBridge(context: Context) {
             "adSkipEnabled" to prefs.isAdSkipEnabled(),
             "skipCount" to prefs.skipCount(),
             "whitelistPackages" to whitelist,
+            "isIgnoringBatteryOptimizations" to isIgnoringBatteryOptimizations(),
         )
+    }
+
+    private fun isIgnoringBatteryOptimizations(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
+        return try {
+            val pm = appContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            pm?.isIgnoringBatteryOptimizations(appContext.packageName) ?: false
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun requestIgnoreBatteryOptimizations(): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            try {
+                val intent = Intent(
+                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:${appContext.packageName}"),
+                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                appContext.startActivity(intent)
+                return true
+            } catch (_: ActivityNotFoundException) {
+                // 部分 ROM 未提供直接弹窗页，继续走兜底。
+            } catch (_: SecurityException) {
+                // 权限被拦截，继续走兜底。
+            } catch (_: Exception) {
+                // 其他异常继续走兜底。
+            }
+            try {
+                val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                appContext.startActivity(intent)
+                return true
+            } catch (_: ActivityNotFoundException) {
+                // 继续兜底至应用详情页。
+            } catch (_: SecurityException) {
+                // 继续兜底至应用详情页。
+            } catch (_: Exception) {
+                // 继续兜底至应用详情页。
+            }
+        }
+        return openAppDetailsSettings()
     }
 
     private fun openAccessibilitySettings(): Boolean {

@@ -137,6 +137,7 @@ class _PageState extends State<AdSkipSettingsPage>
         adSkipEnabled: value,
         skipCount: old.skipCount,
         whitelistPackages: old.whitelistPackages,
+        isIgnoringBatteryOptimizations: old.isIgnoringBatteryOptimizations,
       );
     } on AssistException catch (e) {
       if (mounted) showMessage(context, e.message);
@@ -145,6 +146,15 @@ class _PageState extends State<AdSkipSettingsPage>
         setState(() => pending = null);
         refresh();
       }
+    }
+  }
+
+  Future<void> _openBatteryOptimization() async {
+    try {
+      final opened = await bridge.requestIgnoreBatteryOptimizations();
+      if (!opened && mounted) showMessage(context, '请手动进入系统设置');
+    } on AssistException catch (e) {
+      if (mounted) showMessage(context, e.message);
     }
   }
 
@@ -219,6 +229,14 @@ class _PageState extends State<AdSkipSettingsPage>
                                 ],
                               ),
                             ),
+                          const Divider(height: 1, indent: 16, endIndent: 16),
+                          ListTile(
+                            title: const Text('后台保活（忽略电池优化）'),
+                            trailing: _BatteryStatusPill(
+                              enabled: info.isIgnoringBatteryOptimizations,
+                            ),
+                            onTap: _openBatteryOptimization,
+                          ),
                         ],
                       ),
                     ),
@@ -243,6 +261,32 @@ class _PageState extends State<AdSkipSettingsPage>
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _BatteryStatusPill extends StatelessWidget {
+  const _BatteryStatusPill({required this.enabled});
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    final fg = enabled ? const Color(0xFF2E6F40) : assistInk;
+    final bg = enabled ? const Color(0xFFEAF3EC) : const Color(0xFFEEEAE2);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: const BorderRadius.all(Radius.circular(999)),
+      ),
+      child: Text(
+        enabled ? '已开启' : '去设置',
+        style: TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w500,
+          color: fg,
         ),
       ),
     );
