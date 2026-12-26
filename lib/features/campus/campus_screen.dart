@@ -29,46 +29,68 @@ class CampusScreen extends StatelessWidget {
       color: warm ? WarmPaper.ink : colors.onSurface,
     );
     final sectionStyle = theme.textTheme.labelMedium?.copyWith(
-      fontSize: 13.5,
+      fontSize: 14.5,
       fontWeight: FontWeight.w600,
-      letterSpacing: 0.3,
+      letterSpacing: 0.2,
       color: warm ? WarmPaper.inkSecondary : colors.onSurfaceVariant,
     );
 
     const cardRadius = BorderRadius.all(Radius.circular(22));
     const cardShape = RoundedSuperellipseBorder(borderRadius: cardRadius);
-    final cardColor = warm ? WarmPaper.card : colors.surfaceContainerLowest;
-    final cardBorder = dark
-        ? Colors.white.withValues(alpha: 0.10)
-        : (warm
-              ? WarmPaper.border.withValues(alpha: 0.85)
-              : colors.outlineVariant.withValues(alpha: 0.85));
+    final side = warm
+        ? const BorderSide(color: WarmPaper.hairline, width: 0.9)
+        : (dark
+              ? const BorderSide(color: Color(0x1AFFFFFF), width: 0.8)
+              : BorderSide.none);
     final dividerColor = dark
         ? Colors.white.withValues(alpha: 0.08)
         : (warm
-              ? WarmPaper.border.withValues(alpha: 0.72)
+              ? WarmPaper.hairline
               : colors.outlineVariant.withValues(alpha: 0.65));
 
+    final ShapeDecoration cardSurface = warm
+        ? const ShapeDecoration(
+            shape: cardShape,
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [Color(0xFFFFFEFC), Color(0xFFFAF7F0)],
+            ),
+            shadows: [
+              BoxShadow(
+                color: Color(0x0B181816),
+                blurRadius: 14,
+                offset: Offset(0, 4),
+              ),
+              BoxShadow(
+                color: Color(0x06181816),
+                blurRadius: 2,
+                offset: Offset(0, 1),
+              ),
+            ],
+          )
+        : ShapeDecoration(
+            shape: cardShape,
+            color: colors.surfaceContainerLowest,
+            shadows: dark
+                ? null
+                : [
+                    BoxShadow(
+                      color: colors.shadow.withValues(alpha: 0.08),
+                      blurRadius: 12,
+                      offset: const Offset(0, 3),
+                    ),
+                  ],
+          );
+
     final groupedCard = DecoratedBox(
-      decoration: ShapeDecoration(
-        color: cardColor,
-        shape: cardShape,
-        shadows: dark
-            ? null
-            : const [
-                BoxShadow(
-                  color: Color(0x08181816),
-                  blurRadius: 12,
-                  offset: Offset(0, 3),
-                ),
-              ],
-      ),
+      decoration: cardSurface,
       child: DecoratedBox(
         position: DecorationPosition.foreground,
         decoration: ShapeDecoration(
           shape: RoundedSuperellipseBorder(
             borderRadius: cardRadius,
-            side: BorderSide(color: cardBorder, width: 0.8),
+            side: side,
           ),
         ),
         child: Material(
@@ -222,13 +244,7 @@ class _GroupedPortalRowState extends State<_GroupedPortalRow> {
                 decoration: ShapeDecoration(
                   color: widget.badgeBg,
                   shape: RoundedSuperellipseBorder(
-                    borderRadius: BorderRadius.circular(11),
-                    side: dark
-                        ? BorderSide.none
-                        : BorderSide(
-                            color: widget.badgeFg.withValues(alpha: 0.14),
-                            width: 0.6,
-                          ),
+                    borderRadius: BorderRadius.circular(10),
                   ),
                 ),
                 child: Center(

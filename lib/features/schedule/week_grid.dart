@@ -60,7 +60,14 @@ class _WeekHeader extends StatelessWidget {
     return Container(
       height: monday == null ? 36 : 54,
       decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(width: 0.5, color: tc.line)),
+        border: Border(
+          bottom: BorderSide(
+            width: 0.5,
+            color: tc.dark
+                ? Colors.white.withValues(alpha: 0.08)
+                : WarmPaper.border.withValues(alpha: 0.55),
+          ),
+        ),
       ),
       child: MediaQuery.withClampedTextScaling(
         maxScaleFactor: 1.15,
@@ -100,6 +107,12 @@ class _WeekHeader extends StatelessWidget {
     final today = date == null
         ? isCurrentWeek && now.weekday == i + 1
         : DateUtils.isSameDay(date, now);
+    final todayFill = tc.dark
+        ? const Color(0xFFEDEAE2)
+        : const Color(0xFF181816);
+    final todayInk = tc.dark
+        ? const Color(0xFF141413)
+        : const Color(0xFFFCFBF8);
     return Column(
       key: ValueKey('weekday-${i + 1}'),
       mainAxisAlignment: MainAxisAlignment.center,
@@ -115,7 +128,7 @@ class _WeekHeader extends StatelessWidget {
         if (date == null && today)
           DecoratedBox(
             key: const ValueKey('schedule-today'),
-            decoration: BoxDecoration(color: tc.ink, shape: BoxShape.circle),
+            decoration: BoxDecoration(color: todayFill, shape: BoxShape.circle),
             child: const SizedBox.square(dimension: 4),
           ),
         if (date != null) ...[
@@ -126,9 +139,11 @@ class _WeekHeader extends StatelessWidget {
             width: 24,
             height: 24,
             decoration: today
-                ? BoxDecoration(
-                    color: tc.ink,
-                    borderRadius: BorderRadius.circular(7),
+                ? ShapeDecoration(
+                    color: todayFill,
+                    shape: RoundedSuperellipseBorder(
+                      borderRadius: BorderRadius.circular(9),
+                    ),
                   )
                 : null,
             child: Text(
@@ -137,7 +152,7 @@ class _WeekHeader extends StatelessWidget {
                 fontFeatures: _figures,
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
-                color: today ? tc.card : tc.muted,
+                color: today ? todayInk : tc.muted,
               ),
             ),
           ),
@@ -306,8 +321,9 @@ class _WeekGrid extends StatelessWidget {
             height: rows * CourseBlock.rowHeight,
             child: CustomPaint(
               painter: _GridLines(
+                rows: rows,
                 todayIndex: todayIndex,
-                lineColor: tc.line,
+                dark: tc.dark,
                 todayColor: tc.todayCol,
               ),
               child: Stack(
@@ -438,13 +454,19 @@ class _CourseTile extends StatelessWidget {
     final colors =
         coursePalette.where((c) => c.stripe == course.colorValue).firstOrNull ??
         colorsForCourse(course.name);
-    final stripe = Color(colors.stripe);
-    final ink = tc.dark
-        ? Color.lerp(const Color(0xFFF5F4EF), stripe, 0.20)!
-        : Color(colors.ink);
-    final tilePaper = tc.dark
-        ? Color.lerp(tc.card, stripe, 0.20)!
-        : Color(colors.paper);
+    final accent = Color(tc.dark ? colors.darkStripe : colors.stripe);
+    final tilePaper = accent.withValues(alpha: tc.dark ? 0.16 : 0.10);
+    final borderColor = accent.withValues(
+      alpha: ongoing ? 0.72 : (tc.dark ? 0.22 : 0.18),
+    );
+    final titleColor = tc.dark
+        ? const Color(0xFFF5F4EF)
+        : Color.lerp(accent, const Color(0xFF181816), 0.68)!;
+    final roomColor = tc.dark
+        ? Color.lerp(accent, const Color(0xFFF5F4EF), 0.42)!
+        : Color.lerp(accent, const Color(0xFF181816), 0.42)!.withValues(
+            alpha: 0.86,
+          );
     final room = course.room.trim();
     final roomLines = room.isEmpty
         ? 0
@@ -455,16 +477,14 @@ class _CourseTile extends StatelessWidget {
       1,
       6,
     );
-    final content = Column(
+    const radius = BorderRadius.all(Radius.circular(10));
+    final content = Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        ColoredBox(
-          color: stripe,
-          child: const SizedBox(height: 2.5),
-        ),
+        ColoredBox(color: accent, child: const SizedBox(width: 3)),
         Expanded(
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
+            padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 3),
             child: MediaQuery.withClampedTextScaling(
               maxScaleFactor: 1,
               child: Column(
@@ -477,9 +497,9 @@ class _CourseTile extends StatelessWidget {
                       maxLines: maxLines,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: ink,
+                        color: titleColor,
                         fontSize: 10.5,
-                        fontWeight: FontWeight.w700,
+                        fontWeight: FontWeight.w600,
                         height: 1.2,
                       ),
                     ),
@@ -492,7 +512,7 @@ class _CourseTile extends StatelessWidget {
                       maxLines: roomLines,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: ink.withValues(alpha: 0.88),
+                        color: roomColor,
                         fontSize: 9.5,
                         height: 1.2,
                       ),
@@ -507,16 +527,13 @@ class _CourseTile extends StatelessWidget {
     );
     return PaperPressable(
       weight: PressWeight.medium,
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: radius,
       onTap: onTap,
       child: Material(
         color: tilePaper,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(8),
-          side: BorderSide(
-            color: stripe.withValues(alpha: ongoing ? 0.85 : 0.28),
-            width: ongoing ? 1.25 : 0.6,
-          ),
+        shape: RoundedSuperellipseBorder(
+          borderRadius: radius,
+          side: BorderSide(color: borderColor, width: ongoing ? 1.1 : 0.6),
         ),
         clipBehavior: Clip.antiAlias,
         child: ongoing
@@ -530,7 +547,7 @@ class _CourseTile extends StatelessWidget {
                     child: IgnorePointer(
                       child: DecoratedBox(
                         decoration: BoxDecoration(
-                          color: stripe,
+                          color: accent,
                           shape: BoxShape.circle,
                         ),
                         child: const SizedBox.square(dimension: 5),
@@ -547,12 +564,15 @@ class _CourseTile extends StatelessWidget {
 
 class _GridLines extends CustomPainter {
   const _GridLines({
+    required this.rows,
     this.todayIndex,
-    required this.lineColor,
+    required this.dark,
     required this.todayColor,
   });
+
+  final int rows;
   final int? todayIndex;
-  final Color lineColor;
+  final bool dark;
   final Color todayColor;
 
   @override
@@ -569,25 +589,31 @@ class _GridLines extends CustomPainter {
         Paint()..color = todayColor,
       );
     }
-    final pen = Paint()
-      ..strokeWidth = 0.5
-      ..color = lineColor.withValues(alpha: 0.75);
-    for (var i = 0; i < 7; i++) {
-      final x = _axisWidth + i * colWidth;
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height), pen);
-    }
-    for (
-      var y = CourseBlock.rowHeight;
-      y <= size.height;
-      y += CourseBlock.rowHeight
-    ) {
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), pen);
+    final normalPen = Paint()
+      ..strokeWidth = 0.6
+      ..color = dark
+          ? Colors.white.withValues(alpha: 0.055)
+          : WarmPaper.border.withValues(alpha: 0.45);
+    final breakPen = Paint()
+      ..strokeWidth = 0.6
+      ..color = dark
+          ? Colors.white.withValues(alpha: 0.095)
+          : WarmPaper.ink.withValues(alpha: 0.10);
+    for (var period = 1; period <= rows; period++) {
+      final y = period * CourseBlock.rowHeight;
+      final isBreak = period == 4 || period == 8;
+      canvas.drawLine(
+        Offset(0, y),
+        Offset(size.width, y),
+        isBreak ? breakPen : normalPen,
+      );
     }
   }
 
   @override
   bool shouldRepaint(_GridLines oldDelegate) =>
+      oldDelegate.rows != rows ||
       oldDelegate.todayIndex != todayIndex ||
-      oldDelegate.lineColor != lineColor ||
+      oldDelegate.dark != dark ||
       oldDelegate.todayColor != todayColor;
 }

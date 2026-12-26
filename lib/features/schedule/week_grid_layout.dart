@@ -1,15 +1,24 @@
 import '../../core/models/course.dart';
 
-typedef CourseColors = ({int stripe, int paper, int ink});
+typedef CourseColors = ({int stripe, int darkStripe, int paper, int ink});
 
 const coursePalette = <CourseColors>[
-  (stripe: 0xFF9682AF, paper: 0xFFF0EBF5, ink: 0xFF504064),
-  (stripe: 0xFF649C91, paper: 0xFFE3F0EB, ink: 0xFF274F48),
-  (stripe: 0xFFD19C56, paper: 0xFFFAEEDB, ink: 0xFF704719),
-  (stripe: 0xFFC77F84, paper: 0xFFF9E8E7, ink: 0xFF743C42),
-  (stripe: 0xFF7796B7, paper: 0xFFE6EEF6, ink: 0xFF344F70),
-  (stripe: 0xFF8B9F6A, paper: 0xFFECF0DF, ink: 0xFF44552B),
-  (stripe: 0xFFB08467, paper: 0xFFF3E9E0, ink: 0xFF694632),
+  // 钴蓝 Cobalt Blue
+  (stripe: 0xFF2563EB, darkStripe: 0xFF60A5FA, paper: 0xFFE9EFFD, ink: 0xFF1C2F5A),
+  // 翠绿 Emerald
+  (stripe: 0xFF15803D, darkStripe: 0xFF34D399, paper: 0xFFE7F3EC, ink: 0xFF173A23),
+  // 暖琥珀 Amber
+  (stripe: 0xFFB45309, darkStripe: 0xFFFBBF24, paper: 0xFFF8EDE3, ink: 0xFF4A2B11),
+  // 薰衣草紫 Lavender
+  (stripe: 0xFF7C3AED, darkStripe: 0xFFA78BFA, paper: 0xFFF1EBFD, ink: 0xFF372359),
+  // 珊瑚红 Coral Rose
+  (stripe: 0xFFE11D48, darkStripe: 0xFFFB7185, paper: 0xFFFCE8EC, ink: 0xFF581926),
+  // 青碧 Teal
+  (stripe: 0xFF0F766E, darkStripe: 0xFF2DD4BF, paper: 0xFFE6F1F0, ink: 0xFF153632),
+  // 赤陶橙 Terracotta
+  (stripe: 0xFFC2410C, darkStripe: 0xFFFB923C, paper: 0xFFF9ECE6, ink: 0xFF4E2513),
+  // 莓果紫 Berry Fuchsia
+  (stripe: 0xFFA21CAF, darkStripe: 0xFFE879F9, paper: 0xFFF6E8F7, ink: 0xFF441847),
 ];
 
 CourseColors colorsForCourse(String name) {
@@ -25,7 +34,7 @@ class CourseBlock {
   const CourseBlock._(this.course, this.start, this.end, this.lane, this.lanes);
 
   static const rowHeight = 58.0;
-  static const gap = 1.5;
+  static const gap = 1.25;
   final Course course;
   final int start;
   final int end;

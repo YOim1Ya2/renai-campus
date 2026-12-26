@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 
@@ -54,8 +55,8 @@ class _TtColors {
       muted: colors.onSurfaceVariant,
       green: dark ? const Color(0xFF86EFAC) : WarmPaper.lesson,
       todayCol: dark
-          ? Colors.white.withValues(alpha: 0.05)
-          : WarmPaper.groove.withValues(alpha: 0.55),
+          ? Colors.white.withValues(alpha: 0.025)
+          : WarmPaper.ink.withValues(alpha: 0.025),
       dark: dark,
     );
   }
@@ -401,6 +402,12 @@ class _TimetableScreenState extends State<TimetableScreen> {
     final maxWeek = _maxWeek;
     final away = term != state.defaultSemester || week != state.currentWeek;
     final bottom = math.max(100.0, MediaQuery.paddingOf(context).bottom + 8);
+    final iconColor = tc.dark
+        ? const Color(0xFFF2F0EA)
+        : const Color(0xFF181816);
+    final compact = MediaQuery.sizeOf(context).width < 360;
+    final buttonWidth = compact ? 30.0 : 34.0;
+    final reduced = MediaQuery.disableAnimationsOf(context);
     return Material(
       color: tc.paper,
       child: SafeArea(
@@ -408,138 +415,192 @@ class _TimetableScreenState extends State<TimetableScreen> {
         child: Column(
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(12, 6, 8, 6),
-              child: IconButtonTheme(
-                data: IconButtonThemeData(
-                  style: IconButton.styleFrom(
-                    visualDensity: MediaQuery.sizeOf(context).width < 380
-                        ? VisualDensity.compact
-                        : VisualDensity.standard,
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: InkWell(
-                        key: const ValueKey('schedule-week-picker'),
-                        onTap: _chooseWeek,
-                        borderRadius: BorderRadius.circular(12),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 4,
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              SizedBox(
-                                height:
-                                    MediaQuery.textScalerOf(context).scale(22) *
-                                    1.25,
-                                child: Row(
-                                  children: [
-                                    Flexible(
-                                      child: FittedBox(
-                                        fit: BoxFit.scaleDown,
-                                        child: Text(
-                                          '第 $week 周',
-                                          maxLines: 1,
-                                          style: TextStyle(
-                                            fontSize: 22,
-                                            height: 1.25,
-                                            fontWeight: FontWeight.w700,
-                                            color: tc.ink,
-                                          ),
+              padding: const EdgeInsets.fromLTRB(14, 6, 12, 6),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: InkWell(
+                      key: const ValueKey('schedule-week-picker'),
+                      onTap: _chooseWeek,
+                      borderRadius: BorderRadius.circular(12),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 4,
+                          vertical: 4,
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            SizedBox(
+                              height:
+                                  MediaQuery.textScalerOf(context).scale(22) *
+                                  1.25,
+                              child: Row(
+                                children: [
+                                  Flexible(
+                                    child: FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      alignment: Alignment.centerLeft,
+                                      child: Text(
+                                        '第 $week 周',
+                                        maxLines: 1,
+                                        style: TextStyle(
+                                          fontSize: 22,
+                                          height: 1.25,
+                                          fontWeight: FontWeight.w700,
+                                          color: tc.ink,
+                                          fontFeatures: _figures,
                                         ),
                                       ),
                                     ),
-                                    Icon(
-                                      Icons.arrow_drop_down_rounded,
-                                      color: tc.ink,
-                                    ),
-                                  ],
+                                  ),
+                                  Icon(
+                                    Icons.arrow_drop_down_rounded,
+                                    color: tc.ink,
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Text(
+                              '${term.label}${schedule != null && !state.hasSession ? ' · 离线' : ''}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: tc.muted,
+                                fontSize: 11,
+                                fontFeatures: _figures,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  if (schedule != null) ...[
+                    _GlassCapsule(
+                      dark: tc.dark,
+                      children: [
+                        _GlassCapsuleButton(
+                          buttonKey: const ValueKey('schedule-previous-week'),
+                          tooltip: '上一周',
+                          width: buttonWidth,
+                          enabled: week > 1,
+                          onTap: () => _selectWeek(_weekShown - 1),
+                          child: Icon(
+                            Icons.chevron_left_rounded,
+                            size: 18,
+                            color: week > 1
+                                ? iconColor
+                                : iconColor.withValues(alpha: 0.28),
+                          ),
+                        ),
+                        _GlassCapsuleDivider(dark: tc.dark),
+                        _GlassCapsuleButton(
+                          buttonKey: const ValueKey('schedule-next-week'),
+                          tooltip: '下一周',
+                          width: buttonWidth,
+                          enabled: week < maxWeek,
+                          onTap: () => _selectWeek(_weekShown + 1),
+                          child: Icon(
+                            Icons.chevron_right_rounded,
+                            size: 18,
+                            color: week < maxWeek
+                                ? iconColor
+                                : iconColor.withValues(alpha: 0.28),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(width: 6),
+                  ],
+                  _GlassCapsule(
+                    dark: tc.dark,
+                    children: [
+                      if (schedule != null) ...[
+                        PopupMenuButton<bool>(
+                          key: const ValueKey('course-menu'),
+                          tooltip: '添加课程或管理本地修改',
+                          color: tc.card,
+                          padding: EdgeInsets.zero,
+                          onOpened: PaperHaptics.tap,
+                          onSelected: (add) => _manageCourses(add, week),
+                          itemBuilder: (_) => const [
+                            PopupMenuItem(value: true, child: Text('添加课程')),
+                            PopupMenuItem(value: false, child: Text('本地修改')),
+                          ],
+                          child: SizedBox(
+                            width: buttonWidth,
+                            height: _GlassCapsule.height,
+                            child: Center(
+                              child: Badge(
+                                isLabelVisible:
+                                    book != null &&
+                                    book.edits.values.any(book.pending),
+                                child: Icon(
+                                  Icons.add_rounded,
+                                  size: 18,
+                                  color: iconColor,
                                 ),
                               ),
-                              Text(
-                                '${term.label}${schedule != null && !state.hasSession ? ' · 离线' : ''}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: tc.muted,
-                                  fontSize: 11,
-                                ),
-                              ),
-                            ],
+                            ),
+                          ),
+                        ),
+                        _GlassCapsuleDivider(dark: tc.dark),
+                      ],
+                      _GlassCapsuleButton(
+                        buttonKey: const ValueKey('schedule-current-term'),
+                        tooltip: '回到本周',
+                        width: buttonWidth,
+                        enabled: !state.busy,
+                        onTap: _returnToCurrent,
+                        child: Badge(
+                          isLabelVisible: away,
+                          backgroundColor: tc.green,
+                          child: Icon(
+                            Icons.my_location_rounded,
+                            size: 17,
+                            color: state.busy
+                                ? iconColor.withValues(alpha: 0.35)
+                                : iconColor,
                           ),
                         ),
                       ),
-                    ),
-                    if (schedule != null)
-                      PopupMenuButton<bool>(
-                        key: const ValueKey('course-menu'),
-                        tooltip: '添加课程或管理本地修改',
-                        color: tc.card,
-                        icon: Badge(
-                          isLabelVisible:
-                              book != null &&
-                              book.edits.values.any(book.pending),
-                          child: const Icon(Icons.add_circle_outline_rounded),
+                      _GlassCapsuleDivider(dark: tc.dark),
+                      _GlassCapsuleButton(
+                        buttonKey: const ValueKey('refresh-课表'),
+                        tooltip: '刷新课表',
+                        width: buttonWidth,
+                        enabled: !state.busy,
+                        onTap: () => _refresh(
+                          term: term == state.defaultSemester ? null : term,
                         ),
-                        onSelected: (add) => _manageCourses(add, week),
-                        itemBuilder: (_) => const [
-                          PopupMenuItem(value: true, child: Text('添加课程')),
-                          PopupMenuItem(value: false, child: Text('本地修改')),
-                        ],
-                      ),
-                    if (schedule != null) ...[
-                      IconButton(
-                        key: const ValueKey('schedule-previous-week'),
-                        tooltip: '上一周',
-                        onPressed: week > 1
-                            ? () => _selectWeek(_weekShown - 1)
-                            : null,
-                        icon: const Icon(Icons.chevron_left_rounded),
-                      ),
-                      IconButton(
-                        key: const ValueKey('schedule-next-week'),
-                        tooltip: '下一周',
-                        onPressed: week < maxWeek
-                            ? () => _selectWeek(_weekShown + 1)
-                            : null,
-                        icon: const Icon(Icons.chevron_right_rounded),
+                        child: SizedBox.square(
+                          dimension: 18,
+                          child: Center(
+                            child: AnimatedSwitcher(
+                              duration: reduced
+                                  ? Duration.zero
+                                  : const Duration(milliseconds: 200),
+                              child: state.busy
+                                  ? DotMatrixLoader(
+                                      key: const ValueKey('schedule-loader'),
+                                      size: 15,
+                                      color: iconColor,
+                                    )
+                                  : Icon(
+                                      Icons.refresh_rounded,
+                                      key: const ValueKey('schedule-refresh'),
+                                      size: 18,
+                                      color: iconColor,
+                                    ),
+                            ),
+                          ),
+                        ),
                       ),
                     ],
-                    IconButton(
-                      key: const ValueKey('schedule-current-term'),
-                      tooltip: '回到本周',
-                      color: tc.ink,
-                      onPressed: state.busy ? null : _returnToCurrent,
-                      icon: Badge(
-                        isLabelVisible: away,
-                        backgroundColor: tc.green,
-                        child: const Icon(Icons.my_location_rounded, size: 21),
-                      ),
-                    ),
-                    IconButton(
-                      key: const ValueKey('refresh-课表'),
-                      tooltip: '刷新课表',
-                      color: tc.ink,
-                      onPressed: state.busy
-                          ? null
-                          : () {
-                              PaperHaptics.tap();
-                              _refresh(
-                                term: term == state.defaultSemester
-                                    ? null
-                                    : term,
-                              );
-                            },
-                      icon: state.busy
-                          ? DotMatrixLoader(size: 16, color: tc.ink)
-                          : const Icon(Icons.refresh_rounded, size: 23),
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
             if (schedule == null)
@@ -628,6 +689,129 @@ Future<T?> _sheet<T>(BuildContext context, WidgetBuilder content) {
       ),
     ),
   );
+}
+
+class _GlassCapsule extends StatelessWidget {
+  const _GlassCapsule({required this.dark, required this.children});
+
+  static const double height = 36.0;
+
+  final bool dark;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final fillColor = dark ? const Color(0xAD282826) : const Color(0xB8FCFBF8);
+    final borderColor = dark
+        ? Colors.white.withValues(alpha: 0.14)
+        : Colors.white.withValues(alpha: 0.88);
+    final shadows = dark
+        ? const [
+            BoxShadow(
+              color: Color(0x38000000),
+              blurRadius: 10,
+              offset: Offset(0, 3),
+            ),
+          ]
+        : const [
+            BoxShadow(
+              color: Color(0x12181816),
+              blurRadius: 10,
+              offset: Offset(0, 3),
+            ),
+            BoxShadow(
+              color: Color(0x06181816),
+              blurRadius: 2,
+              offset: Offset(0, 1),
+            ),
+          ];
+
+    return DecoratedBox(
+      decoration: ShapeDecoration(shape: const StadiumBorder(), shadows: shadows),
+      child: ClipPath(
+        clipper: const ShapeBorderClipper(shape: StadiumBorder()),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+          child: DecoratedBox(
+            decoration: ShapeDecoration(
+              color: fillColor,
+              shape: StadiumBorder(
+                side: BorderSide(color: borderColor, width: 0.8),
+              ),
+            ),
+            child: SizedBox(
+              height: height,
+              child: Row(mainAxisSize: MainAxisSize.min, children: children),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _GlassCapsuleButton extends StatelessWidget {
+  const _GlassCapsuleButton({
+    required this.buttonKey,
+    required this.tooltip,
+    required this.width,
+    required this.enabled,
+    required this.onTap,
+    required this.child,
+  });
+
+  final Key buttonKey;
+  final String tooltip;
+  final double width;
+  final bool enabled;
+  final VoidCallback onTap;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: Semantics(
+        button: true,
+        enabled: enabled,
+        label: tooltip,
+        child: PaperPressable(
+          key: buttonKey,
+          weight: PressWeight.light,
+          borderRadius: BorderRadius.circular(999),
+          haptic: false,
+          onTap: enabled
+              ? () {
+                  PaperHaptics.tap();
+                  onTap();
+                }
+              : null,
+          child: SizedBox(
+            width: width,
+            height: _GlassCapsule.height,
+            child: Center(child: child),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _GlassCapsuleDivider extends StatelessWidget {
+  const _GlassCapsuleDivider({required this.dark});
+
+  final bool dark;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 0.5,
+      height: 18,
+      child: ColoredBox(
+        color: dark ? const Color(0x1EFFFFFF) : const Color(0x16181816),
+      ),
+    );
+  }
 }
 
 class _WeekOption extends StatelessWidget {

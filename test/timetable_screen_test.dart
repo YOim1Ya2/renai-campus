@@ -131,9 +131,9 @@ void main() {
     await render(t);
     final name = find.text('高等数学');
     final tile = t.element(name).findAncestorWidgetOfExactType<Positioned>()!;
-    expect(tile.top, 117.5);
-    expect(tile.height, 113);
-    expect(tile.left, closeTo(141.5, 0.01));
+    expect(tile.top, 117.25);
+    expect(tile.height, 113.5);
+    expect(tile.left, closeTo(141.25, 0.01));
     expect(find.text('@东楼201'), findsOneWidget);
     await tap(t, name);
     expect(find.text('星期三 · 第3-4节 · 10:20-12:00'), findsOneWidget);
@@ -354,5 +354,28 @@ void main() {
     );
     expect(find.text('很长的跨专业选修课名称').hitTestable(), findsOneWidget);
     expect(t.takeException(), isNull);
+  });
+
+  testWidgets('schedule renders cleanly in light and dark modes without overflow', (
+    t,
+  ) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(360, 760);
+    addTearDown(t.view.reset);
+    state.show(state.defaultSemester, const [lesson, nextLesson]);
+    await t.pumpWidget(RenaiApp(state: state));
+    await t.pumpAndSettle();
+    await tap(t, find.text('课表'));
+    for (final dark in [false, true]) {
+      await state.setDarkMode(dark);
+      await t.pumpAndSettle();
+      expect(find.byType(TimetableScreen), findsOneWidget);
+      expect(key('schedule-previous-week'), findsOneWidget);
+      expect(key('schedule-next-week'), findsOneWidget);
+      expect(key('course-menu'), findsOneWidget);
+      expect(key('schedule-current-term'), findsOneWidget);
+      expect(key('refresh-课表'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    }
   });
 }

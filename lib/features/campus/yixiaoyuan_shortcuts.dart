@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 import '../../core/platform/external_app_launcher.dart';
 import '../../core/ui/actions.dart';
-import '../../core/ui/paper_pressable.dart';
 import '../../core/ui/portal_widgets.dart';
 import '../../theme/palette.dart';
 
@@ -92,16 +91,14 @@ class _YixiaoyuanShortcutsState extends State<YixiaoyuanShortcuts> {
           );
         }
         final row = Row(
-          crossAxisAlignment: widget.today
-              ? CrossAxisAlignment.stretch
-              : CrossAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Expanded(child: codes),
             const SizedBox(width: 12),
             Expanded(child: power),
           ],
         );
-        return widget.today ? IntrinsicHeight(child: row) : row;
+        return IntrinsicHeight(child: row);
       },
     );
   }
@@ -130,100 +127,34 @@ class _Shortcut extends StatelessWidget {
     final ink = warm ? WarmPaper.ink : colors.onSurface;
     final secondary = warm ? WarmPaper.inkMuted : colors.onSurfaceVariant;
 
-    if (today) {
-      final badgeFill = primary
-          ? (dark ? const Color(0xFFF5F5F5) : (warm ? WarmPaper.ink : colors.onSurface))
-          : (dark
-                ? Colors.white.withValues(alpha: 0.10)
-                : const Color(0xFFF4EEE2));
-      final badgeIconColor = primary
-          ? (dark ? WarmPaper.ink : (warm ? WarmPaper.card : colors.surface))
-          : (dark ? const Color(0xFFE6BE84) : const Color(0xFF9A6B2F));
-
-      final badge = SizedBox.square(
-        dimension: 38,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: badgeFill,
-            shape: BoxShape.circle,
-          ),
-          child: Center(
-            child: Icon(
-              icon,
-              size: primary ? 20 : 21,
-              color: badgeIconColor,
-            ),
-          ),
-        ),
-      );
-
-      final content = Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                badge,
-                const Spacer(),
-                Padding(
-                  padding: const EdgeInsets.only(top: 2),
-                  child: Icon(
-                    Icons.north_east_rounded,
-                    size: 16,
-                    color: secondary,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Text(
-              title,
-              style: TextStyle(
-                fontSize: 15,
-                height: 1.35,
-                fontWeight: FontWeight.w600,
-                color: ink,
-              ),
-            ),
-          ],
-        ),
-      );
-      return TodayCard(payment: primary, onTap: onTap, child: content);
-    }
-
-    const cardRadius = BorderRadius.all(Radius.circular(22));
-    const cardShape = RoundedSuperellipseBorder(borderRadius: cardRadius);
     final badgeFill = primary
-        ? (dark
-              ? const Color(0xFFF2F0EA)
-              : (warm ? WarmPaper.ink : colors.onSurface))
-        : (dark ? const Color(0xFFE5B878) : const Color(0xFF8C5E2A));
+        ? (dark ? const Color(0xFFF5F5F5) : (warm ? WarmPaper.ink : colors.onSurface))
+        : (dark
+              ? Colors.white.withValues(alpha: 0.10)
+              : const Color(0xFFF4EEE2));
     final badgeIconColor = primary
-        ? (dark
-              ? const Color(0xFF181816)
-              : (warm ? WarmPaper.card : colors.surface))
-        : (dark ? const Color(0xFF181816) : const Color(0xFFFCFBF8));
-    final arrowColor = dark
-        ? colors.onSurfaceVariant.withValues(alpha: 0.30)
-        : (warm
-              ? WarmPaper.inkMuted.withValues(alpha: 0.28)
-              : colors.onSurfaceVariant.withValues(alpha: 0.28));
+        ? (dark ? WarmPaper.ink : (warm ? WarmPaper.card : colors.surface))
+        : (dark ? const Color(0xFFE6BE84) : const Color(0xFF9A6B2F));
 
     final badge = SizedBox.square(
-      dimension: 40,
+      dimension: 38,
       child: DecoratedBox(
-        decoration: BoxDecoration(color: badgeFill, shape: BoxShape.circle),
+        decoration: BoxDecoration(
+          color: badgeFill,
+          shape: BoxShape.circle,
+        ),
         child: Center(
-          child: Icon(icon, size: primary ? 20 : 21, color: badgeIconColor),
+          child: Icon(
+            icon,
+            size: primary ? 20 : 21,
+            color: badgeIconColor,
+          ),
         ),
       ),
     );
 
     final content = Padding(
-      padding: const EdgeInsets.fromLTRB(16, 15, 14, 15),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -237,18 +168,18 @@ class _Shortcut extends StatelessWidget {
                 padding: const EdgeInsets.only(top: 2),
                 child: Icon(
                   Icons.north_east_rounded,
-                  size: 14,
-                  color: arrowColor,
+                  size: 16,
+                  color: secondary,
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
           Text(
             title,
             style: TextStyle(
               fontSize: 15,
-              height: 1.3,
+              height: 1.35,
               fontWeight: FontWeight.w600,
               color: ink,
             ),
@@ -257,47 +188,7 @@ class _Shortcut extends StatelessWidget {
       ),
     );
 
-    final cardColor = warm ? WarmPaper.card : colors.surfaceContainerLowest;
-    final border = dark
-        ? Colors.white.withValues(alpha: 0.10)
-        : (warm
-              ? WarmPaper.border.withValues(alpha: 0.85)
-              : colors.outlineVariant.withValues(alpha: 0.85));
-    return PaperPressable(
-      weight: PressWeight.medium,
-      borderRadius: BorderRadius.circular(22),
-      onTap: onTap,
-      child: DecoratedBox(
-        decoration: ShapeDecoration(
-          color: cardColor,
-          shape: cardShape,
-          shadows: dark
-              ? null
-              : const [
-                  BoxShadow(
-                    color: Color(0x08181816),
-                    blurRadius: 12,
-                    offset: Offset(0, 3),
-                  ),
-                ],
-        ),
-        child: DecoratedBox(
-          position: DecorationPosition.foreground,
-          decoration: ShapeDecoration(
-            shape: RoundedSuperellipseBorder(
-              borderRadius: cardRadius,
-              side: BorderSide(color: border, width: 0.8),
-            ),
-          ),
-          child: Material(
-            type: MaterialType.transparency,
-            shape: cardShape,
-            clipBehavior: Clip.antiAlias,
-            child: content,
-          ),
-        ),
-      ),
-    );
+    return TodayCard(payment: primary, onTap: onTap, child: content);
   }
 }
 
