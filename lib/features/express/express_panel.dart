@@ -480,11 +480,40 @@ class _ShortcutState extends State<_Shortcut> {
             PaperHaptics.tap();
             widget.onTap!();
           };
+    if (!card) {
+      return Semantics(
+        button: true,
+        enabled: onTap != null,
+        child: PaperPressable(
+          key: ValueKey('express-${item.name}'),
+          weight: PressWeight.light,
+          borderRadius: _Glass.pillRadius,
+          haptic: false,
+          onTap: onTap,
+          child: Material(
+            color: bgColor,
+            animationDuration: Duration.zero,
+            shape: RoundedRectangleBorder(
+              borderRadius: _Glass.pillRadius,
+              side: side,
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 44),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                child: Center(child: widget.loading ? spinner : label),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     final button = Material(
       color: bgColor,
       animationDuration: Duration.zero,
       shape: RoundedRectangleBorder(
-        borderRadius: card ? _Glass.cardRadius : _Glass.pillRadius,
+        borderRadius: _Glass.cardRadius,
         side: side,
       ),
       clipBehavior: Clip.antiAlias,
@@ -494,84 +523,51 @@ class _ShortcutState extends State<_Shortcut> {
         onHighlightChanged: (value) => setState(() => _pressed = value),
         splashFactory: NoSplash.splashFactory,
         highlightColor: Colors.transparent,
-        child: card
-            ? Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Container(
-                          width: 36,
-                          height: 36,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: badgeBg,
-                            borderRadius: BorderRadius.circular(11),
-                            border: Border.all(
-                              color: badgeFg.withValues(alpha: 0.14),
-                              width: 0.6,
-                            ),
-                          ),
-                          child: widget.loading
-                              ? spinner
-                              : Icon(
-                                  item.tab == 0
-                                      ? Icons.qr_code_2_rounded
-                                      : Icons.inventory_2_outlined,
-                                  color: badgeFg,
-                                  size: 20,
-                                ),
-                        ),
-                        const Spacer(),
-                        Icon(
-                          Icons.north_east_rounded,
-                          size: 14,
-                          color: muted.withValues(alpha: 0.65),
-                        ),
-                      ],
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 36,
+                    height: 36,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: badgeBg,
+                      borderRadius: BorderRadius.circular(11),
+                      border: Border.all(
+                        color: badgeFg.withValues(alpha: 0.14),
+                        width: 0.6,
+                      ),
                     ),
-                    const SizedBox(height: 12),
-                    label,
-                  ],
-                ),
-              )
-            : ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 44),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  child: Center(child: widget.loading ? spinner : label),
-                ),
+                    child: widget.loading
+                        ? spinner
+                        : Icon(
+                            item.tab == 0
+                                ? Icons.qr_code_2_rounded
+                                : Icons.inventory_2_outlined,
+                            color: badgeFg,
+                            size: 20,
+                          ),
+                  ),
+                  const Spacer(),
+                  Icon(
+                    Icons.north_east_rounded,
+                    size: 14,
+                    color: muted.withValues(alpha: 0.65),
+                  ),
+                ],
               ),
-      ),
-    );
-    if (!card) {
-      return PaperPressable(
-        key: ValueKey('express-${item.name}'),
-        weight: PressWeight.light,
-        borderRadius: _Glass.pillRadius,
-        haptic: false,
-        onTap: onTap,
-        child: Material(
-          color: bgColor,
-          animationDuration: Duration.zero,
-          shape: RoundedRectangleBorder(
-            borderRadius: _Glass.pillRadius,
-            side: side,
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 44),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              child: Center(child: widget.loading ? spinner : label),
-            ),
+              const SizedBox(height: 12),
+              label,
+            ],
           ),
         ),
-      );
-    }
+      ),
+    );
     return reduced
         ? button
         : AnimatedScale(

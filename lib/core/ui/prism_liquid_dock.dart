@@ -11,7 +11,7 @@ const _ink = Color(0xFF181816);
 const _pill = BorderRadius.all(Radius.circular(55));
 const _trackTime = Duration(milliseconds: 65);
 const _dockCurve = Cubic(0.22, 1.0, 0.36, 1.0);
-const _muted = Color(0xFF7A7770);
+const _muted = Color(0xFF6E6C66);
 
 class PrismLiquidDock extends StatefulWidget {
   const PrismLiquidDock({
@@ -233,7 +233,7 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
     final left = n * width;
     final blend = _icons.value;
 
-    final velocity = (_position.velocity.abs() / 12).clamp(0.0, 1.0);
+    final velocity = _held ? (_position.velocity.abs() / 12).clamp(0.0, 1.0) : 0.0;
     final swell = .035 * blend;
     final scaleX = (1 + swell + 0.045 * velocity).clamp(1.0, 1.045);
     final scaleY = 1 + .035 * blend;

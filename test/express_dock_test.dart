@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:renai_campus/core/app_state.dart';
 import 'package:renai_campus/core/platform/express_module_bridge.dart';
+import 'package:renai_campus/core/ui/dot_matrix_loader.dart';
 import 'package:renai_campus/core/ui/prism_liquid_dock.dart';
 import 'package:renai_campus/features/express/express_dock.dart';
 import 'package:renai_campus/features/shell/home_shell.dart';
@@ -163,8 +164,6 @@ void main() {
         find.descendant(of: panel, matching: find.byType(BackdropFilter)),
         findsOneWidget,
       );
-      expect(find.text('取件时出示'), findsNWidgets(2));
-      expect(find.text('查看待取件'), findsNWidgets(2));
       expect(find.text('快捷取件工具'), findsNothing);
       expect(find.textContaining('顺丰'), findsNothing);
       for (final (title, _, _) in entries) {
@@ -260,7 +259,7 @@ void main() {
       await t.tap(find.text('淘宝待取'));
       await t.pump();
       expect(bridge.calls, [(0, 'pdd')]);
-      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.byType(DotMatrixLoader), findsOneWidget);
       for (final target in t.widgetList<InkWell>(
         find.descendant(of: panel, matching: find.byType(InkWell)),
       )) {
@@ -272,7 +271,7 @@ void main() {
       await t.pumpAndSettle();
       expect(panel, findsOneWidget);
       expect(error.hitTestable(), findsOneWidget);
-      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.byType(DotMatrixLoader), findsNothing);
       bridge.deferred = null;
       await t.tap(find.text('全部快递'));
       await t.pumpAndSettle();
@@ -298,7 +297,7 @@ void main() {
         await t.pump();
         await t.pump(const Duration(milliseconds: 300));
         expect(panel, findsOneWidget);
-        expect(find.byType(CircularProgressIndicator), findsOneWidget);
+        expect(find.byType(DotMatrixLoader), findsOneWidget);
         await t.tap(find.text('淘宝待取'));
         expect(bridge.calls, [(2, null)]);
         bridge.deferred!.complete(answer);

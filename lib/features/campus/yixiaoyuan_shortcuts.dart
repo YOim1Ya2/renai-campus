@@ -1,7 +1,4 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../../core/platform/external_app_launcher.dart';
 import '../../core/ui/actions.dart';
@@ -30,7 +27,6 @@ class _YixiaoyuanShortcutsState extends State<YixiaoyuanShortcuts> {
     if (_opening) return;
     _opening = true;
     try {
-      unawaited(HapticFeedback.lightImpact());
       final launcher = widget.launcher;
       final result = await launcher.launchPackage(yixiaoyuanPackageName);
       if (!mounted) return;
@@ -48,8 +44,13 @@ class _YixiaoyuanShortcutsState extends State<YixiaoyuanShortcuts> {
             showDragHandle: false,
             isScrollControlled: true,
             useSafeArea: true,
-            shape: const RoundedRectangleBorder(
-              borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+            shape: RoundedRectangleBorder(
+              side: warm
+                  ? const BorderSide(color: WarmPaper.border)
+                  : BorderSide.none,
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(20),
+              ),
             ),
             builder: (_) => const _InstallSheet(),
           );

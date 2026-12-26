@@ -49,10 +49,22 @@ void main() {
     final muted = labelColor('课表');
     expect(selected, const Color(0xFF181816));
     expect(muted, const Color(0xFF6E6C66));
-    final glass = tester.widget<ColoredBox>(find.byType(ColoredBox)).color;
-    final darkest = Color.alphaBlend(glass, const Color(0xFF000000));
+    final glass =
+        (tester
+                    .widget<DecoratedBox>(
+                      find.descendant(
+                        of: find.byType(BackdropFilter),
+                        matching: find.byType(DecoratedBox),
+                      ),
+                    )
+                    .decoration
+                as BoxDecoration)
+            .gradient!
+            .colors
+            .last;
+    final surface = Color.alphaBlend(glass, const Color(0xFFF6F5F0));
     expect(
-      (darkest.computeLuminance() + .05) / (muted.computeLuminance() + .05),
+      (surface.computeLuminance() + .05) / (muted.computeLuminance() + .05),
       greaterThanOrEqualTo(4.5),
     );
     await tester.tap(find.text('课表'));
@@ -79,7 +91,7 @@ void main() {
     final end = tester.getCenter(find.text('校园'));
     final drag = await tester.startGesture(start);
     await tester.pumpAndSettle();
-    expect(scale(0), closeTo(1.07, .001));
+    expect(scale(0), closeTo(1.035, .001));
     await drag.moveTo(end + const Offset(22, 0));
     await tester.pumpAndSettle();
     expect(changes.last, 0);

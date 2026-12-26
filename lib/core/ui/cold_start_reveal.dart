@@ -62,12 +62,13 @@ class _ColdStartRevealState extends State<ColdStartReveal>
       animation: _controller,
       child: RepaintBoundary(key: _contentKey, child: widget.child),
       builder: (context, child) {
-        if (_controller.isCompleted) return child!;
-        final t = _progress.value;
+        final done = _controller.isCompleted;
+        final t = done ? 1.0 : _progress.value;
+        final opacity = done ? 1.0 : _opacity.value;
         return ColoredBox(
-          color: paper,
+          color: done ? const Color(0x00000000) : paper,
           child: Opacity(
-            opacity: _opacity.value,
+            opacity: opacity,
             child: Transform.translate(
               offset: Offset(0, 6.0 * (1.0 - t)),
               child: Transform.scale(

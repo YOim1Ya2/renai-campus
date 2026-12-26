@@ -48,6 +48,12 @@ void main() {
       )
       .opacity
       .value;
+  double scale(WidgetTester t, int index) => t
+      .widget<ScaleTransition>(
+        find.ancestor(of: tab(index), matching: find.byType(ScaleTransition)),
+      )
+      .scale
+      .value;
   testWidgets('only the selected tab is painted, interactive and ticking', (
     t,
   ) async {
@@ -68,7 +74,9 @@ void main() {
     expect(find.text('0:1'), findsOneWidget);
   });
 
-  testWidgets('160 ms crossfade retains pages without transforms', (t) async {
+  testWidgets('160 ms crossfade retains pages with subtle 0.992 settle', (
+    t,
+  ) async {
     await render(t, 0);
     final state = t.state(tab(0));
     await t.tap(find.text('0:0'));
@@ -76,19 +84,23 @@ void main() {
     await render(t, 1);
     expect(opacity(t, 0), 1);
     expect(opacity(t, 1), 0);
-    expect(find.byType(ScaleTransition), findsNothing);
+    expect(scale(t, 0), 1.0);
+    expect(scale(t, 1), closeTo(0.992, .001));
     expect(TickerMode.valuesOf(t.element(tab(0))).enabled, isFalse);
     expect(find.byType(SlideTransition), findsNothing);
     await t.pump(const Duration(milliseconds: 80));
-    final half = Curves.easeOutCubic.transform(.5);
+    final half = const Cubic(0.22, 1.0, 0.36, 1.0).transform(.5);
     expect(opacity(t, 1), closeTo(half, .001));
     expect(opacity(t, 0), closeTo(1 - Curves.easeOutQuad.transform(.5), .001));
+    expect(scale(t, 0), 1.0);
+    expect(scale(t, 1), closeTo(0.992 + 0.008 * half, .001));
     expect(t.getCenter(tab(0)), t.getCenter(tab(1)));
     expect(find.text('0:1').hitTestable(), findsNothing);
     expect(find.text('1:0').hitTestable(), findsOneWidget);
     await t.pump(const Duration(milliseconds: 80));
     expect(opacity(t, 1), 1);
     expect(opacity(t, 0), 0);
+    expect(scale(t, 1), 1.0);
     // Flutter completes its interpolation on the first tick after duration.
     await t.pump(const Duration(milliseconds: 1));
     expect(find.byType(_Counter), findsOneWidget);
