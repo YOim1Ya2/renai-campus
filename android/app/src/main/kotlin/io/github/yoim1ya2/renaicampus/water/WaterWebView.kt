@@ -25,7 +25,7 @@ internal fun WebView.configureWaterPage() {
         allowContentAccess = false
         val baseUa = userAgentString.orEmpty()
         if (!baseUa.contains("ZJYXYwebviewbroswer")) {
-            userAgentString = baseUa + WATER_UA_SUFFIX
+            userAgentString = baseUa.trimEnd() + WATER_UA_SUFFIX
         }
     }
     CookieManager.getInstance().apply {

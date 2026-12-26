@@ -51,6 +51,7 @@ void main() {
       '  $_url ',
       'http://example.invalid:80/a',
       'http://example.invalid/start?from=app#/menu',
+      'https://open.xiaofubao.com/routeauth/auth/route/ua/authorize/getCodeV2?appId=demo&state=1',
       'https://open.xiaofubao.com/open/third/authorize/getCodeV2?appId=demo&state=1',
       'HTTP://example.invalid/',
       'HTTPS://example.invalid/#/',
@@ -108,6 +109,7 @@ void main() {
         'ready',
         'idle',
         'ended',
+        'blocked',
         'need_manual',
         'missing_auth',
         'error',
@@ -126,7 +128,7 @@ void main() {
           expect(state.prefix, isEmpty);
         }
         if (status == 'ended') expect(state.prefix, isNotEmpty);
-        if (status == 'need_manual') {
+        if (status == 'need_manual' || status == 'blocked') {
           expect(state.status, WaterStatus.needManual);
         }
       }
@@ -480,6 +482,12 @@ void main() {
       expect(find.text('查看原网页'), findsNothing);
       await t.pump(const Duration(seconds: 2));
       await t.pumpAndSettle();
+      await t.tap(find.text('重试'));
+      await t.pump();
+      expect(calls.last.method, 'refresh');
+      await send(t, {'status': 'blocked'});
+      await t.pumpAndSettle();
+      expect(find.textContaining('VPN'), findsOneWidget);
       await t.tap(find.text('查看原网页'));
       expect(calls.last.method, 'openRawWebView');
       expect(find.text('更换链接'), findsOneWidget);

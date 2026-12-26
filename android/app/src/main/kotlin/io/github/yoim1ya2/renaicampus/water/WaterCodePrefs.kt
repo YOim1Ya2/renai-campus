@@ -15,73 +15,131 @@ internal class WaterCodePrefs(context: Context) {
         val url = validatedUrl(raw) ?: return false
         return prefs.edit()
             .putString(KEY_SAVED_URL, url)
-            .remove(KEY_CACHED_ENTRY_URL)
+            .remove(KEY_CACHED_UWC_ENTRY_URL)
+            .remove(KEY_LEGACY_CACHED_ENTRY_URL)
             .remove(KEY_CACHED_ENTRY_EXP_MS)
             .remove(KEY_CACHED_ENTRY_EXP_PARSED)
             .remove(KEY_LAST_EXCHANGE_AT_MS)
+            .remove(KEY_WAF_BLOCKED_UNTIL_MS)
             .commit()
     }
 
     fun clearUrl(): Boolean = prefs.edit()
         .remove(KEY_SAVED_URL)
-        .remove(KEY_CACHED_ENTRY_URL)
+        .remove(KEY_CACHED_UWC_ENTRY_URL)
+        .remove(KEY_LEGACY_CACHED_ENTRY_URL)
         .remove(KEY_CACHED_ENTRY_EXP_MS)
         .remove(KEY_CACHED_ENTRY_EXP_PARSED)
         .remove(KEY_LAST_EXCHANGE_AT_MS)
+        .remove(KEY_WAF_BLOCKED_UNTIL_MS)
         .commit()
+
+    fun getCachedUwcEntryUrl(): String? {
+        val raw = prefs.getString(KEY_CACHED_UWC_ENTRY_URL, null)
+            ?: prefs.getString(KEY_LEGACY_CACHED_ENTRY_URL, null)
+        val cached = validatedUrl(raw) ?: return null
+        return cached.takeIf { isPrimaryWaterEntryUrl(it) }
+    }
 
     fun getUsableCachedEntryUrl(nowMs: Long = System.currentTimeMillis()): String? {
         if (!isAuthExchangeUrl(getUrl())) return null
-        val cached = validatedUrl(prefs.getString(KEY_CACHED_ENTRY_URL, null)) ?: return null
-        if (!isPrimaryWaterEntryUrl(cached)) return null
+        val cached = getCachedUwcEntryUrl() ?: return null
+        val token = extractToken(cached) ?: return null
+        val jwtExpMs = parseJwtExpMs(token)
+        if (jwtExpMs != null) {
+            return if (jwtExpMs - nowMs > EXP_SAFETY_MARGIN_MS) cached else null
+        }
         val expMs = prefs.getLong(KEY_CACHED_ENTRY_EXP_MS, 0L)
         if (expMs <= 0L) return null
         val expParsed = prefs.getBoolean(KEY_CACHED_ENTRY_EXP_PARSED, false)
-        return if (expParsed) {
-            if (expMs - nowMs > EXP_SAFETY_MARGIN_MS) cached else null
-        } else {
-            val remaining = expMs - nowMs
-            if (remaining > 0L && remaining <= FALLBACK_CACHE_TTL_MS) cached else null
-        }
+        if (expParsed) return null
+        val remaining = expMs - nowMs
+        return if (remaining > 0L && remaining <= FALLBACK_CACHE_TTL_MS) cached else null
     }
 
-    fun saveCachedEntry(raw: String, nowMs: Long = System.currentTimeMillis()): Boolean {
+    fun describeCachedJwtState(nowMs: Long = System.currentTimeMillis()): String {
+        val primary = getUrl() ?: return "none"
+        if (!isAuthExchangeUrl(primary)) return "direct"
+        val cached = getCachedUwcEntryUrl() ?: return "none"
+        val token = extractToken(cached) ?: return "none"
+        val jwtExpMs = parseJwtExpMs(token)
+        if (jwtExpMs != null) {
+            val remaining = jwtExpMs - nowMs
+            return when {
+                remaining <= 0L -> "expired"
+                remaining <= EXP_SAFETY_MARGIN_MS -> "expiring"
+                else -> "valid"
+            }
+        }
+        val fallbackExpMs = prefs.getLong(KEY_CACHED_ENTRY_EXP_MS, 0L)
+        val remaining = fallbackExpMs - nowMs
+        return if (remaining > 0L && remaining <= FALLBACK_CACHE_TTL_MS) "unparsed_valid" else "unparsed_expired"
+    }
+
+    fun saveCachedUwcEntryUrl(raw: String, nowMs: Long = System.currentTimeMillis()): Boolean {
         val url = validatedUrl(raw) ?: return false
         if (!isPrimaryWaterEntryUrl(url)) return false
         val token = extractToken(url) ?: return false
         val jwtExpMs = parseJwtExpMs(token)
         val expMs = jwtExpMs ?: (nowMs + FALLBACK_CACHE_TTL_MS)
         return prefs.edit()
-            .putString(KEY_CACHED_ENTRY_URL, url)
+            .putString(KEY_CACHED_UWC_ENTRY_URL, url)
+            .remove(KEY_LEGACY_CACHED_ENTRY_URL)
             .putLong(KEY_CACHED_ENTRY_EXP_MS, expMs)
             .putBoolean(KEY_CACHED_ENTRY_EXP_PARSED, jwtExpMs != null)
             .commit()
     }
 
     fun clearCachedEntry(): Boolean = prefs.edit()
-        .remove(KEY_CACHED_ENTRY_URL)
+        .remove(KEY_CACHED_UWC_ENTRY_URL)
+        .remove(KEY_LEGACY_CACHED_ENTRY_URL)
         .remove(KEY_CACHED_ENTRY_EXP_MS)
         .remove(KEY_CACHED_ENTRY_EXP_PARSED)
         .commit()
 
-    fun canExchangeNow(nowMs: Long = System.currentTimeMillis()): Boolean {
+    fun exchangeCooldownRemainingMs(nowMs: Long = System.currentTimeMillis()): Long {
         val last = prefs.getLong(KEY_LAST_EXCHANGE_AT_MS, 0L)
-        return last <= 0L || nowMs < last || (nowMs - last) >= EXCHANGE_COOLDOWN_MS
+        if (last <= 0L || nowMs < last) return 0L
+        val elapsed = nowMs - last
+        return (EXCHANGE_COOLDOWN_MS - elapsed).coerceAtLeast(0L)
     }
+
+    fun canExchangeNow(nowMs: Long = System.currentTimeMillis()): Boolean =
+        exchangeCooldownRemainingMs(nowMs) == 0L
 
     fun recordExchangeAttempt(nowMs: Long = System.currentTimeMillis()): Boolean =
         prefs.edit().putLong(KEY_LAST_EXCHANGE_AT_MS, nowMs).commit()
 
+    fun wafCircuitRemainingMs(nowMs: Long = System.currentTimeMillis()): Long {
+        val until = prefs.getLong(KEY_WAF_BLOCKED_UNTIL_MS, 0L)
+        if (until <= 0L) return 0L
+        val remaining = until - nowMs
+        if (remaining <= 0L || remaining > WAF_CIRCUIT_BREAKER_MS) return 0L
+        return remaining
+    }
+
+    fun isWafCircuitOpen(nowMs: Long = System.currentTimeMillis()): Boolean =
+        wafCircuitRemainingMs(nowMs) > 0L
+
+    fun recordWafBlocked(nowMs: Long = System.currentTimeMillis()): Boolean =
+        prefs.edit().putLong(KEY_WAF_BLOCKED_UNTIL_MS, nowMs + WAF_CIRCUIT_BREAKER_MS).commit()
+
+    fun clearWafCircuit(): Boolean =
+        prefs.edit().remove(KEY_WAF_BLOCKED_UNTIL_MS).commit()
+
     companion object {
         private const val KEY_SAVED_URL = "saved_url"
-        private const val KEY_CACHED_ENTRY_URL = "cached_entry_url"
+        private const val KEY_CACHED_UWC_ENTRY_URL = "cached_uwc_entry_url"
+        private const val KEY_LEGACY_CACHED_ENTRY_URL = "cached_entry_url"
         private const val KEY_CACHED_ENTRY_EXP_MS = "cached_entry_exp_ms"
         private const val KEY_CACHED_ENTRY_EXP_PARSED = "cached_entry_exp_parsed"
         private const val KEY_LAST_EXCHANGE_AT_MS = "last_exchange_at_ms"
+        private const val KEY_WAF_BLOCKED_UNTIL_MS = "waf_blocked_until_ms"
 
-        const val EXP_SAFETY_MARGIN_MS = 10 * 60 * 1000L
+        const val EXP_SAFETY_MARGIN_MS = 5 * 60 * 1000L
         const val FALLBACK_CACHE_TTL_MS = 15 * 60 * 1000L
-        const val EXCHANGE_COOLDOWN_MS = 20 * 1000L
+        const val EXCHANGE_COOLDOWN_MS = 90 * 1000L
+        const val WAF_CIRCUIT_BREAKER_MS = 10 * 60 * 1000L
 
         private val PRIMARY_HASH_ROUTES = setOf("", "/home", "home", "/index", "index", "/main", "main")
 
@@ -126,6 +184,13 @@ internal class WaterCodePrefs(context: Context) {
         private fun extractToken(uri: Uri): String? {
             val fromQuery = uri.getQueryParameter("token")?.trim()
             if (!fromQuery.isNullOrEmpty()) return fromQuery
+            val queryNames = runCatching { uri.queryParameterNames }.getOrNull().orEmpty()
+            for (name in queryNames) {
+                if (name.equals("token", ignoreCase = true)) {
+                    val value = uri.getQueryParameter(name)?.trim()
+                    if (!value.isNullOrEmpty()) return value
+                }
+            }
             val frag = uri.encodedFragment.orEmpty()
             val queryPart = frag.substringAfter('?', "")
             if (queryPart.isEmpty()) return null

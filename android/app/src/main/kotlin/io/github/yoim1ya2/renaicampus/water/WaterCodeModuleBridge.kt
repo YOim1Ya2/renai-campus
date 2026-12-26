@@ -88,8 +88,8 @@ internal class WaterCodeModuleBridge(
         val container = host ?: return false
         requested = true
         if (suspended) return true
-        if (refresh && engine.loadEntry(url)) return true
-        return engine.startSession(container, url)
+        if (refresh && engine.loadEntry(url, manualRetry = true)) return true
+        return engine.startSession(container, url, manualRetry = refresh)
     }
 
     private fun handle(call: MethodCall, result: MethodChannel.Result) {

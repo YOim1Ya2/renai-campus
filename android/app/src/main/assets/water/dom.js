@@ -4,6 +4,7 @@
   const info = {iframeCount: 0, hasEntryBtn: false, hasAcquireBtn: false, pageSnippet: '', entryTags: ''};
   const OTHER_MENU = /扫码用水|浴室拥挤度|账单查询/;
   const ICON_SELECTOR = 'a[href],button,[role=button],[onclick],img,svg,canvas,[class*=icon],[class*=img]';
+  const END_CONFIRM_PATTERN = /^(确定|确认|确定结束|确认结束|继续结束|好的|是的)$/;
   let menu = null;
 
   function isVisible(el, win) {
@@ -226,10 +227,9 @@
       fallback(fallbackTargets, localX, localY);
     };
     if (kind === 'end') {
-      const confirmPattern = /^(确定|确认|确定结束|确认结束|继续结束)$/;
       window.__renaiEnd = {
-        previous: button(doc.body, confirmPattern) ||
-          (document.body ? button(document.body, confirmPattern) : null),
+        previous: button(doc.body, END_CONFIRM_PATTERN) ||
+          (document.body ? button(document.body, END_CONFIRM_PATTERN) : null),
         time: now,
         confirmed: false,
       };
@@ -238,14 +238,23 @@
   }
 
   function findEndConfirmButton(body, previous) {
-    const yes = button(body, /^(确定|确认|确定结束|确认结束|继续结束)$/);
+    const yes = button(body, END_CONFIRM_PATTERN);
     if (!yes || yes === previous) return null;
+    const dialogPattern = /结束|终止|取消|停止|关闭|释放|用水码|预约码|提示|确认/;
     const dialog = yes.closest(
-      '[role=dialog],[role=alertdialog],dialog,[class*=dialog],[class*=modal],[class*=popup],[class*=confirm],[class*=message-box],[class*=msgbox]',
-    ) || (yes.parentElement && yes.parentElement.parentElement);
-    if (!dialog || dialog === body || dialog === body.ownerDocument.documentElement) return null;
-    const dialogText = (dialog.innerText || dialog.textContent || '').replace(/\s/g, '');
-    return /结束|终止|取消|停止|关闭|释放|用水码|预约码/.test(dialogText) ? yes : null;
+      '[role=dialog],[role=alertdialog],dialog,[class*=dialog],[class*=modal],[class*=popup],[class*=confirm],[class*=message-box],[class*=msgbox],[class*=layer],[class*=alert]',
+    );
+    if (dialog && dialog !== body && dialog !== body.ownerDocument.documentElement) {
+      const dialogText = (dialog.innerText || dialog.textContent || '').replace(/\s/g, '');
+      if (dialogPattern.test(dialogText)) return yes;
+    }
+    let container = yes.parentElement;
+    for (let depth = 0; depth < 4 && container && container !== body && container !== body.ownerDocument.documentElement; depth++) {
+      const text = (container.innerText || container.textContent || '').replace(/\s/g, '');
+      if (text.length <= 240 && dialogPattern.test(text)) return yes;
+      container = container.parentElement;
+    }
+    return null;
   }
 
   function confirmEndDialog(body) {
@@ -288,12 +297,12 @@
     if (entry && !info.entryTags) info.entryTags = tagSkeleton(entry.tile);
     const frames = body.querySelectorAll('iframe');
     info.iframeCount += frames.length;
-    if (/因权限问题或行为非法|访问被拒绝|禁止访问|403\s*forbidden/i.test(compact + doc.title)) {
+    if (/因权限问题或行为非法|您的访问被拒绝|访问被拒绝|禁止访问|403\s*forbidden/i.test(compact + doc.title)) {
       return {status: 'blocked', pageSnippet: snippet,
-        message: '校园水控拒绝访问，请稍后再试'};
+        message: '访问被防火墙拦截，请关闭 VPN 并切换国内网络后点击重试'};
     }
-    if (/用户token为空/i.test(compact + doc.title)) {
-      return {status: 'blocked', pageSnippet: snippet,
+    if (/用户token为空|token(?:已)?(?:失效|过期|无效)/i.test(compact + doc.title)) {
+      return {status: 'missing_auth', reason: 'token_expired', pageSnippet: snippet,
         message: '授权凭证已失效，请稍后重试或更换链接'};
     }
     if (/缺少必要参数|融合token/i.test(compact + doc.title)) {

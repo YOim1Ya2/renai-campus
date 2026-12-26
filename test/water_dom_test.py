@@ -98,16 +98,16 @@ class WaterDomTest(unittest.TestCase):
             self.assertEqual(result["status"], "need_manual")
             self.assertEqual(result["reason"], "missing_auth")
             self.assertEqual(result["message"], "链接缺少融合凭证，请重新粘贴最初的一级入口链接")
-        for message in ["登录已过期", "请先登录", "重新登录"]:
+        for message in ["登录已过期", "请先登录", "重新登录", "用户token为空", "token已过期"]:
             self.page.set_content(DETAIL + message + "<button>点击获取</button>")
             result = self.poll("initial")
             self.assertEqual(result["status"], "missing_auth")
-            self.assertEqual(result["reason"], "missing_auth")
-        for message in ["因权限问题或行为非法", "访问被拒绝", "用户token为空"]:
+            self.assertIn(result["reason"], ("missing_auth", "token_expired"))
+        for message in ["因权限问题或行为非法", "您的访问被拒绝", "访问被拒绝", "403 Forbidden"]:
             self.page.set_content(DETAIL + message + "<button>点击获取</button>")
             result = self.poll("initial")
             self.assertEqual(result["status"], "blocked")
-            self.assertTrue(result["message"])
+            self.assertIn("VPN", result["message"])
 
     def test_nested_frames_coordinates_and_diagnostics(self):
         self.page.set_content("""
@@ -250,6 +250,32 @@ class WaterDomTest(unittest.TestCase):
               '<div class="van-dialog"><div>确认结束当前用水码？</div>' +
               '<div role="button" id="confirmEnd">确定结束</div></div>';
             document.getElementById('confirmEnd').addEventListener('click', () => {
+              document.body.innerHTML = '<h1>我的用水码</h1><button>点击获取</button>';
+            });
+          });
+        }""")
+        self.tap("end", "end")
+        self.poll("end", allow_action=False)
+        self.page.get_by_text("点击获取").wait_for(timeout=2000)
+        self.assertEqual(self.poll("end")["status"], "ready")
+
+    def test_end_confirm_classless_modal_transitions_to_ready(self):
+        self.page.set_content(
+            DETAIL
+            + """
+            <p>028451</p>
+            <p>剩余可用设备数：10</p>
+            <button id="endBtn">立即结束</button>
+            <div id="overlay"></div>
+            """
+        )
+        self.page.evaluate("""() => {
+          document.getElementById('endBtn').addEventListener('click', () => {
+            document.getElementById('overlay').innerHTML =
+              '<div class="mask"><div class="box"><p>确定要结束本次用水吗？</p>' +
+              '<div class="btns"><div><span>再想想</span></div>' +
+              '<div><span id="okBtn">确定</span></div></div></div></div>';
+            document.getElementById('okBtn').addEventListener('click', () => {
               document.body.innerHTML = '<h1>我的用水码</h1><button>点击获取</button>';
             });
           });

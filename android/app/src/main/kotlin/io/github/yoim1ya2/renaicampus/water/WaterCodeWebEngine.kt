@@ -17,6 +17,7 @@ import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.roundToInt
 import org.json.JSONObject
 
@@ -32,12 +33,13 @@ internal class WaterCodeWebEngine(
         const val SESSION_TIMEOUT_MS = 15_000L
         const val END_CONFIRM_WINDOW_MS = 5_000L
         const val MAX_EXCHANGE_RETRIES = 1
+        const val WAF_BLOCKED_MESSAGE = "访问被防火墙拦截，请关闭 VPN 并切换国内网络后点击重试"
         val BLOCKED_PATTERN = Regex(
-            "因权限问题或行为非法|访问被拒绝|禁止访问|用户\\s*token\\s*为空",
+            "因权限问题或行为非法|您的访问被拒绝|访问被拒绝|禁止访问|403\\s*forbidden|防火墙拦截|安全拦截",
             RegexOption.IGNORE_CASE,
         )
         val AUTH_EXPIRED_PATTERN = Regex(
-            "缺少必要参数|融合\\s*token|登录已过期|请先登录|重新登录",
+            "缺少必要参数|融合\\s*token|用户\\s*token\\s*为空|token\\s*(?:已)?(?:失效|过期|无效)|登录已过期|请先登录|重新登录",
             RegexOption.IGNORE_CASE,
         )
     }
@@ -46,6 +48,7 @@ internal class WaterCodeWebEngine(
     private val script by lazy {
         activity.assets.open("water/dom.js").bufferedReader().use { it.readText() }
     }
+    private val exchangeLock = AtomicBoolean(false)
     private var web: WebView? = null
     private var revision = 0
 
@@ -79,23 +82,47 @@ internal class WaterCodeWebEngine(
     private var exchangeRetriesUsed = 0
     private var sessionBlocked = false
     private var timeoutResetForLanded = false
+    private var pendingUserAction: String? = null
     private val poll = Runnable { sync() }
-    private val timeout = Runnable { manual() }
+    private val timeout = Runnable {
+        updateDiagnosticsMeta(errorCode = "timeout")
+        manual()
+    }
+
+    private fun releaseExchangeLock() {
+        exchangeLock.set(false)
+    }
+
+    private fun updateDiagnosticsMeta(errorCode: String = "", nowMs: Long = System.currentTimeMillis()) {
+        diagnostics.sessionMeta(
+            isAuthExchange = isAuthExchangeEntry,
+            cacheHit = cacheHit,
+            jwtState = prefs.describeCachedJwtState(nowMs),
+            cooldownActive = !prefs.canExchangeNow(nowMs),
+            circuitOpen = prefs.isWafCircuitOpen(nowMs),
+            exchangeRetries = exchangeRetriesUsed,
+            blocked = sessionBlocked,
+            errorCode = errorCode,
+        )
+    }
 
     fun getDiagnostics(): String {
         web?.let(diagnostics::size)
+        updateDiagnosticsMeta()
         return diagnostics.snapshot(goal, entry.count, action.count)
     }
 
     fun resetExchangeState() {
+        releaseExchangeLock()
         exchangeRetriesUsed = 0
         sessionBlocked = false
         usingAuthExchange = false
         cacheHit = false
         timeoutResetForLanded = false
+        pendingUserAction = null
     }
 
-    fun startSession(container: ViewGroup, url: String): Boolean {
+    fun startSession(container: ViewGroup, url: String, manualRetry: Boolean = false): Boolean {
         stopSession()
         return try {
             val view = WebView(container.context)
@@ -114,7 +141,7 @@ internal class WaterCodeWebEngine(
                 webChromeClient = Chrome()
             }
             container.addView(view, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-            loadEntry(url)
+            loadEntry(url, manualRetry = manualRetry)
         } catch (_: Exception) {
             stopSession()
             diagnostics = WaterDiagnostics()
@@ -122,25 +149,58 @@ internal class WaterCodeWebEngine(
             goal = "initial"
             entry = Attempts()
             action = Attempts()
+            updateDiagnosticsMeta(errorCode = "web_error")
             publish("error")
             false
         }
     }
 
+    private fun cooldownMessage(nowMs: Long): String {
+        val sec = ((prefs.exchangeCooldownRemainingMs(nowMs) + 999L) / 1000L).coerceAtLeast(1L)
+        return "换票冷却中，请约 ${sec} 秒后再点击重试"
+    }
+
     // Load from primary entry (or valid cached uwc_webapp entry for open.xiaofubao.com).
-    fun loadEntry(url: String): Boolean {
+    fun loadEntry(url: String, manualRetry: Boolean = false): Boolean {
         if (web == null) return false
+        val nowMs = System.currentTimeMillis()
         primaryEntryUrl = url
         isAuthExchangeEntry = WaterCodePrefs.isAuthExchangeUrl(url)
         exchangeRetriesUsed = 0
-        sessionBlocked = false
         timeoutResetForLanded = false
+        pendingUserAction = null
         diagnostics = WaterDiagnostics()
 
+        val cached = if (isAuthExchangeEntry) prefs.getUsableCachedEntryUrl(nowMs) else null
+        val needsExchange = isAuthExchangeEntry && cached == null
+
+        if (manualRetry) {
+            if (needsExchange && !prefs.canExchangeNow(nowMs)) {
+                usingAuthExchange = false
+                cacheHit = false
+                diagnostics.location(url)
+                updateDiagnosticsMeta(errorCode = "exchange_cooldown", nowMs = nowMs)
+                finish("need_manual", message = cooldownMessage(nowMs))
+                return true
+            }
+            prefs.clearWafCircuit()
+            sessionBlocked = false
+        }
+        if (prefs.isWafCircuitOpen(nowMs)) {
+            sessionBlocked = true
+            usingAuthExchange = false
+            cacheHit = false
+            releaseExchangeLock()
+            diagnostics.location(url)
+            updateDiagnosticsMeta(errorCode = "waf_circuit_open", nowMs = nowMs)
+            finish("need_manual", message = WAF_BLOCKED_MESSAGE)
+            return true
+        }
+        sessionBlocked = false
+
         val targetUrl = if (isAuthExchangeEntry) {
-            val nowMs = System.currentTimeMillis()
-            val cached = prefs.getUsableCachedEntryUrl(nowMs)
             if (cached != null) {
+                releaseExchangeLock()
                 usingAuthExchange = false
                 cacheHit = true
                 cached
@@ -149,8 +209,13 @@ internal class WaterCodeWebEngine(
                     usingAuthExchange = false
                     cacheHit = false
                     diagnostics.location(url)
-                    diagnostics.sessionMeta(isAuthExchangeEntry, cacheHit, exchangeRetriesUsed, false)
-                    finish("need_manual", message = "请求过于频繁，请稍后重试")
+                    updateDiagnosticsMeta(errorCode = "exchange_cooldown", nowMs = nowMs)
+                    finish("need_manual", message = cooldownMessage(nowMs))
+                    return true
+                }
+                if (!exchangeLock.compareAndSet(false, true)) {
+                    diagnostics.location(url)
+                    updateDiagnosticsMeta(errorCode = "exchange_in_flight", nowMs = nowMs)
                     return true
                 }
                 prefs.recordExchangeAttempt(nowMs)
@@ -159,11 +224,36 @@ internal class WaterCodeWebEngine(
                 url
             }
         } else {
+            releaseExchangeLock()
             usingAuthExchange = false
             cacheHit = false
             url
         }
         return loadResolvedUrl(targetUrl)
+    }
+
+    private fun startOnDemandExchange(pendingAction: String?, nowMs: Long): Boolean {
+        if (prefs.isWafCircuitOpen(nowMs)) {
+            sessionBlocked = true
+            updateDiagnosticsMeta(errorCode = "waf_circuit_open", nowMs = nowMs)
+            finish("need_manual", message = WAF_BLOCKED_MESSAGE)
+            return true
+        }
+        if (!prefs.canExchangeNow(nowMs)) {
+            updateDiagnosticsMeta(errorCode = "exchange_cooldown", nowMs = nowMs)
+            finish("need_manual", message = cooldownMessage(nowMs))
+            return true
+        }
+        if (!exchangeLock.compareAndSet(false, true)) {
+            updateDiagnosticsMeta(errorCode = "exchange_in_flight", nowMs = nowMs)
+            return true
+        }
+        pendingUserAction = pendingAction
+        prefs.recordExchangeAttempt(nowMs)
+        usingAuthExchange = true
+        cacheHit = false
+        timeoutResetForLanded = false
+        return loadResolvedUrl(primaryEntryUrl)
     }
 
     private fun loadResolvedUrl(targetUrl: String): Boolean {
@@ -175,7 +265,7 @@ internal class WaterCodeWebEngine(
         action = Attempts()
         goal = "initial"
         diagnostics.location(targetUrl)
-        diagnostics.sessionMeta(isAuthExchangeEntry, cacheHit, exchangeRetriesUsed, sessionBlocked)
+        updateDiagnosticsMeta()
         publish("loading")
         // Bound stalled navigation separately. SPA transitions share one poll deadline.
         handler.postDelayed(timeout, SESSION_TIMEOUT_MS)
@@ -197,7 +287,8 @@ internal class WaterCodeWebEngine(
         if (!isAuthExchangeEntry || url.isNullOrBlank()) return
         if (!WaterCodePrefs.isPrimaryWaterEntryUrl(url)) return
         // Only cache the first-level uwc_webapp entry; never overwrite saved_url.
-        prefs.saveCachedEntry(url, System.currentTimeMillis())
+        prefs.saveCachedUwcEntryUrl(url, System.currentTimeMillis())
+        releaseExchangeLock()
         if (usingAuthExchange) {
             usingAuthExchange = false
             if (!timeoutResetForLanded && last?.get("status") == "loading") {
@@ -206,29 +297,47 @@ internal class WaterCodeWebEngine(
                 handler.postDelayed(timeout, SESSION_TIMEOUT_MS)
             }
         }
-        diagnostics.sessionMeta(isAuthExchangeEntry, cacheHit, exchangeRetriesUsed, sessionBlocked)
+        updateDiagnosticsMeta()
     }
 
-    private fun finishBlocked(message: String) {
+    private fun finishBlocked(
+        errorCode: String = "waf_blocked",
+        message: String = WAF_BLOCKED_MESSAGE,
+    ) {
+        val nowMs = System.currentTimeMillis()
+        releaseExchangeLock()
+        pendingUserAction = null
         sessionBlocked = true
+        prefs.recordWafBlocked(nowMs)
         if (isAuthExchangeEntry) prefs.clearCachedEntry()
-        diagnostics.sessionMeta(isAuthExchangeEntry, cacheHit, exchangeRetriesUsed, sessionBlocked)
+        updateDiagnosticsMeta(errorCode = errorCode, nowMs = nowMs)
         finish("need_manual", message = message)
     }
 
     private fun handleAuthExpired(fallbackStatus: String = "missing_auth", fallbackMessage: String? = null) {
         if (sessionBlocked) return
+        val nowMs = System.currentTimeMillis()
         if (!isAuthExchangeEntry) {
+            updateDiagnosticsMeta(errorCode = "missing_auth", nowMs = nowMs)
             finish(fallbackStatus, message = fallbackMessage)
             return
         }
         prefs.clearCachedEntry()
-        val nowMs = System.currentTimeMillis()
         if (!usingAuthExchange && exchangeRetriesUsed < MAX_EXCHANGE_RETRIES) {
+            if (prefs.isWafCircuitOpen(nowMs)) {
+                sessionBlocked = true
+                updateDiagnosticsMeta(errorCode = "waf_circuit_open", nowMs = nowMs)
+                finish("need_manual", message = WAF_BLOCKED_MESSAGE)
+                return
+            }
             if (!prefs.canExchangeNow(nowMs)) {
                 sessionBlocked = true
-                diagnostics.sessionMeta(isAuthExchangeEntry, cacheHit, exchangeRetriesUsed, sessionBlocked)
-                finish("need_manual", message = "请求过于频繁，请稍后重试")
+                updateDiagnosticsMeta(errorCode = "exchange_cooldown", nowMs = nowMs)
+                finish("need_manual", message = cooldownMessage(nowMs))
+                return
+            }
+            if (!exchangeLock.compareAndSet(false, true)) {
+                updateDiagnosticsMeta(errorCode = "exchange_in_flight", nowMs = nowMs)
                 return
             }
             exchangeRetriesUsed++
@@ -239,8 +348,10 @@ internal class WaterCodeWebEngine(
             loadResolvedUrl(primaryEntryUrl)
             return
         }
+        releaseExchangeLock()
+        pendingUserAction = null
         sessionBlocked = true
-        diagnostics.sessionMeta(isAuthExchangeEntry, cacheHit, exchangeRetriesUsed, sessionBlocked)
+        updateDiagnosticsMeta(errorCode = "auth_expired", nowMs = nowMs)
         finish("missing_auth", message = fallbackMessage ?: "授权凭证已失效，请重新粘贴有效链接")
     }
 
@@ -303,6 +414,8 @@ internal class WaterCodeWebEngine(
 
     private fun finish(status: String, data: JSONObject? = null, message: String? = null) {
         cancelWork()
+        releaseExchangeLock()
+        pendingUserAction = null
         polling = false
         if (status == "active" || status == "ready" || status == "ended") {
             entry = Attempts()
@@ -468,7 +581,8 @@ internal class WaterCodeWebEngine(
                 ) return@evaluateJavascript finish("active", data)
                 when (status) {
                     "blocked" -> return@evaluateJavascript finishBlocked(
-                        data.optString("message").ifBlank { "校园水控拒绝访问，请稍后再试" },
+                        errorCode = "waf_blocked",
+                        message = data.optString("message").ifBlank { WAF_BLOCKED_MESSAGE },
                     )
                     "missing_auth" -> return@evaluateJavascript handleAuthExpired(
                         "missing_auth",
@@ -505,8 +619,15 @@ internal class WaterCodeWebEngine(
             "reacquire", "end" -> last?.get("status") == "active"
             else -> false
         }
-        if (allowed) begin(action)
-        return allowed
+        if (!allowed) return false
+        if (isAuthExchangeEntry && action in setOf("acquire", "reacquire")) {
+            val nowMs = System.currentTimeMillis()
+            if (prefs.getUsableCachedEntryUrl(nowMs) == null) {
+                return startOnDemandExchange(pendingAction = action, nowMs = nowMs)
+            }
+        }
+        begin(action)
+        return true
     }
 
     private inner class Client : WaterPageClient() {
@@ -543,13 +664,18 @@ internal class WaterCodeWebEngine(
             if (view !== web) return
             diagnostics.location(url)
             capturePrimaryEntryUrl(url)
-            if (!paused && !polling && !sessionBlocked && last?.get("status") == "loading") begin("initial")
+            if (!paused && !polling && !sessionBlocked && last?.get("status") == "loading") {
+                val nextGoal = pendingUserAction ?: "initial"
+                pendingUserAction = null
+                begin(nextGoal)
+            }
         }
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
             if (view !== web) return
             diagnostics.error("onReceivedError", error.errorCode)
             if (request.isForMainFrame && !sessionBlocked && last?.get("status") != "missing_auth") {
+                updateDiagnosticsMeta(errorCode = "web_error")
                 manual()
             }
         }
@@ -560,7 +686,8 @@ internal class WaterCodeWebEngine(
             if (view !== web) return
             diagnostics.error("onReceivedHttpError", errorResponse.statusCode)
             if (request.isForMainFrame && errorResponse.statusCode in setOf(403, 429)) {
-                finishBlocked("校园水控拒绝访问，请稍后再试")
+                val code = if (errorResponse.statusCode == 403) "http_403" else "http_429"
+                finishBlocked(errorCode = code, message = WAF_BLOCKED_MESSAGE)
             }
         }
 
@@ -572,6 +699,7 @@ internal class WaterCodeWebEngine(
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
             if (view === web) {
                 stopSession()
+                updateDiagnosticsMeta(errorCode = "render_gone")
                 publish("error")
             }
             return true
@@ -582,12 +710,7 @@ internal class WaterCodeWebEngine(
         private fun handleDialogMessage(message: String?): Boolean {
             if (message.isNullOrBlank()) return false
             if (BLOCKED_PATTERN.containsMatchIn(message)) {
-                val hint = if (message.contains("token", ignoreCase = true)) {
-                    "授权凭证已失效，请稍后重试或更换链接"
-                } else {
-                    "校园水控拒绝访问，请稍后再试"
-                }
-                finishBlocked(hint)
+                finishBlocked(errorCode = "waf_blocked", message = WAF_BLOCKED_MESSAGE)
                 return true
             }
             if (AUTH_EXPIRED_PATTERN.containsMatchIn(message)) {

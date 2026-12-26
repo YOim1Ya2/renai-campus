@@ -73,6 +73,11 @@ class WaterCodeState {
         );
       case 'missing_auth':
         return WaterCodeState(WaterStatus.missingAuth, message: text('message'));
+      case 'blocked':
+        return WaterCodeState(
+          WaterStatus.needManual,
+          message: text('message') ?? '访问被防火墙拦截，请关闭 VPN 并切换国内网络后点击重试',
+        );
       case 'need_manual':
         return WaterCodeState(WaterStatus.needManual, message: text('message'));
       default:

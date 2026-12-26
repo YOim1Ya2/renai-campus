@@ -4,11 +4,13 @@ import android.net.Uri
 import android.webkit.WebView
 import org.json.JSONObject
 
-/** Only sanitized fields are retained. Never keep a URL, error description or DOM result here. */
+/** Only sanitized fields are retained. Never keep a URL, token, query, error description or raw DOM text here. */
 internal class WaterDiagnostics {
     private val fields = JSONObject()
         .put("scheme", "").put("host", "").put("path", "").put("webSize", "0x0")
-        .put("urlKind", "").put("cacheHit", false).put("exchangeRetries", 0).put("blocked", false)
+        .put("urlKind", "").put("cacheHit", false).put("jwtState", "none")
+        .put("cooldownActive", false).put("circuitOpen", false)
+        .put("exchangeRetries", 0).put("blocked", false).put("errorCode", "")
         .put("lastError", "").put("lastDomStatus", "")
         .put("lastTapResult", "").put("lastTapCoord", "").put("entryTags", "")
         .put("iframeCount", 0).put("hasEntryBtn", false).put("hasAcquireBtn", false)
@@ -28,11 +30,26 @@ internal class WaterDiagnostics {
             .put("path", path)
     }
 
-    fun sessionMeta(isAuthExchange: Boolean, cacheHit: Boolean, exchangeRetries: Int, blocked: Boolean) {
+    fun sessionMeta(
+        isAuthExchange: Boolean,
+        cacheHit: Boolean,
+        jwtState: String,
+        cooldownActive: Boolean,
+        circuitOpen: Boolean,
+        exchangeRetries: Int,
+        blocked: Boolean,
+        errorCode: String = "",
+    ) {
         fields.put("urlKind", if (isAuthExchange) "auth_exchange" else "direct")
             .put("cacheHit", cacheHit)
+            .put("jwtState", if (jwtState in jwtStates) jwtState else "unknown")
+            .put("cooldownActive", cooldownActive)
+            .put("circuitOpen", circuitOpen)
             .put("exchangeRetries", exchangeRetries.coerceIn(0, 10))
             .put("blocked", blocked)
+        if (errorCode.isNotEmpty() && errorCode in errorCodes) {
+            fields.put("errorCode", errorCode)
+        }
     }
 
     fun size(view: WebView) {
@@ -70,6 +87,13 @@ internal class WaterDiagnostics {
         val statuses = setOf(
             "waiting", "need_tap", "ready", "active", "ended", "need_manual", "missing_auth", "blocked",
         )
+        val jwtStates = setOf(
+            "none", "direct", "valid", "expiring", "expired", "unparsed_valid", "unparsed_expired",
+        )
+        val errorCodes = setOf(
+            "waf_blocked", "waf_circuit_open", "exchange_cooldown", "exchange_in_flight",
+            "auth_expired", "missing_auth", "http_403", "http_429", "web_error", "timeout", "render_gone",
+        )
         val tapResults = setOf(
             "native_ok", "native_not_attached", "native_not_shown", "native_disabled",
             "native_zero_size", "native_oob", "native_down_rejected", "fallback",
@@ -78,7 +102,7 @@ internal class WaterDiagnostics {
         val safeTags = Regex("^[A-Z]+(?:[>+][A-Z]+)*$")
         val route = Regex(
             "(?:index|main|app|home|menu|entry|h5|web|page[s]?|login|auth|water|watercode|code|detail|user|service|api|" +
-                "uwc_webapp|uias|authentication|eschool|callback|authorize|getCodeV2)(?:\\.html?|\\.jsp|\\.php)?",
+                "uwc_webapp|uias|authentication|eschool|callback|routeauth|route|ua|authorize|getCodeV2)(?:\\.html?|\\.jsp|\\.php)?",
             RegexOption.IGNORE_CASE,
         )
         // Whitelist visible UI words, not arbitrary names, account text or encoded secrets.
@@ -86,7 +110,8 @@ internal class WaterDiagnostics {
             "我的用水码|用水码|预约码|生活用水|扫码用水|浴室拥挤度|账单查询|点击获取|获取用水码|获取水码|立即获取|" +
                 "重新获取|立即结束|已结束|已就绪|剩余|可用|有效时间|有效期|分钟|多台设备|设备|次数|秒|确认|确定|" +
                 "缺少必要参数|请先登录|登录已过期|重新登录|安全验证|人机验证|加载中|网络错误|系统异常|" +
-                "因权限问题或行为非法|访问被拒绝|禁止访问|用户|为空|校园水控|拒绝访问|请稍后再试|授权凭证已失效|请求过于频繁|请稍后重试|[#…\\s]+",
+                "因权限问题或行为非法|您的访问被拒绝|访问被拒绝|禁止访问|用户|为空|校园水控|拒绝访问|防火墙拦截|安全拦截|" +
+                "请稍后再试|授权凭证已失效|请求过于频繁|换票冷却中|请稍后重试|重试|[#…\\s]+",
         )
     }
 }

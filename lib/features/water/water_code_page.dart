@@ -261,10 +261,13 @@ class _WaterCodePageState extends State<WaterCodePage> {
       case WaterStatus.needManual:
       case WaterStatus.error:
         return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            _button('重试', () => _load(refresh: true)),
+            const SizedBox(height: 12),
             Row(
               children: [
-                Expanded(child: _button('查看原网页', _raw)),
+                Expanded(child: _button('查看原网页', _raw, secondary: true)),
                 const SizedBox(width: 12),
                 Expanded(child: _button('更换链接', _edit, secondary: true)),
               ],

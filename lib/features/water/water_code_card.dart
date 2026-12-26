@@ -106,7 +106,7 @@ class _WaterCard extends StatelessWidget {
                 height: 26,
                 child: Center(
                   child: Text(
-                    ended ? '已结束' : '',
+                    ready ? '点击下方按钮获取用水码' : (ended ? '已结束' : ''),
                     style: const TextStyle(color: _sub, fontSize: 14),
                   ),
                 ),
