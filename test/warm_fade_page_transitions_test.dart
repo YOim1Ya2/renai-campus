@@ -38,22 +38,30 @@ void main() {
     return route;
   }
 
-  testWidgets('push and pop follow 160 ms fade without movement', (t) async {
+  testWidgets('push and pop follow warm-paper fade with 10px lift', (t) async {
     final route = await push(t);
     final second = find.text('second');
     Finder wrapping(Type type) =>
         find.ancestor(of: second, matching: find.byType(type));
+    double translateY() => t
+        .widgetList<Transform>(wrapping(Transform))
+        .first
+        .transform
+        .getTranslation()
+        .y;
     void check(double value) {
       final fade = t.widget<FadeTransition>(wrapping(FadeTransition));
       expect(wrapping(ScaleTransition), findsNothing);
-      expect(fade.opacity.value, closeTo(value, 0.001));
       expect(wrapping(SlideTransition), findsNothing);
+      expect(fade.opacity.value, closeTo(value, 0.001));
+      expect(translateY(), closeTo(10.0 * (1.0 - value), 0.01));
     }
 
-    expect(route.transitionDuration, const Duration(milliseconds: 160));
+    expect(route.transitionDuration, const Duration(milliseconds: 220));
+    expect(route.reverseTransitionDuration, const Duration(milliseconds: 170));
     check(0);
     await t.pump(route.transitionDuration ~/ 2);
-    check(Curves.easeOutCubic.transform(0.5));
+    check(const Cubic(0.22, 1.0, 0.36, 1.0).transform(0.5));
     await t.pumpAndSettle();
     check(1);
     Navigator.of(t.element(second)).pop();

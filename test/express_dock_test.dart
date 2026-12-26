@@ -6,7 +6,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:renai_campus/core/app_state.dart';
 import 'package:renai_campus/core/platform/express_module_bridge.dart';
+import 'package:renai_campus/core/ui/dot_matrix_loader.dart';
+import 'package:renai_campus/core/ui/paper_haptics.dart';
 import 'package:renai_campus/core/ui/prism_liquid_dock.dart';
+import 'package:renai_campus/core/ui/warm_glass_sheet.dart';
 import 'package:renai_campus/features/express/express_dock.dart';
 import 'package:renai_campus/features/shell/home_shell.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -42,6 +45,7 @@ void main() {
   late StateSetter update;
   late int selected;
   late int haptics;
+  late int tickHaptics;
   late bool visible;
   late double above;
   late double scale;
@@ -51,18 +55,27 @@ void main() {
     bridge = _Bridge();
     selected = 0;
     haptics = 0;
+    tickHaptics = 0;
     visible = true;
     above = 0;
     scale = 1;
     disabled = false;
+    PaperHaptics.setStrength(HapticStrength.strong);
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(SystemChannels.platform, (call) async {
-          if (call.method == 'HapticFeedback.vibrate' &&
-              call.arguments == 'HapticFeedbackType.lightImpact') {
-            haptics++;
+          if (call.method == 'HapticFeedback.vibrate') {
+            if (call.arguments == 'HapticFeedbackType.lightImpact') {
+              haptics++;
+            } else if (call.arguments == 'HapticFeedbackType.selectionClick') {
+              tickHaptics++;
+            }
           }
           return null;
         });
+  });
+
+  tearDown(() {
+    PaperHaptics.setStrength(HapticStrength.medium);
   });
 
   Future<void> render(
@@ -113,10 +126,26 @@ void main() {
                           onChanged: (value) =>
                               setState(() => selected = value),
                           items: const [
-                            (icon: Icons.today_outlined, label: '今日'),
-                            (icon: Icons.grid_view_outlined, label: '课表'),
-                            (icon: Icons.account_balance_outlined, label: '校园'),
-                            (icon: Icons.settings_outlined, label: '设置'),
+                            (
+                              icon: Icons.wb_sunny_outlined,
+                              activeIcon: Icons.wb_sunny_rounded,
+                              label: '今日',
+                            ),
+                            (
+                              icon: Icons.calendar_month_outlined,
+                              activeIcon: Icons.calendar_month_rounded,
+                              label: '课表',
+                            ),
+                            (
+                              icon: Icons.account_balance_outlined,
+                              activeIcon: Icons.account_balance_rounded,
+                              label: '校园',
+                            ),
+                            (
+                              icon: Icons.settings_outlined,
+                              activeIcon: Icons.settings_rounded,
+                              label: '设置',
+                            ),
                           ],
                         ),
                       ),
@@ -137,9 +166,13 @@ void main() {
   }
 
   void checkAnchor(WidgetTester t) {
+    final screen = t.view.physicalSize / t.view.devicePixelRatio;
+    expect(t.getBottomLeft(panel).dy, closeTo(screen.height, 0.01));
+    expect(t.getTopLeft(panel).dx, closeTo(0, 0.01));
+    expect(t.getTopRight(panel).dx, closeTo(screen.width, 0.01));
     expect(
-      t.getTopLeft(dock).dy - t.getBottomLeft(panel).dy,
-      closeTo(12, 0.01),
+      t.getBottomLeft(panel).dy,
+      greaterThanOrEqualTo(t.getBottomLeft(dock).dy),
     );
   }
 
@@ -163,8 +196,11 @@ void main() {
         find.descendant(of: panel, matching: find.byType(BackdropFilter)),
         findsOneWidget,
       );
-      expect(find.text('取件时出示'), findsNWidgets(2));
-      expect(find.text('查看待取件'), findsNWidgets(2));
+      expect(
+        find.descendant(of: panel, matching: find.byType(WarmGlassDragHandle)),
+        findsOneWidget,
+      );
+      expect(find.byType(WarmGlassBackdrop), findsOneWidget);
       expect(find.text('快捷取件工具'), findsNothing);
       expect(find.textContaining('顺丰'), findsNothing);
       for (final (title, _, _) in entries) {
@@ -206,7 +242,17 @@ void main() {
       );
       await t.pumpAndSettle();
       expect(panel, findsOneWidget);
-      await t.drag(drag, const Offset(0, 70));
+      final ticksBefore = tickHaptics;
+      final jitter = await t.startGesture(t.getCenter(drag));
+      await jitter.moveBy(const Offset(0, 56));
+      await t.pump();
+      expect(tickHaptics, ticksBefore + 1);
+      await jitter.moveBy(const Offset(0, -14));
+      await t.pump();
+      await jitter.moveBy(const Offset(0, 16));
+      await t.pump();
+      expect(tickHaptics, ticksBefore + 1);
+      await jitter.up();
       await t.pumpAndSettle();
       expect(panel, findsNothing);
       await open(t);
@@ -260,7 +306,7 @@ void main() {
       await t.tap(find.text('淘宝待取'));
       await t.pump();
       expect(bridge.calls, [(0, 'pdd')]);
-      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.byType(DotMatrixLoader), findsOneWidget);
       for (final target in t.widgetList<InkWell>(
         find.descendant(of: panel, matching: find.byType(InkWell)),
       )) {
@@ -272,7 +318,7 @@ void main() {
       await t.pumpAndSettle();
       expect(panel, findsOneWidget);
       expect(error.hitTestable(), findsOneWidget);
-      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.byType(DotMatrixLoader), findsNothing);
       bridge.deferred = null;
       await t.tap(find.text('全部快递'));
       await t.pumpAndSettle();
@@ -298,7 +344,7 @@ void main() {
         await t.pump();
         await t.pump(const Duration(milliseconds: 300));
         expect(panel, findsOneWidget);
-        expect(find.byType(CircularProgressIndicator), findsOneWidget);
+        expect(find.byType(DotMatrixLoader), findsOneWidget);
         await t.tap(find.text('淘宝待取'));
         expect(bridge.calls, [(2, null)]);
         bridge.deferred!.complete(answer);
@@ -345,8 +391,9 @@ void main() {
       await render(t);
       await open(t);
       checkAnchor(t);
-      expect(t.getTopLeft(panel).dx, 28);
-      expect(t.getTopRight(panel).dx, 390 - 24);
+      expect(t.getTopLeft(panel).dx, 0);
+      expect(t.getTopRight(panel).dx, 390);
+      expect(t.getTopLeft(find.text('拼多多身份码')).dx, greaterThanOrEqualTo(28));
       t.view.physicalSize = const Size(740, 330);
       t.view.padding = const FakeViewPadding(
         left: 40,
@@ -356,9 +403,10 @@ void main() {
       );
       await t.pumpAndSettle();
       checkAnchor(t);
-      expect(t.getTopLeft(panel).dy, greaterThanOrEqualTo(28));
-      expect(t.getTopLeft(panel).dx, 56);
-      expect(t.getTopRight(panel).dx, 740 - 34);
+      expect(t.getTopLeft(panel).dy, greaterThanOrEqualTo(12));
+      expect(t.getTopLeft(panel).dx, 0);
+      expect(t.getTopRight(panel).dx, 740);
+      expect(t.getTopLeft(find.text('拼多多身份码')).dx, greaterThanOrEqualTo(56));
       update(() => above = 35);
       await t.pumpAndSettle();
       checkAnchor(t);
@@ -490,7 +538,12 @@ void main() {
       addTearDown(t.view.reset);
       await t.pumpWidget(MaterialApp(home: HomeShell(state: state)));
       await t.pumpAndSettle();
+      PaperHaptics.setStrength(HapticStrength.strong);
+      haptics = 0;
+      tickHaptics = 0;
       await open(t);
+      expect(haptics, 1);
+      expect(tickHaptics, 0);
       checkAnchor(t);
       await t.tap(find.text('淘宝待取'));
       await t.pumpAndSettle();
@@ -515,10 +568,30 @@ void main() {
     t.view.physicalSize = const Size(640, 185);
     await t.pumpAndSettle();
     expect(t.takeException(), isNull);
-    expect(panel, findsNothing);
+    expect(panel, findsOneWidget);
+    expect(t.getTopLeft(panel).dy, greaterThanOrEqualTo(24));
+    expect(t.getBottomLeft(panel).dy, closeTo(185, 0.01));
     t.view.physicalSize = const Size(390, 800);
     await t.pumpAndSettle();
-    await open(t);
     checkAnchor(t);
+  });
+
+  testWidgets('upward rubber-band drag keeps bottom edge flush without gap', (
+    t,
+  ) async {
+    await render(t);
+    await open(t);
+    final bottomBefore = t.getBottomLeft(panel).dy;
+    final topBefore = t.getTopLeft(panel).dy;
+    final gesture = await t.startGesture(t.getCenter(drag));
+    await gesture.moveBy(const Offset(0, -60));
+    await t.pump();
+    expect(t.getBottomLeft(panel).dy, closeTo(bottomBefore, 0.01));
+    expect(t.getTopLeft(panel).dy, lessThan(topBefore));
+    await gesture.up();
+    await t.pumpAndSettle();
+    expect(panel, findsOneWidget);
+    expect(t.getBottomLeft(panel).dy, closeTo(bottomBefore, 0.01));
+    expect(t.getTopLeft(panel).dy, closeTo(topBefore, 0.01));
   });
 }

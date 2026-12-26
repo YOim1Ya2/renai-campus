@@ -9,6 +9,7 @@ import '../../core/platform/assist_bridge.dart';
 import '../../core/ui/actions.dart';
 import '../../core/ui/assist_settings.dart';
 import '../../core/ui/portal_widgets.dart';
+import '../../core/ui/taut_bouncing_scroll_physics.dart';
 import '../../data/tjrac_models.dart';
 import '../../theme/palette.dart';
 import '../campus/yixiaoyuan_shortcuts.dart';
@@ -92,73 +93,159 @@ class _TodayScreenState extends State<TodayScreen> {
     final date = '${now.month}月${now.day}日 ${weekdays[now.weekday - 1]}';
     final colors = Theme.of(context).colorScheme;
 
-    final page = SafeArea(
-      bottom: false,
-      child: SingleChildScrollView(
-        padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 720),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                PortalPageHeader(
-                  title: '今日',
-                  alignRefreshToTitle: true,
-                  subtitle: schedule == null ? date : '$date · $weekLabel',
-                  state: state,
-                  refresh: () => state.refreshSchedule(),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 10, 20, 12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      const YixiaoyuanShortcuts(today: true),
-                      const SizedBox(height: 12),
-                      _CardPair(
-                        left: _lessonCard(state, now, widget.onOpen),
-                        right: _examCard(state, now, widget.onRecentExams ??
-                            () => widget.onOpen(TodayDestination.exams)),
-                      ),
-                      if (!state.hasSession)
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                schedule == null && state.examMeta == null
-                                    ? '登录教务后可同步课程和考试'
-                                    : '当前显示本地缓存',
-                                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                                  color: colors.onSurfaceVariant,
+    final mediaPadding = MediaQuery.paddingOf(context);
+    final fadeColor = colors.surface;
+    final topFadeHeight = mediaPadding.top > 0 ? mediaPadding.top + 20.0 : 14.0;
+    final bottomFadeHeight = mediaPadding.bottom > 0
+        ? mediaPadding.bottom + 8.0
+        : 0.0;
+
+    final page = Stack(
+      children: [
+        SingleChildScrollView(
+          physics: const TautBouncingScrollPhysics(
+            parent: AlwaysScrollableScrollPhysics(),
+          ),
+          padding: EdgeInsets.only(
+            top: mediaPadding.top,
+            bottom: mediaPadding.bottom,
+          ),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 720),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  PortalPageHeader(
+                    title: '今日',
+                    alignRefreshToTitle: true,
+                    subtitle: schedule == null ? date : '$date · $weekLabel',
+                    state: state,
+                    refresh: () => state.refreshSchedule(),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 10, 20, 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const YixiaoyuanShortcuts(today: true),
+                        const SizedBox(height: 12),
+                        _CardPair(
+                          left: _lessonCard(state, now, widget.onOpen),
+                          right: _examCard(
+                            state,
+                            now,
+                            widget.onRecentExams ??
+                                () => widget.onOpen(TodayDestination.exams),
+                          ),
+                        ),
+                        if (!state.hasSession)
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  schedule == null && state.examMeta == null
+                                      ? '登录教务后可同步课程和考试'
+                                      : '当前显示本地缓存',
+                                  style: Theme.of(context).textTheme.bodySmall
+                                      ?.copyWith(
+                                        color: colors.onSurfaceVariant,
+                                      ),
                                 ),
                               ),
-                            ),
-                            TextButton(
-                              key: const ValueKey('login-button'),
-                              onPressed: state.busy ? null : () => openPortalLogin(context, state),
-                              child: const Text('登录教务'),
-                            ),
-                          ],
+                              TextButton(
+                                key: const ValueKey('login-button'),
+                                onPressed: state.busy
+                                    ? null
+                                    : () => openPortalLogin(context, state),
+                                child: const Text('登录教务'),
+                              ),
+                            ],
+                          ),
+                        SizedBox(height: state.hasSession ? 28 : 14),
+                        Text(
+                          '校园功能',
+                          style: Theme.of(context).textTheme.labelMedium
+                              ?.copyWith(
+                                fontSize: 14.5,
+                                fontWeight: FontWeight.w600,
+                                letterSpacing: 0.2,
+                                color: isWarmToday(context)
+                                    ? WarmPaper.inkSecondary
+                                    : colors.onSurfaceVariant,
+                              ),
                         ),
-                      SizedBox(height: state.hasSession ? 24 : 8),
-                      Text('校园功能', style: Theme.of(context).textTheme.titleLarge),
-                      const SizedBox(height: 12),
-                      _WaterCodeAction(
-                        bridge: widget.assistBridge,
-                        builder: (launch) => _CampusGrid(
-                          onOpen: widget.onOpen,
-                          onWaterCode: launch,
+                        const SizedBox(height: 12),
+                        _WaterCodeAction(
+                          bridge: widget.assistBridge,
+                          builder: (launch) => _CampusGrid(
+                            onOpen: widget.onOpen,
+                            onWaterCode: launch,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
-      ),
+        Positioned(
+          top: 0,
+          left: 0,
+          right: 0,
+          height: topFadeHeight,
+          child: IgnorePointer(
+            child: DecoratedBox(
+              key: const ValueKey('today-top-fade'),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: mediaPadding.top > 0
+                      ? [
+                          fadeColor,
+                          fadeColor.withValues(alpha: 0.82),
+                          fadeColor.withValues(alpha: 0.0),
+                        ]
+                      : [
+                          fadeColor.withValues(alpha: 0.82),
+                          fadeColor.withValues(alpha: 0.0),
+                        ],
+                  stops: mediaPadding.top > 0
+                      ? [0.0, mediaPadding.top / topFadeHeight, 1.0]
+                      : const [0.0, 1.0],
+                ),
+              ),
+            ),
+          ),
+        ),
+        if (bottomFadeHeight > 0)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            height: bottomFadeHeight,
+            child: IgnorePointer(
+              child: DecoratedBox(
+                key: const ValueKey('today-bottom-fade'),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      fadeColor.withValues(alpha: 0.0),
+                      fadeColor.withValues(alpha: 0.56),
+                      fadeColor.withValues(alpha: 0.88),
+                    ],
+                    stops: const [0.0, 0.45, 1.0],
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
     );
     // The shared tab stack paints a warm background for every palette.
     return isWarmToday(context) ? page : ColoredBox(color: colors.surface, child: page);

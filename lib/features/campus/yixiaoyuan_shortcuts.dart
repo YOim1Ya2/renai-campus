@@ -1,16 +1,9 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../../core/platform/external_app_launcher.dart';
 import '../../core/ui/actions.dart';
 import '../../core/ui/portal_widgets.dart';
-
-const _paper = Color(0xFFFCFBF8);
-const _ink = Color(0xFF181816);
-const _muted = Color(0xFF6E6C66);
-const _line = BorderSide(color: Color(0xFFE5E2D9));
+import '../../theme/palette.dart';
 
 class YixiaoyuanShortcuts extends StatefulWidget {
   const YixiaoyuanShortcuts({
@@ -33,7 +26,6 @@ class _YixiaoyuanShortcutsState extends State<YixiaoyuanShortcuts> {
     if (_opening) return;
     _opening = true;
     try {
-      unawaited(HapticFeedback.lightImpact());
       final launcher = widget.launcher;
       final result = await launcher.launchPackage(yixiaoyuanPackageName);
       if (!mounted) return;
@@ -43,14 +35,21 @@ class _YixiaoyuanShortcutsState extends State<YixiaoyuanShortcuts> {
         case LaunchResult.failed:
           showMessage(context, '暂时无法打开易校园，请稍后重试');
         case LaunchResult.notInstalled:
+          final warm = isWarmToday(context);
+          final colors = Theme.of(context).colorScheme;
           final install = await showModalBottomSheet<bool>(
             context: context,
-            backgroundColor: _paper,
+            backgroundColor: warm ? WarmPaper.card : colors.surface,
+            showDragHandle: false,
             isScrollControlled: true,
             useSafeArea: true,
-            shape: const RoundedRectangleBorder(
-              side: _line,
-              borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+            shape: RoundedRectangleBorder(
+              side: warm
+                  ? const BorderSide(color: WarmPaper.border)
+                  : BorderSide.none,
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(20),
+              ),
             ),
             builder: (_) => const _InstallSheet(),
           );
@@ -92,16 +91,14 @@ class _YixiaoyuanShortcutsState extends State<YixiaoyuanShortcuts> {
           );
         }
         final row = Row(
-          crossAxisAlignment: widget.today
-              ? CrossAxisAlignment.stretch
-              : CrossAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Expanded(child: codes),
             const SizedBox(width: 12),
             Expanded(child: power),
           ],
         );
-        return widget.today ? IntrinsicHeight(child: row) : row;
+        return IntrinsicHeight(child: row);
       },
     );
   }
@@ -124,88 +121,75 @@ class _Shortcut extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final warm = isWarmToday(context);
     final colors = Theme.of(context).colorScheme;
-    final foreground = primary
-        ? _paper
-        : today
-        ? colors.onSurface
-        : _ink;
-    final secondary = primary
-        ? const Color(0xFFD7D4CB)
-        : today
-        ? colors.onSurfaceVariant
-        : _muted;
+    final dark = colors.brightness == Brightness.dark;
+    final ink = warm ? WarmPaper.ink : colors.onSurface;
+    final secondary = warm ? WarmPaper.inkMuted : colors.onSurfaceVariant;
+
+    final badgeFill = primary
+        ? (dark ? const Color(0xFFF5F5F5) : (warm ? WarmPaper.ink : colors.onSurface))
+        : (dark
+              ? Colors.white.withValues(alpha: 0.10)
+              : const Color(0xFFF4EEE2));
+    final badgeIconColor = primary
+        ? (dark ? WarmPaper.ink : (warm ? WarmPaper.card : colors.surface))
+        : (dark ? const Color(0xFFE6BE84) : const Color(0xFF9A6B2F));
+
+    final badge = SizedBox.square(
+      dimension: 38,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: badgeFill,
+          shape: BoxShape.circle,
+        ),
+        child: Center(
+          child: Icon(
+            icon,
+            size: primary ? 20 : 21,
+            color: badgeIconColor,
+          ),
+        ),
+      ),
+    );
+
     final content = Padding(
-      padding: EdgeInsets.symmetric(horizontal: 14, vertical: today ? 12 : 14),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (today && !primary)
-                CustomPaint(
-                  size: const Size.square(26),
-                  painter: _BoltOutline(foreground),
-                )
-              else
-                Icon(icon, size: 26, color: foreground),
+              badge,
               const Spacer(),
-              Icon(Icons.north_east_rounded, size: 16, color: secondary),
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Icon(
+                  Icons.north_east_rounded,
+                  size: 16,
+                  color: secondary,
+                ),
+              ),
             ],
           ),
-          SizedBox(height: today ? 6 : 10),
+          const SizedBox(height: 12),
           Text(
             title,
             style: TextStyle(
               fontSize: 15,
               height: 1.35,
               fontWeight: FontWeight.w600,
-              color: foreground,
+              color: ink,
             ),
           ),
         ],
       ),
     );
-    if (today) return TodayCard(payment: primary, onTap: onTap, child: content);
-    return Material(
-      color: primary ? _ink : _paper,
-      shape: RoundedRectangleBorder(
-        side: primary ? BorderSide.none : _line,
-        borderRadius: BorderRadius.circular(18),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(onTap: onTap, child: content),
-    );
+
+    return TodayCard(payment: primary, onTap: onTap, child: content);
   }
-}
-
-// The Material bolt_outlined glyph has a solid fill.
-class _BoltOutline extends CustomPainter {
-  const _BoltOutline(this.color);
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final path = Path()
-      ..moveTo(15, 3)
-      ..lineTo(5.5, 14)
-      ..lineTo(12, 14)
-      ..lineTo(10.5, 23)
-      ..lineTo(20.5, 11)
-      ..lineTo(14, 11)
-      ..close();
-    canvas.drawPath(
-      path,
-      Paint()
-        ..color = color
-        ..style = PaintingStyle.stroke
-        ..strokeJoin = StrokeJoin.round
-        ..strokeWidth = 1.8,
-    );
-  }
-
-  @override
-  bool shouldRepaint(_BoltOutline oldDelegate) => color != oldDelegate.color;
 }
 
 class _InstallSheet extends StatelessWidget {
@@ -213,34 +197,52 @@ class _InstallSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final warm = isWarmToday(context);
+    final colors = Theme.of(context).colorScheme;
+    final ink = warm ? WarmPaper.ink : colors.onSurface;
+    final muted = warm ? WarmPaper.inkMuted : colors.onSurfaceVariant;
+    final surface = warm ? WarmPaper.card : colors.surface;
     return SafeArea(
       top: false,
       child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(24, 28, 24, 12),
+        padding: const EdgeInsets.fromLTRB(24, 12, 24, 12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text(
+            Center(
+              child: Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: warm
+                      ? WarmPaper.inkMuted.withValues(alpha: 0.35)
+                      : colors.outlineVariant,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+              ),
+            ),
+            const SizedBox(height: 20),
+            Text(
               '未检测到易校园',
               style: TextStyle(
                 fontSize: 20,
                 fontWeight: FontWeight.w600,
-                color: _ink,
+                color: ink,
               ),
             ),
             const SizedBox(height: 8),
-            const Text(
+            Text(
               '付款码与宿舍电费需通过易校园使用',
-              style: TextStyle(fontSize: 14, height: 1.5, color: _muted),
+              style: TextStyle(fontSize: 14, height: 1.5, color: muted),
             ),
             const SizedBox(height: 24),
             FilledButton(
               style: FilledButton.styleFrom(
-                backgroundColor: _ink,
-                foregroundColor: _paper,
-                minimumSize: const Size(0, 48),
+                backgroundColor: warm ? WarmPaper.ink : colors.primary,
+                foregroundColor: warm ? surface : colors.onPrimary,
+                minimumSize: const Size(0, 50),
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(24),
                 ),
               ),
               onPressed: () => Navigator.pop(context, true),
@@ -248,7 +250,7 @@ class _InstallSheet extends StatelessWidget {
             ),
             const SizedBox(height: 4),
             TextButton(
-              style: TextButton.styleFrom(foregroundColor: _muted),
+              style: TextButton.styleFrom(foregroundColor: muted),
               onPressed: () => Navigator.pop(context, false),
               child: const Text('暂不安装'),
             ),

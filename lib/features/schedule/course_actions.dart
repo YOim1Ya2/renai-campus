@@ -94,7 +94,7 @@ extension _CourseActions on _TimetableScreenState {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
-        backgroundColor: _card,
+        backgroundColor: _TtColors.of(dialog).card,
         scrollable: true,
         title: Text(title),
         content: Text(message),
@@ -180,7 +180,10 @@ extension _CourseActions on _TimetableScreenState {
               onPressed: () => Navigator.pop(sheet, false),
               child: const Text('全部适用周'),
             ),
-            Text(_describe(edit.base), style: const TextStyle(color: _muted)),
+            Text(
+              _describe(edit.base),
+              style: TextStyle(color: _TtColors.of(sheet).muted),
+            ),
           ],
         ),
       );
@@ -301,7 +304,7 @@ extension _CourseActions on _TimetableScreenState {
             ),
           for (final e in book.edits.values)
             Card(
-              color: _paper,
+              color: _TtColors.of(sheet).paper,
               elevation: 0,
               child: Padding(
                 padding: const EdgeInsets.all(12),

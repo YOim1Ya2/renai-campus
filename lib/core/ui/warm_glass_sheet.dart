@@ -1,0 +1,420 @@
+import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
+
+import 'package:flutter/material.dart';
+
+/// Shared visual and motion tokens for warm-mist liquid glass bottom sheets.
+abstract final class WarmGlassTokens {
+  static const double topRadius = 28.0;
+  static const BorderRadius borderRadius = BorderRadius.vertical(
+    top: Radius.circular(topRadius),
+  );
+  static const double sheetBlurSigma = 22.0;
+  static const double backdropBlurSigma = 3.5;
+  static const double handleWidth = 36.0;
+  static const double handleHeight = 4.0;
+  static const double minBottomPadding = 16.0;
+
+  static const Duration enterDuration = Duration(milliseconds: 240);
+  static const Duration exitDuration = Duration(milliseconds: 165);
+  static const Curve enterCurve = Cubic(0.16, 1.0, 0.3, 1.0);
+  static const Curve exitCurve = Curves.easeInCubic;
+
+  static const LinearGradient lightGradient = LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    colors: [Color(0xD6FCFBF8), Color(0xC4F6F3EC)],
+  );
+  static const LinearGradient darkGradient = LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    colors: [Color(0xDC232321), Color(0xCC1A1A18)],
+  );
+  static const LinearGradient lightRim = LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    colors: [Color(0xCCFFFFFF), Color(0xFFE5E2D9)],
+  );
+  static const Color darkRimColor = Color(0x1FFFFFFF);
+  static const Color lightHandle = Color(0x33181816);
+  static const Color darkHandle = Color(0x3DF5F5F5);
+  static const Color lightScrim = Color(0xFF181816);
+  static const Color darkScrim = Color(0xFF000000);
+}
+
+/// Full-screen scrim + shallow depth-of-field backdrop driven by [progress].
+///
+/// Skips the [BackdropFilter] when [progress] is `<= 0.01` or when reduced
+/// motion (`MediaQuery.disableAnimationsOf`) is enabled.
+class WarmGlassBackdrop extends StatelessWidget {
+  const WarmGlassBackdrop({
+    super.key,
+    required this.progress,
+    this.onTap,
+  });
+
+  /// Sheet reveal progress in `[0, 1]`.
+  final double progress;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = progress.clamp(0.0, 1.0);
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
+    final scrimColor = dark
+        ? WarmGlassTokens.darkScrim.withValues(alpha: 0.45 * t)
+        : WarmGlassTokens.lightScrim.withValues(alpha: 0.24 * t);
+    final sigma = WarmGlassTokens.backdropBlurSigma * t;
+    final skipBlur = t <= 0.01 || disableAnimations;
+
+    Widget surface = ColoredBox(color: scrimColor);
+    if (!skipBlur) {
+      surface = BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+        child: surface,
+      );
+    }
+
+    return RepaintBoundary(
+      child: GestureDetector(
+        excludeFromSemantics: true,
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: surface,
+      ),
+    );
+  }
+}
+
+/// Single centered capsule drag indicator for [WarmGlassSheet].
+class WarmGlassDragHandle extends StatelessWidget {
+  const WarmGlassDragHandle({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return Container(
+      width: WarmGlassTokens.handleWidth,
+      height: WarmGlassTokens.handleHeight,
+      decoration: BoxDecoration(
+        color: dark ? WarmGlassTokens.darkHandle : WarmGlassTokens.lightHandle,
+        borderRadius: BorderRadius.circular(999),
+      ),
+    );
+  }
+}
+
+/// Bottom-attached warm-mist liquid glass sheet with a single drag handle.
+///
+/// Flush against left, right, and bottom edges of the viewport. When integrating
+/// with Flutter's `showModalBottomSheet`, pass `showDragHandle: false` so no
+/// duplicate handle is rendered.
+class WarmGlassSheet extends StatelessWidget {
+  const WarmGlassSheet({
+    super.key,
+    required this.child,
+    this.surfaceKey,
+    this.headerKey,
+    this.headerHeight = 48.0,
+    this.headerTrailing,
+    this.headerWrapper,
+    this.bottomStretch = 0.0,
+    this.semanticLabel,
+    this.applySafeBottom = true,
+  });
+
+  final Widget child;
+  final Key? surfaceKey;
+  final Key? headerKey;
+  final double headerHeight;
+  final Widget? headerTrailing;
+  final Widget Function(Widget header)? headerWrapper;
+
+  /// Extra bottom glass height used to absorb upward rubber-band drag without
+  /// exposing a gap along the bottom edge of the screen.
+  final double bottomStretch;
+  final String? semanticLabel;
+  final bool applySafeBottom;
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final bottomInset = applySafeBottom
+        ? math.max(
+            WarmGlassTokens.minBottomPadding,
+            MediaQuery.viewPaddingOf(context).bottom,
+          )
+        : 0.0;
+    final stretch = bottomStretch > 0 ? bottomStretch : 0.0;
+
+    final rawHeader = SizedBox(
+      key: headerKey,
+      width: double.infinity,
+      height: headerHeight,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          const WarmGlassDragHandle(),
+          ?headerTrailing,
+        ],
+      ),
+    );
+    final header = headerWrapper != null
+        ? headerWrapper!(rawHeader)
+        : rawHeader;
+
+    final sheet = DecoratedBox(
+      key: surfaceKey,
+      decoration: BoxDecoration(
+        borderRadius: WarmGlassTokens.borderRadius,
+        boxShadow: [
+          BoxShadow(
+            color: dark ? const Color(0x4D000000) : const Color(0x18181816),
+            blurRadius: 28,
+            offset: const Offset(0, -6),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: WarmGlassTokens.borderRadius,
+        child: BackdropFilter(
+          filter: ImageFilter.blur(
+            sigmaX: WarmGlassTokens.sheetBlurSigma,
+            sigmaY: WarmGlassTokens.sheetBlurSigma,
+          ),
+          child: CustomPaint(
+            foregroundPainter: _WarmGlassRimPainter(dark: dark),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: dark
+                    ? WarmGlassTokens.darkGradient
+                    : WarmGlassTokens.lightGradient,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  header,
+                  Flexible(child: child),
+                  if (bottomInset + stretch > 0)
+                    SizedBox(height: bottomInset + stretch),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    if (semanticLabel == null) return sheet;
+    return Semantics(
+      container: true,
+      scopesRoute: true,
+      explicitChildNodes: true,
+      namesRoute: true,
+      label: semanticLabel,
+      child: sheet,
+    );
+  }
+}
+
+class _WarmGlassRimPainter extends CustomPainter {
+  const _WarmGlassRimPainter({required this.dark});
+  final bool dark;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    const stroke = 1.0;
+    const half = stroke / 2;
+    final r = math.min(
+      WarmGlassTokens.topRadius - half,
+      math.min(size.width / 2, size.height),
+    );
+    final path = Path()
+      ..moveTo(half, size.height)
+      ..lineTo(half, r + half)
+      ..arcToPoint(
+        Offset(r + half, half),
+        radius: Radius.circular(r),
+      )
+      ..lineTo(size.width - r - half, half)
+      ..arcToPoint(
+        Offset(size.width - half, r + half),
+        radius: Radius.circular(r),
+      )
+      ..lineTo(size.width - half, size.height);
+
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = stroke;
+    if (dark) {
+      paint.color = WarmGlassTokens.darkRimColor;
+    } else {
+      paint.shader = WarmGlassTokens.lightRim.createShader(
+        Offset.zero & size,
+      );
+    }
+    canvas.drawPath(path, paint);
+  }
+
+  @override
+  bool shouldRepaint(_WarmGlassRimPainter oldDelegate) =>
+      oldDelegate.dark != dark;
+}
+
+/// Presents a bottom-attached [WarmGlassSheet] using the Plan A backdrop.
+///
+/// For callers that prefer Flutter's `showModalBottomSheet`, pass
+/// `showDragHandle: false` to prevent rendering a second drag handle.
+Future<T?> showWarmGlassSheet<T>({
+  required BuildContext context,
+  required WidgetBuilder builder,
+  String? barrierLabel,
+  String? semanticLabel,
+  bool isDismissible = true,
+  bool requestFocus = true,
+}) {
+  final reduced = MediaQuery.disableAnimationsOf(context);
+  return Navigator.of(context).push<T>(
+    _WarmGlassSheetRoute<T>(
+      barrierLabel: barrierLabel,
+      isDismissible: isDismissible,
+      requestFocus: requestFocus,
+      transitionDuration: reduced
+          ? Duration.zero
+          : WarmGlassTokens.enterDuration,
+      reverseDuration: reduced ? Duration.zero : WarmGlassTokens.exitDuration,
+      pageBuilder: (routeContext, animation, _) => _WarmGlassSheetScaffold(
+        animation: animation,
+        isDismissible: isDismissible,
+        semanticLabel: semanticLabel,
+        builder: builder,
+      ),
+    ),
+  );
+}
+
+class _WarmGlassSheetRoute<T> extends RawDialogRoute<T> {
+  _WarmGlassSheetRoute({
+    required super.pageBuilder,
+    required this.reverseDuration,
+    required this.isDismissible,
+    super.barrierLabel,
+    super.transitionDuration,
+    super.requestFocus,
+  }) : super(
+         barrierColor: Colors.transparent,
+         barrierDismissible: isDismissible,
+         transitionBuilder: (_, _, _, child) => child,
+       );
+
+  final Duration reverseDuration;
+  final bool isDismissible;
+
+  @override
+  Duration get reverseTransitionDuration => reverseDuration;
+}
+
+class _WarmGlassSheetScaffold extends StatefulWidget {
+  const _WarmGlassSheetScaffold({
+    required this.animation,
+    required this.isDismissible,
+    required this.builder,
+    this.semanticLabel,
+  });
+
+  final Animation<double> animation;
+  final bool isDismissible;
+  final WidgetBuilder builder;
+  final String? semanticLabel;
+
+  @override
+  State<_WarmGlassSheetScaffold> createState() =>
+      _WarmGlassSheetScaffoldState();
+}
+
+class _WarmGlassSheetScaffoldState extends State<_WarmGlassSheetScaffold> {
+  late CurvedAnimation _progress = _createProgress();
+
+  CurvedAnimation _createProgress() => CurvedAnimation(
+    parent: widget.animation,
+    curve: WarmGlassTokens.enterCurve,
+    reverseCurve: WarmGlassTokens.exitCurve,
+  );
+
+  @override
+  void didUpdateWidget(_WarmGlassSheetScaffold oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.animation != widget.animation) {
+      _progress.dispose();
+      _progress = _createProgress();
+    }
+  }
+
+  @override
+  void dispose() {
+    _progress.dispose();
+    super.dispose();
+  }
+
+  void _close() {
+    if (widget.isDismissible && ModalRoute.isCurrentOf(context) == true) {
+      Navigator.of(context).pop();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final safeTop = MediaQuery.paddingOf(context).top;
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    final sheet = WarmGlassSheet(
+      semanticLabel: widget.semanticLabel,
+      child: widget.builder(context),
+    );
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      resizeToAvoidBottomInset: false,
+      body: Stack(
+        children: [
+          Positioned.fill(
+            child: reduced
+                ? WarmGlassBackdrop(
+                    progress: 1.0,
+                    onTap: widget.isDismissible ? _close : null,
+                  )
+                : AnimatedBuilder(
+                    animation: _progress,
+                    builder: (_, _) => WarmGlassBackdrop(
+                      progress: _progress.value,
+                      onTap: widget.isDismissible ? _close : null,
+                    ),
+                  ),
+          ),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            top: safeTop,
+            child: Align(
+              alignment: Alignment.bottomCenter,
+              child: reduced
+                  ? sheet
+                  : AnimatedBuilder(
+                      animation: _progress,
+                      child: sheet,
+                      builder: (_, child) => FractionalTranslation(
+                        translation: Offset(
+                          0,
+                          1.0 - _progress.value.clamp(0.0, 1.0),
+                        ),
+                        child: child,
+                      ),
+                    ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

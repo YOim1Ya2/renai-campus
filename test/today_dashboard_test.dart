@@ -1,10 +1,11 @@
+import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:renai_campus/app.dart';
 import 'package:renai_campus/core/app_state.dart';
 import 'package:renai_campus/core/models/course.dart';
 import 'package:renai_campus/core/models/schedule_data.dart';
+import 'package:renai_campus/core/ui/dot_matrix_loader.dart';
 import 'package:renai_campus/core/ui/prism_liquid_dock.dart';
 import 'package:renai_campus/data/tjrac_models.dart';
 import 'package:renai_campus/features/campus/campus_screen.dart';
@@ -21,6 +22,11 @@ class _DashboardState extends AppState {
 
   @override
   bool get hasSession => true;
+
+  void setBusy(bool value) {
+    busy = value;
+    notifyListeners();
+  }
 }
 
 const grid = {
@@ -101,7 +107,59 @@ void main() {
     expect(theme.cardTheme.elevation, 0);
     expect(theme.colorScheme.outlineVariant, const Color(0xFFE5E2D9));
     expect(theme.colorScheme.primary, const Color(0xFF181816));
+    expect(theme.textTheme.headlineSmall?.fontWeight, FontWeight.w700);
+    final cardShape = theme.cardTheme.shape! as RoundedSuperellipseBorder;
+    expect(cardShape.borderRadius, BorderRadius.circular(22));
   });
+
+  testWidgets(
+    'today header uses 32pt w700 title, compact subtitle, glass refresh and non-ShaderMask fades',
+    (tester) async {
+      await render(tester);
+      final titleFinder = find.descendant(
+        of: find.byType(TodayScreen),
+        matching: find.text('今日'),
+      );
+      final titleWidget = tester.widget<Text>(titleFinder);
+      expect(titleWidget.style?.fontSize, 32);
+      expect(titleWidget.style?.fontWeight, FontWeight.w700);
+
+      final subtitleFinder = find.text('12月22日 星期二');
+      final subtitleWidget = tester.widget<Text>(subtitleFinder);
+      expect(subtitleWidget.style?.fontSize, 13);
+      expect(subtitleWidget.style?.fontWeight, FontWeight.w500);
+      expect(subtitleWidget.style?.color, WarmPaper.inkSecondary);
+      expect(
+        subtitleWidget.style?.fontFeatures,
+        contains(const FontFeature.tabularFigures()),
+      );
+
+      final titleRect = tester.getRect(titleFinder);
+      final subtitleRect = tester.getRect(subtitleFinder);
+      expect(subtitleRect.top - titleRect.bottom, closeTo(4.0, 0.5));
+
+      final refresh = find.byKey(const ValueKey('refresh-今日'));
+      expect(tester.getSize(refresh), const Size(48, 48));
+      expect(find.byKey(const ValueKey('refresh-icon')), findsOneWidget);
+      expect(find.byType(DotMatrixLoader), findsNothing);
+
+      // Edge fades use lightweight IgnorePointer + LinearGradient, never ShaderMask.
+      expect(find.byKey(const ValueKey('today-top-fade')), findsOneWidget);
+      expect(find.byType(ShaderMask), findsNothing);
+
+      final dashboard = state as _DashboardState;
+      dashboard.setBusy(true);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 260));
+      expect(find.byType(DotMatrixLoader), findsOneWidget);
+
+      dashboard.setBusy(false);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 260));
+      expect(find.byKey(const ValueKey('refresh-icon')), findsOneWidget);
+      expect(find.byType(DotMatrixLoader), findsNothing);
+    },
+  );
 
   testWidgets('the empty dashboard offers both 易校园 shortcuts', (tester) async {
     await render(tester);
@@ -210,16 +268,16 @@ void main() {
     exams(List.unmodifiable(records));
     await render(tester);
     expect(find.text('专业英语'), findsOneWidget);
-    expect(find.text('明天考试'), findsOneWidget);
+    expect(find.text('明天'), findsOneWidget);
     expect(find.text('12-23 09:00'), findsOneWidget);
     expect(find.text('东楼 201'), findsOneWidget);
     expect(state.exams, orderedEquals(records));
     now = DateTime(2026, 12, 23);
     await tester.pump(const Duration(minutes: 1));
-    expect(find.text('今天考试'), findsOneWidget);
+    expect(find.text('今天'), findsOneWidget);
     now = DateTime(2026, 12, 23, 9);
     await tester.pump(const Duration(minutes: 1));
-    expect(find.text('还有 2 天'), findsOneWidget);
+    expect(find.text('2 天后'), findsOneWidget);
     expect(find.text('稍后考试'), findsOneWidget);
   });
 
@@ -230,6 +288,7 @@ void main() {
     exams([]);
     await render(tester);
     expect(find.text('今天没有课程'), findsOneWidget);
+    expect(find.text('全天自由安排'), findsOneWidget);
     expect(find.text('暂无考试安排'), findsOneWidget);
     expect(find.byKey(const ValueKey('practice-banner-toggle')), findsNothing);
     exams([exam('已结束', '2026/12/21 14:00')]);
@@ -253,7 +312,7 @@ void main() {
       state.exams = [exam('晚场', '2027-01-06 10:00'), exam('早场', time)];
       await render(tester);
       expect(find.text('早场'), findsOneWidget);
-      expect(find.text('近期考试'), findsOneWidget);
+      expect(find.text('15 天后'), findsOneWidget);
       expect(find.text('01-06 08:30'), findsOneWidget);
     });
   }
@@ -295,16 +354,64 @@ void main() {
     }
   });
 
-  testWidgets('only exams within seven days show urgency', (tester) async {
+  testWidgets('exam countdown uses distinct amber (>7d) and orange (<=7d) badges', (
+    tester,
+  ) async {
     exams([exam('英语', '2026-12-30 09:00')]);
     await render(tester);
-    expect(find.text('近期考试'), findsOneWidget);
+    final distantBadge = find.text('8 天后');
+    expect(distantBadge, findsOneWidget);
+    expect(tester.widget<Text>(distantBadge).style?.color, const Color(0xFF8C5E2A));
+    expect(
+      tester.widget<Text>(distantBadge).style?.fontFeatures,
+      contains(const FontFeature.tabularFigures()),
+    );
     now = DateTime(2026, 12, 23);
     await tester.pump(const Duration(minutes: 1));
-    expect(find.text('还有 7 天'), findsOneWidget);
+    final urgentBadge = find.text('7 天后');
+    expect(urgentBadge, findsOneWidget);
+    expect(tester.widget<Text>(urgentBadge).style?.color, WarmPaper.exam);
     final time = tester.widget<Text>(find.text('12-30 09:00'));
     expect(time.maxLines, 1);
     expect(time.overflow, TextOverflow.ellipsis);
+  });
+
+  testWidgets('empty lesson card shows next upcoming lesson hint and campus grid drops chevrons', (
+    tester,
+  ) async {
+    state.slots = const [
+      ScheduleSlot(label: '1', sections: [1], timeRange: '08:20-09:05'),
+    ];
+    schedule(
+      courses: const [
+        Course(name: '周三早课', day: 3, sections: [1], weeks: []),
+      ],
+    );
+    await render(tester);
+    expect(find.text('今天没有课程'), findsOneWidget);
+    expect(find.text('下节：周三 08:20'), findsOneWidget);
+
+    // Campus grid tiles drop redundant chevron_right_rounded icons.
+    for (final key in grid.keys) {
+      expect(
+        find.descendant(
+          of: find.byKey(ValueKey(key)),
+          matching: find.byIcon(Icons.chevron_right_rounded),
+        ),
+        findsNothing,
+      );
+    }
+    // Shortcuts use unified circular badges without subtitles.
+    expect(find.byIcon(Icons.qr_code_rounded), findsOneWidget);
+    expect(find.byIcon(Icons.bolt_rounded), findsOneWidget);
+    // Content cards never wrap BackdropFilter.
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('today-timetable')),
+        matching: find.byType(BackdropFilter),
+      ),
+      findsNothing,
+    );
   });
 
   for (final width in [320.0, 360.0, 390.0]) {

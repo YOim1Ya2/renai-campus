@@ -8,10 +8,10 @@ Course lesson(List<int> sections, {int day = 1}) =>
 void main() {
   test('single, double and long blocks leave a gap at both ends', () {
     for (final (sections, top, height) in [
-      ([1], 1.5, 55.0),
-      ([3, 4], 117.5, 113.0),
-      (List.generate(8, (i) => i + 1), 1.5, 461.0),
-      ([12], 639.5, 55.0),
+      ([1], 1.25, 55.5),
+      ([3, 4], 117.25, 113.5),
+      (List.generate(8, (i) => i + 1), 1.25, 461.5),
+      ([12], 639.25, 55.5),
     ]) {
       final block = CourseBlock.layout([lesson(sections)]).single;
       expect(block.top, top);
@@ -29,7 +29,7 @@ void main() {
       lesson([14, 11]),
     ]);
     expect(blocks.map((b) => (b.start, b.end)), [(1, 1), (11, 12)]);
-    expect(blocks.last.top + blocks.last.height, 12 * 58 - 1.5);
+    expect(blocks.last.top + blocks.last.height, 12 * 58 - 1.25);
   });
 
   test('overlapping blocks share width only within the conflict', () {
@@ -47,7 +47,12 @@ void main() {
   test('the course name alone selects a stable palette', () {
     expect(colorsForCourse(' 高等数学 '), colorsForCourse('高等数学'));
     expect({
-      for (var i = 0; i < 10; i++) colorsForCourse('选修$i'),
-    }, hasLength(7));
+      for (var i = 0; i < 16; i++) colorsForCourse('选修$i'),
+    }, hasLength(8));
+    expect(coursePalette, hasLength(8));
+    expect(
+      coursePalette.map((c) => c.darkStripe).toSet(),
+      hasLength(8),
+    );
   });
 }

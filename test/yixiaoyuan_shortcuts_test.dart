@@ -94,7 +94,7 @@ void main() {
           expect(find.byType(SnackBar), findsNothing);
         }
         expect(calls, hasLength(2));
-        expect(feedback, List.filled(2, 'HapticFeedbackType.lightImpact'));
+        expect(feedback, List.filled(2, 'HapticFeedbackType.selectionClick'));
       },
     );
   }

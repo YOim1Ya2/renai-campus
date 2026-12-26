@@ -15,43 +15,26 @@ enum _Destination {
 }
 
 abstract final class _Glass {
-  static const edge = 16.0;
-  static const dockGap = 12.0;
   static const gripHeight = 48.0;
-  static const duration = Duration(milliseconds: 240);
-  static const curve = Curves.easeOutCubic;
-  static const barrier = Color(0x29000000);
-  static const ink = Color(0xFF181816);
-  static const muted = Color(0xFF6E6C66);
-  static const radius = BorderRadius.all(Radius.circular(28));
+  static const curve = PaperPressable.curve;
   static const cardRadius = BorderRadius.all(Radius.circular(20));
-  static const gradient = LinearGradient(
-    begin: Alignment.topCenter,
-    end: Alignment.bottomCenter,
-    colors: [Color(0xA3FCFBF8), Color(0x8FF6F5F0)],
-  );
-  static const rim = LinearGradient(
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-    colors: [Colors.white, WarmPaper.border],
-  );
-  static final blur = ImageFilter.blur(sigmaX: 22, sigmaY: 22);
-  static const card = Color(0x61FCFBF8);
-  static const pressed = Color(0xBBFCFBF8);
+  static const pillRadius = BorderRadius.all(Radius.circular(14));
+  static const lightCard = Color(0x99FCFBF8);
+  static const lightPressed = Color(0xDEFCFBF8);
+  static const darkCard = Color(0x1EFFFFFF);
+  static const darkPressed = Color(0x33FFFFFF);
   static const pressDuration = Duration(milliseconds: 100);
 }
 
 class _ExpressOverlay extends StatefulWidget {
   const _ExpressOverlay({
-    required this.initialTop,
-    required this.dockTop,
     required this.animation,
+    required this.sheetKey,
     required this.pending,
     required this.onSelect,
   });
-  final double initialTop;
-  final double? Function() dockTop;
   final Animation<double> animation;
+  final GlobalKey sheetKey;
   final ValueListenable<_Destination?> pending;
   final void Function(BuildContext, _Destination) onSelect;
 
@@ -60,35 +43,28 @@ class _ExpressOverlay extends StatefulWidget {
 }
 
 class _ExpressOverlayState extends State<_ExpressOverlay> {
-  late double _top = widget.initialTop;
+  late CurvedAnimation _progress = _createProgress();
+
+  CurvedAnimation _createProgress() => CurvedAnimation(
+    parent: widget.animation,
+    curve: WarmGlassTokens.enterCurve,
+    reverseCurve: WarmGlassTokens.exitCurve,
+  );
 
   @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback(_measure);
+  void didUpdateWidget(_ExpressOverlay oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.animation != widget.animation) {
+      _progress.dispose();
+      _progress = _createProgress();
+    }
   }
 
-  // Observe completed layouts without scheduling idle frames. The dock can
-  // move independently of MediaQuery, for instance during a split-screen resize.
-  void _measure(Duration _) {
-    if (!mounted) return;
-    final route = ModalRoute.of(context)!;
-    if (!route.isActive || widget.animation.status == AnimationStatus.reverse) {
-      return;
-    }
-    final top = widget.dockTop();
-    // In a collapsed split window even the fixed close control may not fit.
-    if (top == null || !_fitsGrip(top)) {
-      route.navigator!.removeRoute(route);
-      return;
-    }
-    if (top != _top) setState(() => _top = top);
-    WidgetsBinding.instance.addPostFrameCallback(_measure);
+  @override
+  void dispose() {
+    _progress.dispose();
+    super.dispose();
   }
-
-  bool _fitsGrip(double top) =>
-      top - _Glass.dockGap - MediaQuery.paddingOf(context).top - _Glass.edge >=
-      _Glass.gripHeight;
 
   void _close() {
     if (ModalRoute.isCurrentOf(context) == true) Navigator.of(context).pop();
@@ -98,55 +74,53 @@ class _ExpressOverlayState extends State<_ExpressOverlay> {
   Widget build(BuildContext context) {
     final safe = MediaQuery.paddingOf(context);
     final reduced = MediaQuery.disableAnimationsOf(context);
-    final progress = widget.animation.drive(CurveTween(curve: _Glass.curve));
     return ScaffoldMessenger(
       child: Scaffold(
         backgroundColor: Colors.transparent,
         resizeToAvoidBottomInset: false,
-        body: LayoutBuilder(
-          builder: (context, constraints) {
+        body: Builder(
+          builder: (panelContext) {
             final panel = _PanelSurface(
+              key: widget.sheetKey,
               onClose: _close,
               pending: widget.pending,
-              onSelect: (item) => widget.onSelect(context, item),
+              onSelect: (item) => widget.onSelect(panelContext, item),
             );
             return Stack(
               children: [
                 Positioned.fill(
-                  child: GestureDetector(
-                    excludeFromSemantics: true,
-                    behavior: HitTestBehavior.opaque,
-                    onTap: _close,
+                  child: reduced
+                      ? WarmGlassBackdrop(progress: 1.0, onTap: _close)
+                      : AnimatedBuilder(
+                          animation: _progress,
+                          builder: (_, _) => WarmGlassBackdrop(
+                            progress: _progress.value,
+                            onTap: _close,
+                          ),
+                        ),
+                ),
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  top: safe.top,
+                  child: Align(
+                    alignment: Alignment.bottomCenter,
+                    child: reduced
+                        ? panel
+                        : AnimatedBuilder(
+                            animation: _progress,
+                            child: panel,
+                            builder: (_, child) => FractionalTranslation(
+                              translation: Offset(
+                                0,
+                                1.0 - _progress.value.clamp(0.0, 1.0),
+                              ),
+                              child: child,
+                            ),
+                          ),
                   ),
                 ),
-                if (_fitsGrip(_top))
-                  Positioned(
-                    left: safe.left + _Glass.edge,
-                    right: safe.right + _Glass.edge,
-                    top: safe.top + _Glass.edge,
-                    bottom: constraints.maxHeight - _top + _Glass.dockGap,
-                    child: Align(
-                      alignment: Alignment.bottomCenter,
-                      child: reduced
-                          ? panel
-                          : FadeTransition(
-                              opacity: progress,
-                              child: SlideTransition(
-                                position: Tween<Offset>(
-                                  begin: const Offset(0, 0.06),
-                                  end: Offset.zero,
-                                ).animate(progress),
-                                child: ScaleTransition(
-                                  scale: Tween<double>(
-                                    begin: 0.95,
-                                    end: 1,
-                                  ).animate(progress),
-                                  child: panel,
-                                ),
-                              ),
-                            ),
-                    ),
-                  ),
               ],
             );
           },
@@ -156,8 +130,9 @@ class _ExpressOverlayState extends State<_ExpressOverlay> {
   }
 }
 
-class _PanelSurface extends StatelessWidget {
+class _PanelSurface extends StatefulWidget {
   const _PanelSurface({
+    super.key,
     required this.onClose,
     required this.pending,
     required this.onSelect,
@@ -167,96 +142,92 @@ class _PanelSurface extends StatelessWidget {
   final ValueChanged<_Destination> onSelect;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    container: true,
-    scopesRoute: true,
-    explicitChildNodes: true,
-    namesRoute: true,
-    label: '取件工具',
-    child: DecoratedBox(
-      key: const ValueKey('express-panel'),
-      decoration: const BoxDecoration(
-        borderRadius: _Glass.radius,
-        boxShadow: [
-          BoxShadow(
-            color: Color(0x24181816),
-            blurRadius: 26,
-            offset: Offset(0, 8),
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: _Glass.radius,
-        child: BackdropFilter(
-          filter: _Glass.blur,
-          child: CustomPaint(
-            foregroundPainter: const _Rim(),
-            child: DecoratedBox(
-              decoration: const BoxDecoration(gradient: _Glass.gradient),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _VerticalGesture(
-                    onTrigger: onClose,
-                    child: SizedBox(
-                      key: const ValueKey('express-drag'),
-                      width: double.infinity,
-                      height: _Glass.gripHeight,
-                      child: Stack(
-                        alignment: Alignment.center,
-                        children: [
-                          const _Grip(width: 36),
-                          Positioned(
-                            right: 6,
-                            child: IconButton(
-                              autofocus: true,
-                              tooltip: '关闭取件工具',
-                              color: _Glass.muted,
-                              onPressed: onClose,
-                              icon: const Icon(Icons.close_rounded, size: 20),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  Flexible(
-                    child: SingleChildScrollView(
-                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                      child: ValueListenableBuilder<_Destination?>(
-                        valueListenable: pending,
-                        builder: (context, waiting, _) =>
-                            _Actions(waiting: waiting, onSelect: onSelect),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    ),
-  );
+  State<_PanelSurface> createState() => _PanelSurfaceState();
 }
 
-class _Rim extends CustomPainter {
-  const _Rim();
+class _PanelSurfaceState extends State<_PanelSurface>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _rebound = AnimationController.unbounded(
+    vsync: this,
+    value: 0,
+  );
 
   @override
-  void paint(Canvas canvas, Size size) {
-    final bounds = Offset.zero & size;
-    canvas.drawRRect(
-      _Glass.radius.toRRect(bounds).deflate(0.5),
-      Paint()
-        ..shader = _Glass.rim.createShader(bounds)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1,
+  void dispose() {
+    _rebound.dispose();
+    super.dispose();
+  }
+
+  void _setOffset(double offset) {
+    if (!mounted) return;
+    _rebound.stop();
+    _rebound.value = offset;
+  }
+
+  void _release() {
+    if (!mounted) return;
+    if (MediaQuery.disableAnimationsOf(context) || _rebound.value == 0) {
+      _rebound.value = 0;
+      return;
+    }
+    _rebound.animateTo(
+      0,
+      duration: const Duration(milliseconds: 220),
+      curve: _Glass.curve,
     );
   }
 
   @override
-  bool shouldRepaint(_Rim oldDelegate) => false;
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final safe = MediaQuery.paddingOf(context);
+    final content = SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(16 + safe.left, 0, 16 + safe.right, 4),
+      child: ValueListenableBuilder<_Destination?>(
+        valueListenable: widget.pending,
+        builder: (context, waiting, _) =>
+            _Actions(waiting: waiting, onSelect: widget.onSelect),
+      ),
+    );
+
+    return AnimatedBuilder(
+      animation: _rebound,
+      child: content,
+      builder: (context, child) {
+        final offset = _rebound.value;
+        final pullDown = offset > 0 ? offset : 0.0;
+        final pullUpStretch = offset < 0 ? -offset : 0.0;
+        final sheet = WarmGlassSheet(
+          surfaceKey: const ValueKey('express-panel'),
+          headerKey: const ValueKey('express-drag'),
+          headerHeight: _Glass.gripHeight,
+          semanticLabel: '取件工具',
+          bottomStretch: pullUpStretch,
+          headerWrapper: (header) => _VerticalGesture(
+            onTrigger: widget.onClose,
+            onOffset: _setOffset,
+            onRelease: _release,
+            child: header,
+          ),
+          headerTrailing: Positioned(
+            right: 6 + safe.right,
+            child: IconButton(
+              autofocus: true,
+              tooltip: '关闭取件工具',
+              color: dark ? const Color(0xFFCCCCCC) : WarmPaper.inkMuted,
+              onPressed: widget.onClose,
+              icon: const Icon(Icons.close_rounded, size: 20),
+            ),
+          ),
+          child: child!,
+        );
+        return Transform.translate(
+          offset: Offset(0, pullDown),
+          child: sheet,
+        );
+      },
+    );
+  }
 }
 
 class _Actions extends StatelessWidget {
@@ -271,7 +242,7 @@ class _Actions extends StatelessWidget {
       final single =
           bounds.maxWidth < 256 || bounds.maxWidth < 2 * (28 + 5 * scaled) + 12;
 
-      Widget pair(_Destination left, _Destination right) {
+      Widget pair(_Destination left, _Destination right, {double gap = 12}) {
         Widget button(_Destination item) => _Shortcut(
           item: item,
           loading: waiting == item,
@@ -280,7 +251,11 @@ class _Actions extends StatelessWidget {
         if (single) {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [button(left), const SizedBox(height: 12), button(right)],
+            children: [
+              button(left),
+              SizedBox(height: gap),
+              button(right),
+            ],
           );
         }
         return IntrinsicHeight(
@@ -288,7 +263,7 @@ class _Actions extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Expanded(child: button(left)),
-              const SizedBox(width: 12),
+              SizedBox(width: gap),
               Expanded(child: button(right)),
             ],
           ),
@@ -301,8 +276,8 @@ class _Actions extends StatelessWidget {
           pair(_Destination.pddCode, _Destination.pddPickup),
           const SizedBox(height: 12),
           pair(_Destination.taobaoCode, _Destination.taobaoPickup),
-          const SizedBox(height: 10),
-          pair(_Destination.all, _Destination.settings),
+          const SizedBox(height: 12),
+          pair(_Destination.all, _Destination.settings, gap: 10),
         ],
       );
     },
@@ -328,17 +303,27 @@ class _ShortcutState extends State<_Shortcut> {
 
   @override
   Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
     final item = widget.item;
     final card = item.platform != null;
     final reduced = MediaQuery.disableAnimationsOf(context);
     final pressed = _pressed && widget.onTap != null;
     final pdd = item.platform == 'pdd';
+    final ink = dark ? const Color(0xFFF5F5F5) : WarmPaper.ink;
+    final muted = dark ? const Color(0xFFCCCCCC) : WarmPaper.inkMuted;
+    final badgeBg = pdd
+        ? (dark ? const Color(0xFF3D2422) : const Color(0xFFF5E3E0))
+        : (dark ? const Color(0xFF3B2D19) : const Color(0xFFF8EBD5));
+    final badgeFg = pdd
+        ? (dark ? const Color(0xFFF4A9A3) : const Color(0xFF983E39))
+        : (dark ? const Color(0xFFF5C78E) : const Color(0xFF8F531D));
+
     final label = Text(
       item.title,
       textAlign: card ? TextAlign.start : TextAlign.center,
       style: TextStyle(
-        color: _Glass.ink,
-        fontSize: card ? 16 : 15,
+        color: ink,
+        fontSize: card ? 15.5 : 14,
         height: 1.25,
         fontWeight: card ? FontWeight.w700 : FontWeight.w600,
       ),
@@ -346,79 +331,123 @@ class _ShortcutState extends State<_Shortcut> {
     final spinner = Semantics(
       label: '正在打开${item.title}',
       liveRegion: true,
-      child: const SizedBox.square(
-        dimension: 18,
-        child: CircularProgressIndicator(strokeWidth: 2, color: _Glass.ink),
-      ),
+      child: DotMatrixLoader(size: 16, color: ink),
     );
+
+    final bgColor = card
+        ? (dark
+              ? (pressed ? _Glass.darkPressed : _Glass.darkCard)
+              : (pressed ? _Glass.lightPressed : _Glass.lightCard))
+        : (dark
+              ? (pressed ? const Color(0x38FFFFFF) : const Color(0x24FFFFFF))
+              : (pressed
+                    ? WarmPaper.groove
+                    : WarmPaper.groove.withValues(alpha: 0.78)));
+    final side = card
+        ? BorderSide(
+            color: dark ? const Color(0x24FFFFFF) : const Color(0xB8FFFFFF),
+            width: 0.85,
+          )
+        : BorderSide(
+            color: dark ? const Color(0x1FFFFFFF) : WarmPaper.hairline,
+            width: 0.6,
+          );
+
+    final VoidCallback? onTap = widget.onTap == null
+        ? null
+        : () {
+            PaperHaptics.tap();
+            widget.onTap!();
+          };
+    if (!card) {
+      return Semantics(
+        button: true,
+        enabled: onTap != null,
+        child: PaperPressable(
+          key: ValueKey('express-${item.name}'),
+          weight: PressWeight.light,
+          borderRadius: _Glass.pillRadius,
+          haptic: false,
+          onTap: onTap,
+          child: Material(
+            color: bgColor,
+            animationDuration: Duration.zero,
+            shape: RoundedRectangleBorder(
+              borderRadius: _Glass.pillRadius,
+              side: side,
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 44),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                child: Center(child: widget.loading ? spinner : label),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     final button = Material(
-      color: pressed
-          ? _Glass.pressed
-          : card
-          ? _Glass.card
-          : Colors.transparent,
+      color: bgColor,
       animationDuration: Duration.zero,
       shape: RoundedRectangleBorder(
         borderRadius: _Glass.cardRadius,
-        side: card
-            ? const BorderSide(color: Color(0xCFFFFFFF))
-            : BorderSide.none,
+        side: side,
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         key: ValueKey('express-${item.name}'),
-        onTap: widget.onTap,
+        onTap: onTap,
         onHighlightChanged: (value) => setState(() => _pressed = value),
         splashFactory: NoSplash.splashFactory,
-        child: card
-            ? Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                      width: 34,
-                      height: 34,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: pdd
-                            ? const Color(0xFFF5E3E0)
-                            : const Color(0xFFF8EBD5),
-                        borderRadius: BorderRadius.circular(11),
-                      ),
-                      child: widget.loading
-                          ? spinner
-                          : Icon(
-                              item.tab == 0
-                                  ? Icons.qr_code_2_rounded
-                                  : Icons.inventory_2_outlined,
-                              color: pdd
-                                  ? const Color(0xFF983E39)
-                                  : const Color(0xFF8F531D),
-                              size: 20,
-                            ),
-                    ),
-                    const SizedBox(height: 12),
-                    label,
-                    const SizedBox(height: 4),
-                    Text(
-                      item.tab == 0 ? '取件时出示' : '查看待取件',
-                      style: const TextStyle(
-                        color: _Glass.muted,
-                        fontSize: 13,
-                        height: 1.35,
+        highlightColor: Colors.transparent,
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 36,
+                    height: 36,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: badgeBg,
+                      borderRadius: BorderRadius.circular(11),
+                      border: Border.all(
+                        color: badgeFg.withValues(alpha: 0.14),
+                        width: 0.6,
                       ),
                     ),
-                  ],
-                ),
-              )
-            : ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 48),
-                child: Center(child: widget.loading ? spinner : label),
+                    child: widget.loading
+                        ? spinner
+                        : Icon(
+                            item.tab == 0
+                                ? Icons.qr_code_2_rounded
+                                : Icons.inventory_2_outlined,
+                            color: badgeFg,
+                            size: 20,
+                          ),
+                  ),
+                  const Spacer(),
+                  Icon(
+                    Icons.north_east_rounded,
+                    size: 14,
+                    color: muted.withValues(alpha: 0.65),
+                  ),
+                ],
               ),
+              const SizedBox(height: 12),
+              label,
+            ],
+          ),
+        ),
       ),
     );
-    return reduced || !card
+    return reduced
         ? button
         : AnimatedScale(
             scale: pressed ? 0.97 : 1,

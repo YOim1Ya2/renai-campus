@@ -2,6 +2,29 @@ part of 'today_screen.dart';
 
 String _twoDigits(int value) => value.toString().padLeft(2, '0');
 
+String _nextLessonHint(AppState state, DateTime now) {
+  const shortDays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+  for (var offset = 1; offset <= 14; offset++) {
+    final day = DateTime(now.year, now.month, now.day + offset);
+    final lessons = state.lessonsOn(day);
+    if (lessons == null || lessons.isEmpty) continue;
+    String? earliestStart;
+    for (final course in lessons) {
+      final range = state.timeRangeFor(course).split('-');
+      if (range.length != 2 || range.first.compareTo(range.last) >= 0) {
+        continue;
+      }
+      if (earliestStart == null || range.first.compareTo(earliestStart) < 0) {
+        earliestStart = range.first;
+      }
+    }
+    if (earliestStart != null) {
+      return '下节：${shortDays[day.weekday - 1]} $earliestStart';
+    }
+  }
+  return '全天自由安排';
+}
+
 Widget _lessonCard(
   AppState state,
   DateTime now,
@@ -10,9 +33,13 @@ Widget _lessonCard(
   final lessons = state.lessonsOn(now);
   void onTap() => open(TodayDestination.timetable);
   if (lessons == null || lessons.isEmpty) {
+    final empty = lessons != null && lessons.isEmpty;
     return _SummaryCard(
-      heading: const Text('下一节课'),
+      heading: const _LessonBadge('下一节课'),
       title: lessons == null ? '课表尚未同步' : '今天没有课程',
+      time: empty ? _nextLessonHint(state, now) : null,
+      timeLines: 1,
+      timeSubtle: empty,
       onTap: onTap,
     );
   }
@@ -35,13 +62,10 @@ Widget _lessonCard(
   }
   final ongoing = start != null && start.compareTo(clock) <= 0;
   return _SummaryCard(
-    heading: next == null
-        ? const Text('下一节课')
-        : _Badge(
-            ongoing ? '进行中' : '下一节课',
-            WarmPaper.lesson,
-            WarmPaper.lessonBackground,
-          ),
+    heading: _LessonBadge(
+      next == null ? '下一节课' : (ongoing ? '进行中' : '下一节课'),
+      active: next != null,
+    ),
     title: next?.name ?? (unknown ? '作息时间待确认' : '今日课程已结束'),
     time: next == null ? null : state.timeRangeFor(next),
     room: next?.room,
@@ -98,6 +122,31 @@ Widget _examCard(AppState state, DateTime now, VoidCallback onTap) {
   );
 }
 
+class _LessonBadge extends StatelessWidget {
+  const _LessonBadge(this.label, {this.active = false});
+  final String label;
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final dark = colors.brightness == Brightness.dark;
+    final warm = isWarmToday(context);
+    if (active) {
+      return _Badge(
+        label,
+        dark ? const Color(0xFF86EFAC) : WarmPaper.lesson,
+        dark ? const Color(0xFF1A3324) : WarmPaper.lessonBackground,
+      );
+    }
+    return _Badge(
+      label,
+      warm ? WarmPaper.inkSecondary : colors.onSurfaceVariant,
+      warm ? WarmPaper.groove : colors.surfaceContainerHighest,
+    );
+  }
+}
+
 class _ExamBadge extends StatelessWidget {
   const _ExamBadge([this.days]);
   final int? days;
@@ -105,24 +154,33 @@ class _ExamBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final dark = colors.brightness == Brightness.dark;
+    final warm = isWarmToday(context);
     final label = switch (days) {
-      0 => '今天考试',
-      1 => '明天考试',
-      final int d when d <= 7 => '还有 $d 天',
-      _ => '近期考试',
+      0 => '今天',
+      1 => '明天',
+      final int d => '$d 天后',
+      null => '近期考试',
     };
-    final soon = days != null && days! <= 7;
-    if (!isWarmToday(context)) {
+    if (days == null) {
       return _Badge(
         label,
-        soon ? colors.onPrimaryContainer : colors.onSurfaceVariant,
-        soon ? colors.primaryContainer : colors.surfaceContainerHighest,
+        warm ? WarmPaper.inkSecondary : colors.onSurfaceVariant,
+        warm ? WarmPaper.groove : colors.surfaceContainerHighest,
+      );
+    }
+    final urgent = days! <= 7;
+    if (urgent) {
+      return _Badge(
+        label,
+        dark ? const Color(0xFFFDBA74) : WarmPaper.exam,
+        dark ? const Color(0xFF3A2418) : WarmPaper.examBackground,
       );
     }
     return _Badge(
       label,
-      soon ? const Color(0xFFA8502A) : const Color(0xFF5E5A53),
-      soon ? const Color(0xFFF6EAE1) : const Color(0xFFEFECE5),
+      dark ? const Color(0xFFE5C494) : const Color(0xFF8C5E2A),
+      dark ? const Color(0xFF332A1E) : const Color(0xFFF5EFE4),
     );
   }
 }
@@ -171,14 +229,19 @@ class _Badge extends StatelessWidget {
   Widget build(BuildContext context) => DecoratedBox(
     decoration: BoxDecoration(
       color: background,
-      borderRadius: BorderRadius.circular(20),
+      borderRadius: BorderRadius.circular(999),
     ),
     child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
       child: Text(
         label,
-        style: Theme.of(context).textTheme.labelMedium
-            ?.copyWith(color: foreground, fontWeight: FontWeight.w700),
+        style: Theme.of(context).textTheme.labelMedium?.copyWith(
+          color: foreground,
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+          height: 1.15,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
       ),
     ),
   );
@@ -190,6 +253,7 @@ class _SummaryCard extends StatelessWidget {
     required this.title,
     this.time,
     this.timeLines = 2,
+    this.timeSubtle = false,
     this.room,
     required this.onTap,
   });
@@ -198,68 +262,128 @@ class _SummaryCard extends StatelessWidget {
   final String title;
   final int timeLines;
   final String? time;
+  final bool timeSubtle;
   final String? room;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final muted = theme.colorScheme.onSurfaceVariant;
-    Widget detail(IconData icon, String value, {int lines = 2}) => Padding(
-      padding: const EdgeInsets.only(top: 5),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, size: 15, color: muted),
-          const SizedBox(width: 5),
-          Expanded(
-            child: Text(
-              value,
-              maxLines: lines,
-              overflow: TextOverflow.ellipsis,
-            ),
+    final warm = isWarmToday(context);
+    final titleColor = warm ? WarmPaper.ink : theme.colorScheme.onSurface;
+    final timeColor = warm
+        ? WarmPaper.inkSecondary
+        : theme.colorScheme.onSurfaceVariant;
+    final muted = warm
+        ? WarmPaper.inkMuted
+        : theme.colorScheme.onSurfaceVariant;
+    final hasRoom = room != null && room!.trim().isNotEmpty;
+    final hasMeta = time != null || hasRoom;
+
+    Widget detail(
+      IconData icon,
+      String value, {
+      required TextStyle style,
+      int lines = 2,
+    }) => Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 1),
+          child: Icon(icon, size: 14, color: muted),
+        ),
+        const SizedBox(width: 5),
+        Expanded(
+          child: Text(
+            value,
+            maxLines: lines,
+            overflow: TextOverflow.ellipsis,
+            style: style,
           ),
-        ],
-      ),
+        ),
+      ],
     );
 
     return TodayCard(
       onTap: onTap,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        child: DefaultTextStyle(
-          style: theme.textTheme.bodySmall!.copyWith(color: muted),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 26),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: heading,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 24),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: heading,
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 4),
-                    Icon(Icons.chevron_right_rounded, size: 18, color: muted),
+                      const SizedBox(width: 4),
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        size: 18,
+                        color: muted,
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    color: titleColor,
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w700,
+                    height: 1.25,
+                  ),
+                ),
+              ],
+            ),
+            if (hasMeta)
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (time != null)
+                      detail(
+                        Icons.schedule_outlined,
+                        time!,
+                        lines: timeLines,
+                        style: theme.textTheme.bodySmall!.copyWith(
+                          color: timeColor,
+                          fontSize: 12.5,
+                          fontWeight: timeSubtle
+                              ? FontWeight.w500
+                              : FontWeight.w600,
+                          height: 1.25,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    if (time != null && hasRoom) const SizedBox(height: 4),
+                    if (hasRoom)
+                      detail(
+                        Icons.location_on_outlined,
+                        room!,
+                        style: theme.textTheme.bodySmall!.copyWith(
+                          color: muted,
+                          fontSize: 11.5,
+                          height: 1.25,
+                        ),
+                      ),
                   ],
                 ),
               ),
-              const SizedBox(height: 6),
-              Text(
-                title,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.titleMedium,
-              ),
-              if (time != null)
-                detail(Icons.schedule_outlined, time!, lines: timeLines),
-              if (room != null && room!.trim().isNotEmpty)
-                detail(Icons.location_on_outlined, room!),
-            ],
-          ),
+          ],
         ),
       ),
     );
@@ -275,9 +399,10 @@ class _CampusGrid extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final dark = colors.brightness == Brightness.dark;
     final warm = isWarmToday(context);
     final style = theme.textTheme.bodyMedium!.copyWith(
-      color: colors.onSurface,
+      color: warm ? WarmPaper.ink : colors.onSurface,
       fontSize: 15,
       fontWeight: FontWeight.w600,
     );
@@ -285,7 +410,8 @@ class _CampusGrid extends StatelessWidget {
       builder: (context, bounds) {
         final width = (bounds.maxWidth - 12) / 2;
         Widget tile(Key key, String title, IconData icon, int background,
-            int foreground, VoidCallback onTap) {
+            int foreground, int darkBackground, int darkForeground,
+            VoidCallback onTap, {bool haptic = true}) {
           final painter = TextPainter(
             text: TextSpan(text: title, style: style),
             textDirection: Directionality.of(context),
@@ -293,34 +419,44 @@ class _CampusGrid extends StatelessWidget {
             locale: Localizations.localeOf(context),
           )..layout();
           final textWidth = painter.width.ceilToDouble();
-          final available = width - 36 - textWidth;
+          final available = width - 24 - textWidth;
           painter.dispose();
-          final arrow = available >= 28 + 10 + 16;
-          final compact = available < 28 + 10;
-          final badge = Container(
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(
-              color: warm ? Color(background) : colors.primaryContainer,
-              borderRadius: BorderRadius.circular(11),
-            ),
-            child: Icon(
-              icon,
-              size: 20,
-              color: warm ? Color(foreground) : colors.onPrimaryContainer,
+          final compact = available < 38 + 11;
+          final iconColor = warm
+              ? Color(foreground)
+              : (dark ? Color(darkForeground) : colors.onPrimaryContainer);
+          final badge = SizedBox.square(
+            dimension: 38,
+            child: DecoratedBox(
+              decoration: ShapeDecoration(
+                color: warm
+                    ? Color(background)
+                    : (dark ? Color(darkBackground) : colors.primaryContainer),
+                // Strictly concentric with outer 22pt squircle at 12px padding (22 - 12 = 10).
+                shape: RoundedSuperellipseBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              child: Icon(
+                icon,
+                size: 19,
+                color: iconColor,
+              ),
             ),
           );
           final label = Text(title, style: style);
           final stack =
               width <
-              16 + 36 + 6 + 2 * MediaQuery.textScalerOf(context).scale(15);
+              16 + 38 + 6 + 2 * MediaQuery.textScalerOf(context).scale(15);
           return TodayCard(
+            compact: true,
             tapKey: key,
+            haptic: haptic,
             onTap: onTap,
             child: Padding(
               padding: EdgeInsets.symmetric(
-                vertical: 14,
-                horizontal: compact ? 8 : 14,
+                vertical: 12,
+                horizontal: compact ? 8 : 12,
               ),
               child: stack
                   ? Column(
@@ -331,7 +467,7 @@ class _CampusGrid extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
                         badge,
-                        SizedBox(width: compact ? 6 : 10),
+                        SizedBox(width: compact ? 6 : 11),
                         Expanded(
                           child: available >= 16 + 6
                               ? label
@@ -345,14 +481,6 @@ class _CampusGrid extends StatelessWidget {
                                   ),
                                 ),
                         ),
-                        if (arrow)
-                          ExcludeSemantics(
-                            child: Icon(
-                              Icons.chevron_right_rounded,
-                              size: 16,
-                              color: colors.onSurface.withValues(alpha: .26),
-                            ),
-                          ),
                       ],
                     ),
             ),
@@ -365,11 +493,13 @@ class _CampusGrid extends StatelessWidget {
               allowStack: false,
               left: tile(
                 const ValueKey('today-timetable'), '完整课表', Icons.calendar_today_outlined,
-                0xFFE8F0EC, 0xFF2F5D50, () => onOpen(TodayDestination.timetable),
+                0xFFE8F0EC, 0xFF2F5D50, 0xFF1E2E28, 0xFF86D0B2,
+                () => onOpen(TodayDestination.timetable),
               ),
               right: tile(
                 const ValueKey('today-grades'), '成绩查询', Icons.assessment_outlined,
-                0xFFF2ECE1, 0xFF7A5C38, () => onOpen(TodayDestination.grades),
+                0xFFF2ECE1, 0xFF7A5C38, 0xFF30281F, 0xFFDFBA88,
+                () => onOpen(TodayDestination.grades),
               ),
             ),
             const SizedBox(height: 12),
@@ -377,11 +507,14 @@ class _CampusGrid extends StatelessWidget {
               allowStack: false,
               left: tile(
                 const ValueKey('today-water-code'), '用水码', Icons.water_drop_outlined,
-                0xFFF4E9E1, 0xFF9E5535, onWaterCode,
+                0xFFF4E9E1, 0xFF9E5535, 0xFF33231D, 0xFFE9A587,
+                onWaterCode,
               ),
               right: tile(
                 const ValueKey('today-express'), '快递取件', Icons.inventory_2_outlined,
-                0xFFE9EEF3, 0xFF435B73, () => onOpen(TodayDestination.express),
+                0xFFE9EEF3, 0xFF435B73, 0xFF1E2733, 0xFF95B8DE,
+                () => onOpen(TodayDestination.express),
+                haptic: false,
               ),
             ),
           ],
