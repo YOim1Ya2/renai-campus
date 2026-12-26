@@ -28,10 +28,10 @@ internal class WaterCodeWebEngine(
     private val emit: (Map<String, Any?>) -> Unit,
 ) {
     private companion object {
-        const val MAX_ATTEMPTS = 3
+        const val MAX_ATTEMPTS = 4
         const val RETRY_DELAY_MS = 2000L
         const val SESSION_TIMEOUT_MS = 15_000L
-        const val END_CONFIRM_WINDOW_MS = 5_000L
+        const val END_CONFIRM_WINDOW_MS = 7_000L
         const val MAX_EXCHANGE_RETRIES = 1
         const val WAF_BLOCKED_MESSAGE = "访问被防火墙拦截，请关闭 VPN 并切换国内网络后点击重试"
         val BLOCKED_PATTERN = Regex(
@@ -540,13 +540,14 @@ internal class WaterCodeWebEngine(
         val kind = data.optString("kind")
         val attempts = when {
             kind == "entry" -> entry
+            kind == "end_confirm" && goal == "end" -> action
             kind == goal && kind in setOf("acquire", "reacquire", "end") -> action
             else -> return
         }
         val now = SystemClock.uptimeMillis()
         if (!attempts.ready(now)) return
         attempts.record(now)
-        if (kind == "end") confirmUntil = now + END_CONFIRM_WINDOW_MS
+        if (kind == "end" || kind == "end_confirm") confirmUntil = now + END_CONFIRM_WINDOW_MS
         // Alternate methods instead of double-tapping a potentially slow page.
         val preferFallback = data.optBoolean("preferFallback")
         val forceFallback = attempts.count == 2 || preferFallback
@@ -564,7 +565,7 @@ internal class WaterCodeWebEngine(
         if (paused || !polling) return
         val ticket = revision
         val now = SystemClock.uptimeMillis()
-        val args = "'$goal', ${entry.ready(now)}, ${action.ready(now)}, ${entry.count}"
+        val args = "'$goal', ${entry.ready(now)}, ${action.ready(now)}, ${entry.count}, ${action.count}"
         view.evaluateJavascript("$script($args)") { result ->
             if (ticket != revision || view !== web || paused) return@evaluateJavascript
             val data = runCatching { JSONObject(result.orEmpty()) }.getOrNull()

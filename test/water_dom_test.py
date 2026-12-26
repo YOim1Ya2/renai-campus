@@ -130,6 +130,37 @@ class WaterDomTest(unittest.TestCase):
         self.page.evaluate("window.__renaiWaterFallback('acquire')")
         self.assertTrue(self.page.evaluate("window.acquiredByFallback"))
 
+    def test_end_confirm_then_end_button_gone_without_acquire_button_returns_ready(self):
+        self.page.set_content(
+            DETAIL
+            + """
+            <p>028451</p>
+            <p>剩余可用设备数：10</p>
+            <button id="endBtn">立即结束</button>
+            <div id="modalRoot"></div>
+            """
+        )
+        self.page.evaluate("""() => {
+          document.getElementById('endBtn').addEventListener('click', () => {
+            document.getElementById('modalRoot').innerHTML =
+              '<div class="modal-mask"><div class="modal-box"><p>确定结束本次用水吗？</p>' +
+              '<button id="cancelEnd">取消</button>' +
+              '<button id="confirmEnd">结束用水</button></div></div>';
+            document.getElementById('confirmEnd').addEventListener('click', () => {
+              document.body.innerHTML = '<h1>我的用水码</h1><p>当前暂无生效用水码</p>';
+            });
+          });
+        }""")
+        self.tap("end", "end")
+        # Confirm modal appears and is clicked automatically; after code & "立即结束" disappear,
+        # ending completes even without a visible "点击获取" button.
+        self.poll("end", allow_action=False)
+        self.page.get_by_text("当前暂无生效用水码").wait_for(timeout=2000)
+        self.page.evaluate("window.__renaiEnd.time -= 500")
+        result = self.poll("end", allow_action=False)
+        self.assertEqual(result["status"], "ready")
+        self.assertFalse(result["hasAcquireBtn"])
+
     def test_mixed_layout_and_existing_code(self):
         self.page.set_content(DETAIL + """
             <section><span>0</span><span>5</span><div>8</div><span>7</span><span>6</span><span>4</span></section>

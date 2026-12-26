@@ -1,5 +1,5 @@
 // Each poll selects one target. Kotlin owns the retry budget and dispatches the tap.
-(function (action, allowEntry = true, allowAction = true, entryAttempt = 0) {
+(function (action, allowEntry = true, allowAction = true, entryAttempt = 0, actionAttempt = 0) {
   if (!/^https?:$/.test(location.protocol)) return null;
   const info = {
     iframeCount: 0, hasEntryBtn: false, hasAcquireBtn: false,
@@ -7,7 +7,8 @@
   };
   const OTHER_MENU = /扫码用水|浴室拥挤度|账单查询/;
   const ICON_SELECTOR = 'a[href],button,[role=button],[onclick],img,svg,canvas,[class*=icon],[class*=img]';
-  const END_CONFIRM_PATTERN = /^(确定|确认|确定结束|确认结束|继续结束|好的|是的)$/;
+  const END_BUTTON_PATTERN = /^(立即结束|结束用水|结束使用|终止使用)$/;
+  const END_CONFIRM_PATTERN = /^(确定|确认|确定结束|确认结束|继续结束|确认并结束|确定并结束|确认终止|结束用水|结束使用|结束|好的|是的|我知道了)$/;
   const ACQUIRE_PATTERN = /^(点击获取|获取用水码|获取水码|立即获取)$/;
   let menu = null;
 
@@ -324,8 +325,10 @@
       window.__renaiEnd = {
         previous: button(doc.body, END_CONFIRM_PATTERN) ||
           (document.body ? button(document.body, END_CONFIRM_PATTERN) : null),
+        sourceBtn: control,
         time: now,
         confirmed: false,
+        confirmAttempts: 0,
       };
     }
     const payload = {...state, status: 'need_tap', kind, x, y, vw, vh, dpr: window.devicePixelRatio || 1};
@@ -333,40 +336,61 @@
     return payload;
   }
 
-  function findEndConfirmButton(body, previous) {
-    const yes = button(body, END_CONFIRM_PATTERN);
-    if (!yes || yes === previous) return null;
-    const dialogPattern = /结束|终止|取消|停止|关闭|释放|用水码|预约码|提示|确认/;
-    const dialog = yes.closest(
-      '[role=dialog],[role=alertdialog],dialog,[class*=dialog],[class*=modal],[class*=popup],[class*=confirm],[class*=message-box],[class*=msgbox],[class*=layer],[class*=alert]',
-    );
-    if (dialog && dialog !== body && dialog !== body.ownerDocument.documentElement) {
-      const dialogText = (dialog.innerText || dialog.textContent || '').replace(/\s/g, '');
-      if (dialogPattern.test(dialogText)) return yes;
-    }
-    let container = yes.parentElement;
-    for (let depth = 0; depth < 4 && container && container !== body && container !== body.ownerDocument.documentElement; depth++) {
-      const text = (container.innerText || container.textContent || '').replace(/\s/g, '');
-      if (text.length <= 240 && dialogPattern.test(text)) return yes;
-      container = container.parentElement;
+  function findEndConfirmButton(body, pending) {
+    const win = body.ownerDocument.defaultView;
+    const candidates = body.querySelectorAll('*');
+    const dialogPattern = /结束|终止|取消|停止|关闭|释放|用水码|预约码|提示|确认|确定/;
+    for (let i = candidates.length - 1; i >= 0; i--) {
+      const el = candidates[i];
+      const rawLabel = el.matches('input[type=button],input[type=submit]') ? el.value : el.textContent;
+      const label = (rawLabel || '').replace(/\s/g, '');
+      if (!END_CONFIRM_PATTERN.test(label) || /^立即结束$/.test(label) || !isVisible(el, win) ||
+          el.closest('[hidden],:disabled,[aria-disabled=true],.disabled,[inert],[aria-hidden=true]')) continue;
+      const yes = resolveControl(el, body);
+      if (!yes) continue;
+      if (pending && (yes === pending.previous || yes === pending.sourceBtn)) continue;
+      const dialog = yes.closest(
+        '[role=dialog],[role=alertdialog],dialog,[class*=dialog],[class*=modal],[class*=popup],[class*=confirm],[class*=message-box],[class*=msgbox],[class*=layer],[class*=alert]',
+      );
+      if (dialog && dialog !== body && dialog !== body.ownerDocument.documentElement) {
+        const dialogText = (dialog.innerText || dialog.textContent || '').replace(/\s/g, '');
+        if (dialogPattern.test(dialogText)) return yes;
+      }
+      let container = yes.parentElement;
+      for (let depth = 0; depth < 6 && container && container !== body && container !== body.ownerDocument.documentElement; depth++) {
+        const text = (container.innerText || container.textContent || '').replace(/\s/g, '');
+        if (text.length <= 400 && dialogPattern.test(text)) return yes;
+        container = container.parentElement;
+      }
     }
     return null;
   }
 
   function confirmEndDialog(body) {
     const pending = window.__renaiEnd;
-    if (!pending || pending.confirmed) return false;
-    if (performance.now() - pending.time >= 4000) return false;
-    const yes = findEndConfirmButton(body, pending.previous);
-    if (!yes) return false;
-    pending.confirmed = true;
-    pending.time = performance.now();
-    const win = yes.ownerDocument.defaultView;
-    const rect = yes.getBoundingClientRect();
-    const x = rect.width > 0 ? rect.left + rect.width / 2 : 0;
-    const y = rect.height > 0 ? rect.top + rect.height / 2 : 0;
-    dispatchSequence(yes, x, y, win);
-    return true;
+    if (!pending) return null;
+    const elapsed = performance.now() - pending.time;
+    if (elapsed >= 6000) return null;
+    const yes = findEndConfirmButton(body, pending);
+    if (!yes) return null;
+    if (!pending.confirmed) {
+      pending.confirmed = true;
+      pending.confirmAttempts = 1;
+      pending.time = performance.now();
+      const win = yes.ownerDocument.defaultView;
+      const rect = yes.getBoundingClientRect();
+      const x = rect.width > 0 ? rect.left + rect.width / 2 : 0;
+      const y = rect.height > 0 ? rect.top + rect.height / 2 : 0;
+      dispatchSequence(yes, x, y, win);
+      return {};
+    }
+    // If the confirm dialog is still open after the first JS click, request a native/fallback tap.
+    if (allowAction && pending.confirmAttempts < 2 && elapsed >= 700) {
+      pending.confirmAttempts++;
+      pending.time = performance.now();
+      return tap(yes, 'end_confirm');
+    }
+    return {};
   }
 
   function tapEntry(entry) {
@@ -411,8 +435,9 @@
     if (/安全验证|人机验证/.test(compact)) {
       return {status: 'waiting', pageSnippet: snippet};
     }
-    if (action === 'end' && confirmEndDialog(body)) {
-      return {};
+    if (action === 'end') {
+      const confirmResult = confirmEndDialog(body);
+      if (confirmResult) return confirmResult;
     }
     if (!info.pageSnippet || entry || acquire) info.pageSnippet = snippet;
     const detail = /我的用水码|预约码/.test(compact) ||
@@ -423,7 +448,13 @@
       const state = readDetail(body, text, compact, acquire);
       if (state) return state;
     }
-    if (!detail && entry && !menu) menu = entry;
+    if (!detail && entry && !menu) {
+      if (action === 'end' && (window.__renaiEnd || actionAttempt > 0)) {
+        window.__renaiEnd = null;
+        return {status: 'ready', prefix: ''};
+      }
+      menu = entry;
+    }
     // A persistent outer menu or title may remain behind an iframe detail page.
     for (const frame of frames) {
       if (!frame.getClientRects().length || doc.defaultView.getComputedStyle(frame).visibility !== 'visible') continue;
@@ -493,19 +524,26 @@
       cooldownSeconds: cooldown ? Number(cooldown[1]) : 0
     } : null;
 
+    const endBtn = button(body, END_BUTTON_PATTERN);
     if (action === 'end' && (!ready || digits)) {
       const pending = window.__renaiEnd;
       if (pending) {
+        const confirmResult = confirmEndDialog(body);
+        if (confirmResult) return confirmResult;
         const elapsed = performance.now() - pending.time;
-        if (!pending.confirmed && elapsed < 4000 && confirmEndDialog(body)) {
-          return {};
+        // Once end was triggered and both the 6-digit code and the "立即结束" button are gone
+        // (and no confirm dialog is visible), treat ending as complete instead of requiring hasAcquireBtn.
+        if (!active && !digits && !endBtn && (elapsed >= (pending.confirmed ? 400 : 1000))) {
+          window.__renaiEnd = null;
+          return {status: 'ready', prefix: prefix ? prefix[1] : ''};
         }
         if (pending.confirmed ? elapsed < 2500 : elapsed < 1800) {
           return {};
         }
+      } else if (actionAttempt > 0 && !active && !digits && !endBtn) {
+        return {status: 'ready', prefix: prefix ? prefix[1] : ''};
       }
-      const end = button(body, /^(立即结束|结束用水|结束使用|终止使用)$/);
-      if (end) return tap(end, 'end');
+      if (endBtn) return tap(endBtn, 'end');
     }
     if (action === 'reacquire' && !(cooldown && Number(cooldown[1]))) {
       const again = button(body, /^重新获取([（(]?\d+[sS秒][）)]?)?$/);
