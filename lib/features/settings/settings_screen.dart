@@ -7,6 +7,7 @@ import '../../core/ui/actions.dart';
 import '../../core/ui/dot_matrix_loader.dart';
 import '../../core/ui/paper_haptics.dart';
 import '../../core/ui/portal_widgets.dart';
+import '../../core/ui/taut_bouncing_scroll_physics.dart';
 import '../../core/ui/theme_shockwave_overlay.dart';
 import '../../core/platform/assist_bridge.dart';
 import '../../core/ui/assist_settings.dart';
@@ -174,7 +175,7 @@ class SettingsScreen extends StatelessWidget {
     return SafeArea(
       bottom: false,
       child: ListView(
-        physics: const BouncingScrollPhysics(
+        physics: const TautBouncingScrollPhysics(
           parent: AlwaysScrollableScrollPhysics(),
         ),
         padding: EdgeInsets.fromLTRB(

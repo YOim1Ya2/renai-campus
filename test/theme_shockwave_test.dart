@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:renai_campus/app.dart';
 import 'package:renai_campus/core/app_state.dart';
+import 'package:renai_campus/core/ui/taut_bouncing_scroll_physics.dart';
 import 'package:renai_campus/core/ui/theme_shockwave_overlay.dart';
 import 'package:renai_campus/features/campus/campus_screen.dart';
 import 'package:renai_campus/features/schedule/today_screen.dart';
@@ -219,34 +220,63 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('main tab pages use BouncingScrollPhysics with AlwaysScrollableScrollPhysics', (
+  testWidgets('main tab pages use TautBouncingScrollPhysics with AlwaysScrollableScrollPhysics', (
     tester,
   ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.reset);
     SharedPreferences.setMockInitialValues({});
     final state = _SignedInState(await SharedPreferences.getInstance());
     addTearDown(state.dispose);
 
-    void expectBouncing(Widget page) {
-      final scroll = tester.widget<Scrollable>(
-        find.descendant(
-          of: find.byWidget(page),
-          matching: find.byType(Scrollable),
-        ).first,
-      );
+    Future<void> expectTautBouncing(
+      Widget page, {
+      bool checkOverscrollCap = false,
+    }) async {
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: page)));
+      final scrollableFinder = find
+          .descendant(
+            of: find.byWidget(page),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      final scroll = tester.widget<Scrollable>(scrollableFinder);
       expect(scroll.physics, isA<BouncingScrollPhysics>());
+      expect(scroll.physics, isA<TautBouncingScrollPhysics>());
       expect(scroll.physics!.parent, isA<AlwaysScrollableScrollPhysics>());
+
+      if (checkOverscrollCap) {
+        final gesture = await tester.startGesture(
+          tester.getCenter(scrollableFinder),
+        );
+        await gesture.moveBy(const Offset(0, 30));
+        await tester.pump();
+        var maxOverscrollSeen = 0.0;
+        for (var i = 0; i < 10; i++) {
+          await gesture.moveBy(const Offset(0, 30));
+          await tester.pump();
+          final position = tester
+              .state<ScrollableState>(scrollableFinder)
+              .position;
+          final overscroll = position.minScrollExtent - position.pixels;
+          if (overscroll > maxOverscrollSeen) maxOverscrollSeen = overscroll;
+          expect(overscroll, lessThanOrEqualTo(22.0));
+        }
+        expect(maxOverscrollSeen, greaterThan(0.0));
+        await gesture.up();
+        await tester.pumpAndSettle();
+      }
     }
 
-    final today = TodayScreen(state: state, active: true, onOpen: (_) {});
-    await tester.pumpWidget(MaterialApp(home: Scaffold(body: today)));
-    expectBouncing(today);
-
-    final campus = CampusScreen(state: state);
-    await tester.pumpWidget(MaterialApp(home: Scaffold(body: campus)));
-    expectBouncing(campus);
-
-    final settings = SettingsScreen(state: state);
-    await tester.pumpWidget(MaterialApp(home: Scaffold(body: settings)));
-    expectBouncing(settings);
+    await expectTautBouncing(
+      TodayScreen(state: state, active: true, onOpen: (_) {}),
+      checkOverscrollCap: true,
+    );
+    await expectTautBouncing(
+      CampusScreen(state: state),
+      checkOverscrollCap: true,
+    );
+    await expectTautBouncing(SettingsScreen(state: state));
   });
 }

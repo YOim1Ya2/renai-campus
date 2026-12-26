@@ -9,6 +9,7 @@ import '../../core/platform/assist_bridge.dart';
 import '../../core/ui/actions.dart';
 import '../../core/ui/assist_settings.dart';
 import '../../core/ui/portal_widgets.dart';
+import '../../core/ui/taut_bouncing_scroll_physics.dart';
 import '../../data/tjrac_models.dart';
 import '../../theme/palette.dart';
 import '../campus/yixiaoyuan_shortcuts.dart';
@@ -102,7 +103,7 @@ class _TodayScreenState extends State<TodayScreen> {
     final page = Stack(
       children: [
         SingleChildScrollView(
-          physics: const BouncingScrollPhysics(
+          physics: const TautBouncingScrollPhysics(
             parent: AlwaysScrollableScrollPhysics(),
           ),
           padding: EdgeInsets.only(
