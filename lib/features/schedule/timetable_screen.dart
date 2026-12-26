@@ -409,7 +409,7 @@ class _TimetableScreenState extends State<TimetableScreen> {
                                           style: const TextStyle(
                                             fontSize: 22,
                                             height: 1.25,
-                                            fontWeight: FontWeight.w800,
+                                            fontWeight: FontWeight.w700,
                                             color: _ink,
                                           ),
                                         ),

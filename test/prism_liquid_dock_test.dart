@@ -9,6 +9,7 @@ void main() {
       final changes = <int>[];
       var index = 0;
       const icon = IconData(0x2600);
+      const activeIcon = IconData(0x2605);
       await tester.pumpWidget(
         Directionality(
           textDirection: TextDirection.ltr,
@@ -22,10 +23,10 @@ void main() {
                   builder: (context, setState) => PrismLiquidDock(
                     index: index,
                     items: const [
-                      (icon: icon, label: '今日'),
-                      (icon: icon, label: '课表'),
-                      (icon: icon, label: '校园'),
-                      (icon: icon, label: '设置'),
+                      (icon: icon, activeIcon: activeIcon, label: '今日'),
+                      (icon: icon, activeIcon: activeIcon, label: '课表'),
+                      (icon: icon, activeIcon: activeIcon, label: '校园'),
+                      (icon: icon, activeIcon: activeIcon, label: '设置'),
                     ],
                     onChanged: (value) {
                       changes.add(value);
@@ -69,14 +70,33 @@ void main() {
         greaterThanOrEqualTo(4.5),
       );
 
-      // Selected ink layer uses crisp #181816 clipped to the capsule.
+      // Unselected layer uses outlined icon in muted #6E6C66; selected clipped
+      // layer uses activeIcon in crisp #181816.
+      final unselectedIcons = tester
+          .widgetList<Icon>(find.byType(Icon))
+          .where((w) => w.color == const Color(0xFF6E6C66));
+      expect(unselectedIcons, hasLength(4));
+      expect(unselectedIcons.map((w) => w.icon), everyElement(icon));
       final selectedIcons = tester
           .widgetList<Icon>(find.byType(Icon))
           .where((w) => w.color == const Color(0xFF181816));
       expect(selectedIcons, hasLength(4));
+      expect(selectedIcons.map((w) => w.icon), everyElement(activeIcon));
 
-      // Resting state has no breakout crystal lens active.
+      // Outer shadow is isolated outside the BackdropFilter sampling region.
+      expect(find.byKey(const ValueKey('dock-outer-shadow')), findsOneWidget);
+
+      // Resting state has no breakout crystal lens active and stays strictly
+      // concentric (4px uniform inset, radius 28px, no harsh dark border).
       expect(breakout, findsNothing);
+      final dockRectRest = tester.getRect(
+        find.byWidgetPredicate((w) => w is SizedBox && w.height == 64.0),
+      );
+      final lensRectRest = tester.getRect(lens);
+      expect(lensRectRest.left - dockRectRest.left, closeTo(4.0, 0.01));
+      expect(lensRectRest.top - dockRectRest.top, closeTo(4.0, 0.01));
+      expect(dockRectRest.bottom - lensRectRest.bottom, closeTo(4.0, 0.01));
+      expect(lensRectRest.width, closeTo((dockRectRest.width - 8.0) / 4, 0.01));
 
       // Quick tap must not stretch horizontally (_held guard preserved).
       await tester.tap(find.text('课表'));
@@ -149,6 +169,7 @@ void main() {
         restingDecoration.borderRadius,
         const BorderRadius.all(Radius.circular(28)),
       );
+      expect(restingDecoration.border, isNull);
       final breakoutClip = tester.widget<ClipRRect>(
         find.descendant(of: breakout, matching: find.byType(ClipRRect)),
       );

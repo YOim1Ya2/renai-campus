@@ -200,7 +200,7 @@ class GradesScreen extends StatelessWidget {
                                 style: isNumeric
                                     ? TextStyle(
                                         fontSize: 22,
-                                        fontWeight: FontWeight.w800,
+                                        fontWeight: FontWeight.w700,
                                         letterSpacing: -0.4,
                                         color: failing
                                             ? colors.error

@@ -148,7 +148,7 @@ abstract final class AppTheme {
     final type = text.copyWith(
       headlineSmall: text.headlineSmall?.copyWith(
         fontSize: 29,
-        fontWeight: FontWeight.w800,
+        fontWeight: FontWeight.w700,
         letterSpacing: -0.8,
       ),
       titleLarge: text.titleLarge?.copyWith(

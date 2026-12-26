@@ -172,10 +172,26 @@ class _HomeShellState extends State<HomeShell> {
           onChanged: _selectTab,
           brightness: Theme.of(context).brightness,
           items: const [
-            (icon: Icons.today_outlined, label: '今日'),
-            (icon: Icons.grid_view_outlined, label: '课表'),
-            (icon: Icons.account_balance_outlined, label: '校园'),
-            (icon: Icons.settings_outlined, label: '设置'),
+            (
+              icon: Icons.wb_sunny_outlined,
+              activeIcon: Icons.wb_sunny_rounded,
+              label: '今日',
+            ),
+            (
+              icon: Icons.calendar_month_outlined,
+              activeIcon: Icons.calendar_month_rounded,
+              label: '课表',
+            ),
+            (
+              icon: Icons.account_balance_outlined,
+              activeIcon: Icons.account_balance_rounded,
+              label: '校园',
+            ),
+            (
+              icon: Icons.settings_outlined,
+              activeIcon: Icons.settings_rounded,
+              label: '设置',
+            ),
           ],
         ),
       ),

@@ -1,10 +1,11 @@
+import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:renai_campus/app.dart';
 import 'package:renai_campus/core/app_state.dart';
 import 'package:renai_campus/core/models/course.dart';
 import 'package:renai_campus/core/models/schedule_data.dart';
+import 'package:renai_campus/core/ui/dot_matrix_loader.dart';
 import 'package:renai_campus/core/ui/prism_liquid_dock.dart';
 import 'package:renai_campus/data/tjrac_models.dart';
 import 'package:renai_campus/features/campus/campus_screen.dart';
@@ -21,6 +22,11 @@ class _DashboardState extends AppState {
 
   @override
   bool get hasSession => true;
+
+  void setBusy(bool value) {
+    busy = value;
+    notifyListeners();
+  }
 }
 
 const grid = {
@@ -101,7 +107,57 @@ void main() {
     expect(theme.cardTheme.elevation, 0);
     expect(theme.colorScheme.outlineVariant, const Color(0xFFE5E2D9));
     expect(theme.colorScheme.primary, const Color(0xFF181816));
+    expect(theme.textTheme.headlineSmall?.fontWeight, FontWeight.w700);
   });
+
+  testWidgets(
+    'today header uses 32pt w700 title, compact subtitle, glass refresh and non-ShaderMask fades',
+    (tester) async {
+      await render(tester);
+      final titleFinder = find.descendant(
+        of: find.byType(TodayScreen),
+        matching: find.text('今日'),
+      );
+      final titleWidget = tester.widget<Text>(titleFinder);
+      expect(titleWidget.style?.fontSize, 32);
+      expect(titleWidget.style?.fontWeight, FontWeight.w700);
+
+      final subtitleFinder = find.text('12月22日 星期二');
+      final subtitleWidget = tester.widget<Text>(subtitleFinder);
+      expect(subtitleWidget.style?.fontSize, 13);
+      expect(subtitleWidget.style?.fontWeight, FontWeight.w500);
+      expect(subtitleWidget.style?.color, WarmPaper.inkSecondary);
+      expect(
+        subtitleWidget.style?.fontFeatures,
+        contains(const FontFeature.tabularFigures()),
+      );
+
+      final titleRect = tester.getRect(titleFinder);
+      final subtitleRect = tester.getRect(subtitleFinder);
+      expect(subtitleRect.top - titleRect.bottom, closeTo(4.0, 0.5));
+
+      final refresh = find.byKey(const ValueKey('refresh-今日'));
+      expect(tester.getSize(refresh), const Size(48, 48));
+      expect(find.byKey(const ValueKey('refresh-icon')), findsOneWidget);
+      expect(find.byType(DotMatrixLoader), findsNothing);
+
+      // Edge fades use lightweight IgnorePointer + LinearGradient, never ShaderMask.
+      expect(find.byKey(const ValueKey('today-top-fade')), findsOneWidget);
+      expect(find.byType(ShaderMask), findsNothing);
+
+      final dashboard = state as _DashboardState;
+      dashboard.setBusy(true);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 260));
+      expect(find.byType(DotMatrixLoader), findsOneWidget);
+
+      dashboard.setBusy(false);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 260));
+      expect(find.byKey(const ValueKey('refresh-icon')), findsOneWidget);
+      expect(find.byType(DotMatrixLoader), findsNothing);
+    },
+  );
 
   testWidgets('the empty dashboard offers both 易校园 shortcuts', (tester) async {
     await render(tester);

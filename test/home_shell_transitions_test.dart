@@ -1,4 +1,4 @@
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:renai_campus/app.dart';
 import 'package:renai_campus/core/app_state.dart';
@@ -108,11 +108,24 @@ void main() {
       final originalDock = t.widget<PrismLiquidDock>(dock);
       Finder tab(String label) =>
           find.descendant(of: dock, matching: find.text(label));
-      expect(t.widget<PrismLiquidDock>(dock).items.map((item) => item.label), [
+      final items = t.widget<PrismLiquidDock>(dock).items;
+      expect(items.map((item) => item.label), [
         '今日',
         '课表',
         '校园',
         '设置',
+      ]);
+      expect(items.map((item) => item.icon), [
+        Icons.wb_sunny_outlined,
+        Icons.calendar_month_outlined,
+        Icons.account_balance_outlined,
+        Icons.settings_outlined,
+      ]);
+      expect(items.map((item) => item.activeIcon), [
+        Icons.wb_sunny_rounded,
+        Icons.calendar_month_rounded,
+        Icons.account_balance_rounded,
+        Icons.settings_rounded,
       ]);
       await t.tap(tab('设置'));
       await t.pumpAndSettle();
