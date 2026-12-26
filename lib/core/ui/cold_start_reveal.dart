@@ -16,7 +16,7 @@ class _ColdStartRevealState extends State<ColdStartReveal>
   final _contentKey = GlobalKey();
   late final AnimationController _controller = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 280),
+    duration: const Duration(milliseconds: 240),
   );
   late final CurvedAnimation _progress = CurvedAnimation(
     parent: _controller,
@@ -54,17 +54,15 @@ class _ColdStartRevealState extends State<ColdStartReveal>
 
   @override
   Widget build(BuildContext context) {
-    final brightness = Theme.of(context).brightness;
-    final paper = brightness == Brightness.dark
-        ? const Color(0xFF191919)
-        : Theme.of(context).colorScheme.surface;
+    final paper = Theme.of(context).colorScheme.surface;
     return AnimatedBuilder(
       animation: _controller,
       child: RepaintBoundary(key: _contentKey, child: widget.child),
       builder: (context, child) {
         final done = _controller.isCompleted;
         final t = done ? 1.0 : _progress.value;
-        final opacity = done ? 1.0 : _opacity.value;
+        // Start slightly visible so the first Flutter frame never flashes a blank solid sheet.
+        final opacity = done ? 1.0 : (0.28 + 0.72 * _opacity.value);
         return ColoredBox(
           color: done ? const Color(0x00000000) : paper,
           child: Opacity(
