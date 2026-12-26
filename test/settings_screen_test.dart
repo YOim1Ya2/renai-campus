@@ -1,8 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:renai_campus/app.dart';
 import 'package:renai_campus/core/app_state.dart';
+import 'package:renai_campus/core/ui/dot_matrix_loader.dart';
 import 'package:renai_campus/core/ui/warm_ios_switch.dart';
+import 'package:renai_campus/features/auth/tjrac_login_screen.dart';
 import 'package:renai_campus/features/settings/settings_screen.dart';
 import 'package:renai_campus/features/settings/timetable_slots_page.dart';
 import 'package:renai_campus/theme/app_theme.dart';
@@ -13,9 +17,31 @@ class _TestAppState extends AppState {
   _TestAppState(super.prefs, {this.signedIn = true});
 
   bool signedIn;
+  int refreshAllCalls = 0;
+  int clearSessionCalls = 0;
+  Future<void> Function()? onRefreshAll;
 
   @override
   bool get hasSession => signedIn;
+
+  @override
+  Future<void> refreshAll() async {
+    refreshAllCalls++;
+    busy = true;
+    notifyListeners();
+    try {
+      await onRefreshAll?.call();
+    } finally {
+      busy = false;
+      notifyListeners();
+    }
+  }
+
+  @override
+  Future<void> clearSession({bool clearCache = false}) async {
+    clearSessionCalls++;
+    await super.clearSession(clearCache: clearCache);
+  }
 }
 
 void main() {
@@ -144,7 +170,7 @@ void main() {
         expect(find.byKey(const ValueKey('exam-reminder-switch')), findsOneWidget);
         expect(find.byKey(const ValueKey('dark-mode-switch')), findsOneWidget);
         expect(find.byKey(const ValueKey('pin-schedule-widget')), findsOneWidget);
-        expect(find.byKey(const ValueKey('settings-campus')), findsOneWidget);
+        expect(find.byKey(const ValueKey('settings-campus')), findsNothing);
         if (signedIn) {
           expect(
             find.byKey(const ValueKey('settings-clear-session')),
@@ -284,6 +310,58 @@ void main() {
         t.state<ScrollableState>(scrollable).position.pixels,
         closeTo(saved, 1.0),
       );
+    },
+  );
+
+  testWidgets(
+    'refresh all pill refreshes data without clearing session or opening login',
+    (t) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final state = _TestAppState(prefs, signedIn: true);
+      final pending = Completer<void>();
+      state.onRefreshAll = () => pending.future;
+      addTearDown(state.dispose);
+
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(390, 844);
+      addTearDown(t.view.reset);
+
+      await t.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(AppPalette.warmPaper.name),
+          home: Scaffold(
+            body: ListenableBuilder(
+              listenable: state,
+              builder: (_, _) => SettingsScreen(state: state),
+            ),
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+
+      final refreshPill = find.text('刷新全部数据');
+      expect(refreshPill, findsOneWidget);
+      await t.tap(refreshPill);
+      await t.pump();
+
+      expect(state.refreshAllCalls, 1);
+      expect(state.clearSessionCalls, 0);
+      expect(find.byType(TjracLoginScreen), findsNothing);
+      expect(find.byType(DotMatrixLoader), findsOneWidget);
+
+      // Tapping again while busy must not re-enter refreshAll.
+      await t.tap(refreshPill);
+      await t.pump();
+      expect(state.refreshAllCalls, 1);
+
+      pending.complete();
+      await t.pumpAndSettle();
+      expect(find.byType(DotMatrixLoader), findsNothing);
+      expect(find.text('课表、成绩和考试已刷新'), findsOneWidget);
+      expect(state.clearSessionCalls, 0);
+      expect(find.byType(TjracLoginScreen), findsNothing);
+      expect(t.takeException(), isNull);
     },
   );
 }

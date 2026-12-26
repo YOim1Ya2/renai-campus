@@ -7,6 +7,7 @@ Future<_EntryResult?> _entry(BuildContext context, {bool editing = false}) =>
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
+      showDragHandle: false,
       backgroundColor: _card,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),

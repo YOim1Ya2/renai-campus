@@ -325,6 +325,23 @@ void main() {
       await home(t);
       await t.pumpAndSettle();
       expect(find.byType(WaterCodeEntrySheet), findsOneWidget);
+      final sheet = t.widget<BottomSheet>(find.byType(BottomSheet));
+      expect(sheet.showDragHandle, isFalse);
+      expect(
+        find.descendant(
+          of: find.byType(WaterCodeEntrySheet),
+          matching: find.byWidgetPredicate((widget) {
+            if (widget is! Container) return false;
+            final box = widget.constraints;
+            return box != null &&
+                box.minWidth == 36 &&
+                box.maxWidth == 36 &&
+                box.minHeight == 4 &&
+                box.maxHeight == 4;
+          }),
+        ),
+        findsOneWidget,
+      );
       expect(find.text('清除已存链接'), findsNothing);
       await t.enterText(find.byType(TextField), 'file:///test');
       await t.tap(find.text('保存并打开'));
@@ -422,7 +439,27 @@ void main() {
       await t.tap(find.byKey(const ValueKey('water-slot-1')));
       await t.pump();
       expect(copied == _digits(0), isTrue);
-      expect(find.text('已复制'), findsOneWidget);
+      final toastFinder = find.text('已复制');
+      expect(toastFinder, findsOneWidget);
+      final toastText = t.widget<Text>(toastFinder);
+      final toastGlass = find
+          .ancestor(of: toastFinder, matching: find.byType(DecoratedBox))
+          .first;
+      final toastDecoration =
+          t.widget<DecoratedBox>(toastGlass).decoration as BoxDecoration;
+      expect(
+        toastDecoration.color,
+        const Color(0xff1b1a18).withValues(alpha: .85),
+      );
+      final effectiveBg = Color.alphaBlend(
+        toastDecoration.color!,
+        const Color(0xfff7f5f0),
+      );
+      final fgLum = toastText.style!.color!.computeLuminance();
+      final bgLum = effectiveBg.computeLuminance();
+      final lighter = fgLum > bgLum ? fgLum : bgLum;
+      final darker = fgLum > bgLum ? bgLum : fgLum;
+      expect((lighter + 0.05) / (darker + 0.05), greaterThanOrEqualTo(4.5));
       final beforeCountChange = t.element(
         find.byKey(const ValueKey('water-slot-3')),
       );

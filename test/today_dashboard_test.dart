@@ -6,7 +6,9 @@ import 'package:renai_campus/core/app_state.dart';
 import 'package:renai_campus/core/models/course.dart';
 import 'package:renai_campus/core/models/schedule_data.dart';
 import 'package:renai_campus/core/ui/dot_matrix_loader.dart';
+import 'package:renai_campus/core/semester.dart';
 import 'package:renai_campus/core/ui/prism_liquid_dock.dart';
+import 'package:renai_campus/data/tjrac_api.dart';
 import 'package:renai_campus/data/tjrac_models.dart';
 import 'package:renai_campus/features/campus/campus_screen.dart';
 import 'package:renai_campus/features/exams/exam_screen.dart';
@@ -20,12 +22,48 @@ import 'package:shared_preferences/shared_preferences.dart';
 class _DashboardState extends AppState {
   _DashboardState(super.prefs, {required super.clock});
 
+  final refreshLog = <String>[];
+  Future<void> Function()? onRefreshSchedule;
+  Future<void> Function()? onRefreshExams;
+
   @override
   bool get hasSession => true;
 
   void setBusy(bool value) {
     busy = value;
     notifyListeners();
+  }
+
+  @override
+  Future<void> refreshSchedule({Semester? term}) async {
+    refreshLog.add('schedule');
+    busy = true;
+    notifyListeners();
+    try {
+      await onRefreshSchedule?.call();
+    } on ScheduleSessionExpiredException {
+      sessionExpired = true;
+      rethrow;
+    } finally {
+      busy = false;
+      notifyListeners();
+    }
+  }
+
+  @override
+  Future<void> refreshExams({Semester? term}) async {
+    refreshLog.add('exams');
+    busy = true;
+    notifyListeners();
+    try {
+      await onRefreshExams?.call();
+    } on ScheduleSessionExpiredException {
+      sessionExpired = true;
+      rethrow;
+    } finally {
+      busy = false;
+      notifyListeners();
+    }
   }
 }
 
@@ -518,4 +556,61 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('快递取件').hitTestable(), findsOneWidget);
   });
+
+  testWidgets('today refresh updates schedule then exams serially', (
+    tester,
+  ) async {
+    final dashboard = state as _DashboardState;
+    dashboard.onRefreshSchedule = () async => schedule(
+      courses: const [
+        Course(name: '大学物理', day: 2, sections: [1, 2], weeks: []),
+      ],
+    );
+    dashboard.onRefreshExams = () async => exams([
+      exam('线性代数', '2026-12-26 09:00'),
+    ]);
+    await render(tester);
+    await tap(tester, find.byKey(const ValueKey('refresh-今日')));
+    expect(dashboard.refreshLog, ['schedule', 'exams']);
+    expect(find.text('大学物理'), findsOneWidget);
+    expect(find.text('线性代数'), findsOneWidget);
+    expect(find.text('今日课表与考试已刷新'), findsOneWidget);
+  });
+
+  testWidgets(
+    'today refresh keeps schedule update and reports error when exams fail',
+    (tester) async {
+      final dashboard = state as _DashboardState;
+      dashboard.onRefreshSchedule = () async => schedule(
+        courses: const [
+          Course(name: '离散数学', day: 2, sections: [1, 2], weeks: []),
+        ],
+      );
+      dashboard.onRefreshExams = () async {
+        throw const ScheduleNetworkException('网络连接失败');
+      };
+      await render(tester);
+      await tap(tester, find.byKey(const ValueKey('refresh-今日')));
+      expect(dashboard.refreshLog, ['schedule', 'exams']);
+      expect(find.text('离散数学'), findsOneWidget);
+      expect(find.text('课表已刷新，但考试刷新失败：网络连接失败'), findsOneWidget);
+      expect(find.text('今日课表与考试已刷新'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'today refresh stops before exams when schedule refresh reports session expiry',
+    (tester) async {
+      final dashboard = state as _DashboardState;
+      dashboard.onRefreshSchedule = () async {
+        throw const ScheduleSessionExpiredException();
+      };
+      await render(tester);
+      await tester.tap(find.byKey(const ValueKey('refresh-今日')));
+      await tester.pumpAndSettle();
+      expect(dashboard.refreshLog, ['schedule']);
+      expect(dashboard.sessionExpired, isTrue);
+      expect(find.text('今日课表与考试已刷新'), findsNothing);
+    },
+  );
 }

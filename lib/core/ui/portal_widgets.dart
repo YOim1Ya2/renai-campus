@@ -18,6 +18,7 @@ class PortalPageHeader extends StatelessWidget {
     required this.title,
     required this.state,
     required this.refresh,
+    this.refreshSuccess = '已刷新',
     this.subtitle,
     this.alignRefreshToTitle = false,
   });
@@ -26,6 +27,7 @@ class PortalPageHeader extends StatelessWidget {
   final String? subtitle;
   final AppState state;
   final Future<void> Function() refresh;
+  final String refreshSuccess;
 
   @override
   Widget build(BuildContext context) {
@@ -74,7 +76,7 @@ class PortalPageHeader extends StatelessWidget {
             busy: state.busy,
             onTap: () {
               PaperHaptics.tap();
-              runPortalAction(context, state, refresh);
+              runPortalAction(context, state, refresh, success: refreshSuccess);
             },
           ),
         ],

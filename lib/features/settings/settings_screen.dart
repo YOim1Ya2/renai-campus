@@ -14,7 +14,6 @@ import '../../core/ui/warm_grouped_card.dart';
 import '../../core/ui/warm_ios_switch.dart';
 import '../../core/ui/warm_segmented_control.dart';
 import '../../theme/palette.dart';
-import '../campus/campus_screen.dart';
 import 'timetable_slots_page.dart';
 
 part 'ad_skip_settings_page.dart';
@@ -350,40 +349,8 @@ class SettingsScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 22),
                   _section(context, '辅助与服务'),
-                  WarmGroupedCard(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        const AdSkipSettingsTile(),
-                        const WarmCardDivider(indent: 68, endIndent: 16),
-                        WarmGroupRow(
-                          key: const ValueKey('settings-campus'),
-                          minHeight: 68,
-                          leading: WarmIconBadge(
-                            icon: Icons.account_balance_outlined,
-                            background: warm
-                                ? const Color(0xFFF2ECE1)
-                                : (dark
-                                      ? const Color(0xFF30281F)
-                                      : colors.primaryContainer),
-                            foreground: warm
-                                ? const Color(0xFF7A5C38)
-                                : (dark
-                                      ? const Color(0xFFDFBA88)
-                                      : colors.onPrimaryContainer),
-                          ),
-                          title: Text('校园', style: rowTitleStyle),
-                          subtitle: Text('成绩、考试安排、易校园服务', style: rowSubtitleStyle),
-                          trailing: const WarmChevron(),
-                          onTap: () => Navigator.push(
-                            context,
-                            MaterialPageRoute<void>(
-                              builder: (_) => CampusScreen(state: state),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+                  const WarmGroupedCard(
+                    child: AdSkipSettingsTile(),
                   ),
                   const SizedBox(height: 22),
                   _section(context, '关于与开源'),
@@ -660,6 +627,7 @@ class _SessionCard extends StatelessWidget {
       required IconData icon,
       required String label,
       required VoidCallback? onTap,
+      bool loading = false,
     }) {
       final enabled = onTap != null;
       return Expanded(
@@ -689,7 +657,14 @@ class _SessionCard extends StatelessWidget {
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Icon(icon, size: 16, color: ink),
+                        SizedBox.square(
+                          dimension: 16,
+                          child: Center(
+                            child: loading
+                                ? DotMatrixLoader(size: 15, color: ink)
+                                : Icon(icon, size: 16, color: ink),
+                          ),
+                        ),
                         const SizedBox(width: 6),
                         Flexible(
                           child: Text(
@@ -771,9 +746,15 @@ class _SessionCard extends StatelessWidget {
                 actionPill(
                   icon: Icons.refresh_rounded,
                   label: '刷新全部数据',
+                  loading: state.busy,
                   onTap: state.busy
                       ? null
-                      : () => openPortalLogin(context, state),
+                      : () => runPortalAction(
+                          context,
+                          state,
+                          state.refreshAll,
+                          success: '课表、成绩和考试已刷新',
+                        ),
                 ),
               ],
             ),

@@ -564,6 +564,7 @@ class _WaterCodePageState extends State<WaterCodePage>
                               ),
                             ),
                           ),
+                          dark: true,
                         ),
                       ),
                     ),

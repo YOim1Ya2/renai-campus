@@ -10,6 +10,7 @@ import '../../core/ui/actions.dart';
 import '../../core/ui/assist_settings.dart';
 import '../../core/ui/portal_widgets.dart';
 import '../../core/ui/taut_bouncing_scroll_physics.dart';
+import '../../data/tjrac_api.dart';
 import '../../data/tjrac_models.dart';
 import '../../theme/palette.dart';
 import '../campus/yixiaoyuan_shortcuts.dart';
@@ -82,6 +83,21 @@ class _TodayScreenState extends State<TodayScreen> {
     super.dispose();
   }
 
+  Future<void> _refreshToday() async {
+    final state = widget.state;
+    await state.refreshSchedule();
+    if (state.sessionExpired) throw const ScheduleSessionExpiredException();
+    try {
+      await state.refreshExams();
+    } on ScheduleSessionExpiredException {
+      rethrow;
+    } on ScheduleException catch (error) {
+      throw ScheduleException('课表已刷新，但考试刷新失败：${error.message}');
+    } catch (_) {
+      throw const ScheduleException('课表已刷新，但考试刷新失败，请稍后再试');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = widget.state;
@@ -121,7 +137,8 @@ class _TodayScreenState extends State<TodayScreen> {
                     alignRefreshToTitle: true,
                     subtitle: schedule == null ? date : '$date · $weekLabel',
                     state: state,
-                    refresh: () => state.refreshSchedule(),
+                    refresh: _refreshToday,
+                    refreshSuccess: '今日课表与考试已刷新',
                   ),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(20, 10, 20, 12),
