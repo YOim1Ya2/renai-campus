@@ -93,20 +93,48 @@ void main() {
       }
       expect(changes, [1, 2, 3, 0]);
 
-      // Hold & drag activates compact squircle breakout crystal lens (+3px Y, +3px X per side).
+      // Hold & drag activates elongated iOS 26 full-pill breakout crystal lens.
       final start = tester.getCenter(find.text('今日'));
       final end = tester.getCenter(find.text('校园'));
+      final dockBox = tester.getRect(
+        find.byWidgetPredicate(
+          (w) => w is SizedBox && w.height == 64.0,
+        ),
+      );
       final drag = await tester.startGesture(start);
       await tester.pumpAndSettle();
       expect(scale(0), closeTo(1.035, .001));
       expect(scale(1), closeTo(1.035, .001));
       expect(breakout, findsOneWidget);
-      final breakoutSize = tester.getSize(breakout);
-      expect(breakoutSize.height, closeTo(64 + 6, .01));
-      // 360px total - 40px margins - 8px track inset = 312px / 4 = 78px slot (+6px = 84px).
-      expect(breakoutSize.width, closeTo(78 + 6, .01));
 
-      // Verify squircle corner radii (19px drag lens, 17px resting inner capsule).
+      // All tab labels must remain fully visible during hold & drag.
+      final labelOpacities = tester.widgetList<AnimatedOpacity>(
+        find.descendant(
+          of: find.byType(PrismLiquidDock),
+          matching: find.byType(AnimatedOpacity),
+        ),
+      );
+      expect(labelOpacities, hasLength(4));
+      expect(labelOpacities.map((w) => w.opacity), everyElement(1.0));
+      expect(find.text('今日'), findsOneWidget);
+      expect(find.text('课表'), findsOneWidget);
+      expect(find.text('校园'), findsOneWidget);
+      expect(find.text('设置'), findsOneWidget);
+
+      // Elongated pill proportions: height = dockHeight + 6 ~ 8px, ratio 1.60 ~ 1.75.
+      final breakoutRect = tester.getRect(breakout);
+      final breakoutSize = breakoutRect.size;
+      expect(breakoutSize.height, inInclusiveRange(64.0 + 6.0, 64.0 + 8.0));
+      expect(breakoutSize.width, greaterThan(breakoutSize.height));
+      expect(
+        breakoutSize.width / breakoutSize.height,
+        inInclusiveRange(1.60, 1.75),
+      );
+      // Edge clamping keeps leftmost pill gracefully bounded near outer dock rim.
+      expect(dockBox.left - breakoutRect.left, lessThanOrEqualTo(4.5));
+
+      // Strict full-pill radii: radius == height / 2 for both resting (28px)
+      // and breakout drag lens.
       final restingDecoration =
           tester
                   .widget<DecoratedBox>(
@@ -119,17 +147,17 @@ void main() {
               as BoxDecoration;
       expect(
         restingDecoration.borderRadius,
-        const BorderRadius.all(Radius.circular(17)),
+        const BorderRadius.all(Radius.circular(28)),
       );
       final breakoutClip = tester.widget<ClipRRect>(
         find.descendant(of: breakout, matching: find.byType(ClipRRect)),
       );
       expect(
         (breakoutClip.borderRadius as BorderRadius).topLeft.x,
-        closeTo(19.0, 0.01),
+        closeTo(breakoutSize.height / 2, 0.01),
       );
 
-      // Fast horizontal drag triggers volume-conserving jelly stretch (X up, Y down).
+      // Fast horizontal drag triggers restrained volume-conserving jelly stretch.
       final step = (end - start) / 4;
       for (var i = 1; i <= 4; i++) {
         await drag.moveTo(
@@ -141,14 +169,35 @@ void main() {
       final dragScaleX = scale(0);
       final dragScaleY = scale(1);
       expect(dragScaleX, greaterThan(1.035));
-      expect(dragScaleX, lessThanOrEqualTo(1.11));
+      expect(dragScaleX, lessThanOrEqualTo(1.095));
       expect(dragScaleY, lessThan(1.035));
-      expect(dragScaleY, greaterThanOrEqualTo(0.94));
+      expect(dragScaleY, greaterThanOrEqualTo(0.95));
+
+      // While stretched during drag, labels stay visible and pill stays height/2.
+      expect(
+        tester
+            .widgetList<AnimatedOpacity>(
+              find.descendant(
+                of: find.byType(PrismLiquidDock),
+                matching: find.byType(AnimatedOpacity),
+              ),
+            )
+            .map((w) => w.opacity),
+        everyElement(1.0),
+      );
+      final stretchedSize = tester.getSize(breakout);
+      final stretchedClip = tester.widget<ClipRRect>(
+        find.descendant(of: breakout, matching: find.byType(ClipRRect)),
+      );
+      expect(
+        (stretchedClip.borderRadius as BorderRadius).topLeft.x,
+        closeTo(stretchedSize.height / 2, 0.01),
+      );
 
       // Wait briefly for drag-idle spring rebound: X/Y oscillate anti-phase and settle.
       await tester.pump(const Duration(milliseconds: 150));
-      expect(scale(0), inInclusiveRange(0.95, 1.11));
-      expect(scale(1), inInclusiveRange(0.94, 1.08));
+      expect(scale(0), inInclusiveRange(0.96, 1.095));
+      expect(scale(1), inInclusiveRange(0.95, 1.065));
       await tester.pumpAndSettle();
       expect(scale(0), closeTo(1.035, .002));
       expect(scale(1), closeTo(1.035, .002));

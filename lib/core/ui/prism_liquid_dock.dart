@@ -18,22 +18,25 @@ const _darkMuted = Color(0xFF9E9B94);
 const _dockHeight = 64.0;
 const _trackInset = 4.0;
 const _trackHeight = _dockHeight - _trackInset * 2; // 56.0
-const _pill = BorderRadius.all(Radius.circular(55));
-const _restingRadius = 17.0;
-const _lensRadius = 19.0;
+const _restingInsetX = 3.0; // Resting capsule width = slotWidth - 6px
+const _pill = BorderRadius.all(Radius.circular(_dockHeight / 2)); // 32.0
+const _restingRadius = _trackHeight / 2; // 28.0 (concentric: 32 - 4)
 const _restingPill = BorderRadius.all(Radius.circular(_restingRadius));
 const _trackTime = Duration(milliseconds: 65);
 const _dockCurve = Cubic(0.22, 1.0, 0.36, 1.0);
-const _breakoutY = 3.0; // Breaks out 3px above & 3px below dock outer rim (+6px total)
-const _breakoutX = 3.0; // Breaks out 3px left & 3px right (+6px total)
+const _breakoutY = 2.0; // Base +2px; becomes ~3.2px past dock rim with hold swell
+const _dragHeight = _dockHeight + _breakoutY * 2; // 68.0 (~70.4px at steady hold)
+const _dragWidthFactor = 1.22; // 1.18 ~ 1.24 * slotWidth
+const _dragAspectFloor = 1.62; // Elongated iOS 26 pill ratio (1.60 : 1 ~ 1.75 : 1)
+const _edgeOverflowX = 4.0; // Smooth rim limit past outer dock left/right edge
 
-// Jelly physics: restrained underdamped 2nd-order springs (ζ ≈ 0.49 for wobble).
-const _jellySpring = SpringDescription(mass: 1.0, stiffness: 420.0, damping: 20.0);
+// Jelly physics: restrained underdamped 2nd-order spring (ζ ≈ 0.51 for wobble).
+const _jellySpring = SpringDescription(mass: 1.0, stiffness: 420.0, damping: 21.0);
 const _lensLiftSpring = SpringDescription(mass: 1.0, stiffness: 420.0, damping: 24.0);
 const _springTolerance = Tolerance(distance: 0.0002, velocity: 0.005);
-const _maxJellyStretchX = 0.064; // +6.4% horizontal stretch at peak drag speed
-const _maxJellySquashY = 0.046; // -4.6% vertical squash (approx. area-conserving)
-const _minJellyOvershoot = -0.58; // Bounds peak inverse overshoot to ~-3.7% X / +2.7% Y
+const _maxJellyStretchX = 0.055; // +5.5% horizontal stretch at peak drag speed
+const _maxJellySquashY = 0.038; // -3.8% vertical squash (approx. volume-conserving)
+const _minJellyOvershoot = -0.52; // Bounds peak inverse overshoot to ~-2.86% X / +1.98% Y
 
 class PrismLiquidDock extends StatefulWidget {
   const PrismLiquidDock({
@@ -203,7 +206,7 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
       _jellySpring,
       _jelly.value,
       0.0,
-      impulseVelocity.clamp(-11.0, 4.0),
+      impulseVelocity.clamp(-9.0, 3.5),
       tolerance: _springTolerance,
     );
     _jelly.animateWith(sim).whenCompleteOrCancel(() {
@@ -243,7 +246,7 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
         _jellySpring,
         _jelly.value,
         normalized,
-        -6.5,
+        -5.2,
         tolerance: _springTolerance,
       );
       _jelly.animateWith(sim);
@@ -261,7 +264,7 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
     _dragIdleTimer?.cancel();
     _dragIdleTimer = Timer(const Duration(milliseconds: 55), () {
       if (!mounted || !_held || _disableAnimations) return;
-      final kick = -3.8 * _smoothedSpeed.clamp(0.0, 1.0);
+      final kick = -3.2 * _smoothedSpeed.clamp(0.0, 1.0);
       _smoothedSpeed = 0.0;
       _reboundJelly(impulseVelocity: kick);
     });
@@ -324,7 +327,7 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
     if (!cancel) _track(event, width);
     final wasDrag = _hadDragMotion;
     final releaseKick = wasDrag
-        ? -4.5 * math.max(_smoothedSpeed, _jelly.value.clamp(0.0, 1.0))
+        ? -3.6 * math.max(_smoothedSpeed, _jelly.value.clamp(0.0, 1.0))
         : 0.0;
     _pointer = null;
     _lastPointerX = null;
@@ -576,54 +579,79 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
     final swell = 0.035 * curvedT;
     final scaleX =
         (1.0 + swell + liftBounce + activeJelly * _maxJellyStretchX).clamp(
-          0.95,
-          1.11,
+          0.96,
+          1.095,
         );
     final scaleY =
         (1.0 + swell + liftBounce - activeJelly * _maxJellySquashY).clamp(
-          0.94,
-          1.08,
+          0.95,
+          1.065,
         );
 
     final muted = dark ? _darkMuted : _lightMuted;
     final ink = dark ? _darkInk : _lightInk;
 
-    // Compact squircle breakout lens geometry relative to the padded 56px inner track.
-    final padY = _trackInset + _breakoutY; // 7px above & below inner track (= 3px past dock rim)
-    final lensW = width + _breakoutX * 2 * curvedT;
-    final lensH = _trackHeight + padY * 2 * curvedT;
-    final lensLeft = left - _breakoutX * curvedT;
-    final lensTop = -padY * curvedT;
-    final lensRect = Rect.fromLTWH(lensLeft, lensTop, lensW, lensH);
-    final activeRadius = ui.lerpDouble(_restingRadius, _lensRadius, curvedT)!;
+    // Elongated full-pill geometry (radius strictly equals height / 2) relative
+    // to the padded 56px inner track.
+    final trackW = width * widget.items.length;
+    final restW = width - _restingInsetX * 2;
+    final restH = _trackHeight;
+    final restLeft = left + _restingInsetX;
 
-    // Compute physical screen rect for Mode B lens shader when active.
+    final dragW = math.min(
+      trackW,
+      math.max(width * _dragWidthFactor, _dragHeight * _dragAspectFloor),
+    );
+    final dragH = _dragHeight;
+    final dragPadY = _trackInset + _breakoutY; // 6px above & below inner track
+    final minEdgeX = -(_trackInset + _edgeOverflowX); // 4px past outer dock rim
+    final maxEdgeX = trackW + _trackInset + _edgeOverflowX;
+    final dragLeft = (left + width / 2 - dragW / 2).clamp(
+      minEdgeX,
+      maxEdgeX - dragW,
+    );
+
+    final lensW = ui.lerpDouble(restW, dragW, curvedT)!;
+    final lensH = ui.lerpDouble(restH, dragH, curvedT)!;
+    final lensLeft = ui.lerpDouble(restLeft, dragLeft, curvedT)!;
+    final lensTop = ui.lerpDouble(0.0, -dragPadY, curvedT)!;
+    final lensCenterX = lensLeft + lensW / 2;
+    final lensCenterY = lensTop + lensH / 2;
+
+    // Apply jelly deformation directly to capsule width/height so ClipPath,
+    // ClipRRect, specular rim and GLSL SDF share identical exact height/2 caps.
+    final scaledW = lensW * scaleX;
+    final scaledH = lensH * scaleY;
+    final scaledLeft = (lensCenterX - scaledW / 2)
+        .clamp(minEdgeX, math.max(minEdgeX, maxEdgeX - scaledW))
+        .toDouble();
+    final scaledTop = lensCenterY - scaledH / 2;
+    final scaledLensRect = Rect.fromLTWH(
+      scaledLeft,
+      scaledTop,
+      scaledW,
+      scaledH,
+    );
+    final scaledRadius = scaledH / 2;
+
+    // Compute physical screen rect for Mode B crystal lens shader when active.
     ui.ImageFilter? lensFilter;
     if (lensT > 0.01 && _useShader) {
       final trackRectPx = _globalPhysicalRect(_trackKey, dpr);
       if (trackRectPx != null) {
-        final scaledW = lensW * scaleX;
-        final scaledH = lensH * scaleY;
-        final cx = trackRectPx.left + (lensLeft + lensW / 2) * dpr;
-        final cy = trackRectPx.top + (lensTop + lensH / 2) * dpr;
-        final lensRectPx = Rect.fromCenter(
-          center: Offset(cx, cy),
-          width: scaledW * dpr,
-          height: scaledH * dpr,
+        final lensRectPx = Rect.fromLTWH(
+          trackRectPx.left + scaledLensRect.left * dpr,
+          trackRectPx.top + scaledLensRect.top * dpr,
+          scaledLensRect.width * dpr,
+          scaledLensRect.height * dpr,
         );
-        final lensRadiusPx =
-            (activeRadius * math.min(scaleX, scaleY)).clamp(
-              1.0,
-              math.min(scaledW, scaledH) / 2,
-            ) *
-            dpr;
         lensFilter = _buildShaderFilter(
           rectPx: lensRectPx,
           mode: 1.0,
           dpr: dpr,
           dark: dark,
           strength: curvedT,
-          cornerRadiusPx: lensRadiusPx,
+          cornerRadiusPx: (scaledLensRect.height / 2) * dpr,
           velocityNorm: _held ? (_position.velocity / 12).clamp(-1.0, 1.0) : 0.0,
         );
       }
@@ -633,16 +661,10 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
       maxScaleFactor: 1.3,
     );
 
-    Widget tabIcon(int i, Color color, {bool selectedCopy = false}) {
-      final distance = (n - i).abs();
-      final proximity = (1 - distance).clamp(0.0, 1.0);
-      final boost = selectedCopy ? 1.0 + 0.08 * proximity * curvedT : 1.0;
+    Widget tabIconAt(int i, Color color) {
       return Transform.translate(
-        offset: Offset(0, -7 * (1 - curvedT)),
-        child: Transform.scale(
-          scale: boost,
-          child: Icon(widget.items[i].icon, size: 22, color: color),
-        ),
+        offset: const Offset(0, -7),
+        child: Icon(widget.items[i].icon, size: 22, color: color),
       );
     }
 
@@ -650,13 +672,13 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
       clipBehavior: Clip.none,
       fit: StackFit.expand,
       children: [
-        // Layer 2: Resting-state warm-white glass inner squircle (fades out as
-        // the breakout crystal lens takes over).
+        // Layer 2: Resting-state warm-white glass inner pill (fades out as
+        // the breakout crystal pill takes over).
         Positioned(
-          left: left,
+          left: restLeft,
           top: 0,
           bottom: 0,
-          width: width,
+          width: restW,
           child: Opacity(
             opacity: (1.0 - curvedT).clamp(0.0, 1.0),
             child: Transform.scale(
@@ -676,23 +698,22 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
               Expanded(
                 child: _baseTab(
                   i: i,
-                  icon: tabIcon(i, muted),
+                  icon: tabIconAt(i, muted),
                   muted: muted,
                   textScaler: textScaler,
                 ),
               ),
           ],
         ),
-        // Layer 4: Selected-ink copy strictly clipped to the moving squircle
-        // geometry, creating real-time half-icon/half-text ink sweep.
+        // Layer 4: Selected-ink copy strictly clipped to the moving full-pill
+        // geometry, creating real-time icon + label ink sweep.
         Positioned.fill(
           child: ExcludeSemantics(
             child: IgnorePointer(
               child: ClipPath(
                 clipper: _CapsuleClipper(
-                  rect: _scaledRect(lensRect, scaleX, scaleY),
-                  radiusX: activeRadius * scaleX,
-                  radiusY: activeRadius * scaleY,
+                  rect: scaledLensRect,
+                  radius: scaledRadius,
                 ),
                 child: Stack(
                   fit: StackFit.expand,
@@ -706,7 +727,7 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
                               alignment: Alignment.center,
                               fit: StackFit.expand,
                               children: [
-                                tabIcon(i, ink, selectedCopy: true),
+                                tabIconAt(i, ink),
                               ],
                             ),
                           ),
@@ -722,7 +743,7 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
                         textScaler: textScaler,
                         direction: Directionality.of(context),
                         baseStyle: DefaultTextStyle.of(context).style,
-                        labelOpacity: _held && !_disableAnimations ? 0.0 : 1.0,
+                        labelOpacity: 1.0,
                       ),
                     ),
                   ],
@@ -731,53 +752,49 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
             ),
           ),
         ),
-        // Layer 5: Breakout crystal squircle lens (only active when lensT > 0.01)
+        // Layer 5: Breakout crystal pill lens (only active when lensT > 0.01)
         // placed above the icon/label layers so it refracts, subtly magnifies
         // and disperses both page backdrop and tab glyphs beneath it.
         if (lensT > 0.01)
           Positioned(
-            left: lensLeft,
-            top: lensTop,
-            width: lensW,
-            height: lensH,
+            left: scaledLensRect.left,
+            top: scaledLensRect.top,
+            width: scaledLensRect.width,
+            height: scaledLensRect.height,
             child: IgnorePointer(
               child: ExcludeSemantics(
-                child: Transform.scale(
+                child: DecoratedBox(
                   key: const ValueKey('dock-breakout-lens'),
-                  scaleX: scaleX,
-                  scaleY: scaleY,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(activeRadius),
-                      boxShadow: [
-                        BoxShadow(
-                          color: dark
-                              ? Color.fromRGBO(0, 0, 0, 0.30 * curvedT)
-                              : Color.fromRGBO(24, 24, 22, 0.13 * curvedT),
-                          blurRadius: 14 * curvedT,
-                          offset: Offset(0, 4 * curvedT),
-                        ),
-                      ],
-                    ),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(activeRadius),
-                      child: lensFilter != null
-                          ? BackdropFilter(
-                              filter: lensFilter,
-                              child: _CrystalLensRim(
-                                dark: dark,
-                                strength: curvedT,
-                                radius: activeRadius,
-                                hasShader: true,
-                              ),
-                            )
-                          : _CrystalLensRim(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(scaledRadius),
+                    boxShadow: [
+                      BoxShadow(
+                        color: dark
+                            ? Color.fromRGBO(0, 0, 0, 0.30 * curvedT)
+                            : Color.fromRGBO(24, 24, 22, 0.14 * curvedT),
+                        blurRadius: 16 * curvedT,
+                        offset: Offset(0, 5 * curvedT),
+                      ),
+                    ],
+                  ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(scaledRadius),
+                    child: lensFilter != null
+                        ? BackdropFilter(
+                            filter: lensFilter,
+                            child: _CrystalLensRim(
                               dark: dark,
                               strength: curvedT,
-                              radius: activeRadius,
-                              hasShader: false,
+                              radius: scaledRadius,
+                              hasShader: true,
                             ),
-                    ),
+                          )
+                        : _CrystalLensRim(
+                            dark: dark,
+                            strength: curvedT,
+                            radius: scaledRadius,
+                            hasShader: false,
+                          ),
                   ),
                 ),
               ),
@@ -786,12 +803,6 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
       ],
     );
   }
-
-  Rect _scaledRect(Rect rect, double scaleX, double scaleY) => Rect.fromCenter(
-    center: rect.center,
-    width: rect.width * scaleX,
-    height: rect.height * scaleY,
-  );
 
   Widget _baseTab({
     required int i,
@@ -818,7 +829,7 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
           Positioned(
             bottom: 5,
             child: AnimatedOpacity(
-              opacity: _held && !_disableAnimations ? 0 : 1,
+              opacity: 1,
               duration: _disableAnimations
                   ? Duration.zero
                   : const Duration(milliseconds: 150),
@@ -919,8 +930,9 @@ class _CrystalLensRim extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final borderRadius = BorderRadius.circular(radius);
-    // Keep tint ultra-clear (<= 0.08 light, <= 0.12 dark). When shader is active,
-    // tint is already mixed in GLSL so this only draws the crisp rim overlay.
+    // Keep center crystal clear (light alpha <= 0.05, dark alpha <= 0.08).
+    // When shader is active, tint is already mixed in GLSL so this only adds
+    // the crisp anti-aliased specular rim ring.
     final fallbackTint = hasShader
         ? null
         : LinearGradient(
@@ -928,27 +940,79 @@ class _CrystalLensRim extends StatelessWidget {
             end: Alignment.bottomCenter,
             colors: dark
                 ? [
-                    Color.fromRGBO(255, 255, 255, 0.10 * strength),
-                    Color.fromRGBO(30, 30, 28, 0.08 * strength),
+                    Color.fromRGBO(30, 30, 28, 0.075 * strength),
+                    Color.fromRGBO(30, 30, 28, 0.045 * strength),
                   ]
                 : [
-                    Color.fromRGBO(252, 251, 248, 0.08 * strength),
-                    Color.fromRGBO(252, 251, 248, 0.04 * strength),
+                    Color.fromRGBO(252, 251, 248, 0.045 * strength),
+                    Color.fromRGBO(252, 251, 248, 0.025 * strength),
                   ],
           );
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: borderRadius,
         gradient: fallbackTint,
-        border: Border.all(
-          color: dark
-              ? Color.fromRGBO(255, 255, 255, 0.34 * strength)
-              : Color.fromRGBO(255, 255, 255, 0.82 * strength),
-          width: 1.0,
+      ),
+      child: CustomPaint(
+        foregroundPainter: _CrystalSpecularRimPainter(
+          dark: dark,
+          strength: strength,
+          radius: radius,
         ),
       ),
     );
   }
+}
+
+class _CrystalSpecularRimPainter extends CustomPainter {
+  const _CrystalSpecularRimPainter({
+    required this.dark,
+    required this.strength,
+    required this.radius,
+  });
+
+  final bool dark;
+  final double strength;
+  final double radius;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (strength <= 0.001 || size.isEmpty) return;
+    final rect = Offset.zero & size;
+    final rrect = RRect.fromRectAndRadius(
+      rect.deflate(0.5),
+      Radius.circular(math.max(0.0, radius - 0.5)),
+    );
+    // iOS 26 specular border ring: bright upper rim (#E6FFFFFF), delicate mid
+    // transparency, soft lower bounce (#70FFFFFF), softened in dark mode.
+    final topColor = dark
+        ? Color.fromRGBO(255, 255, 255, 0.38 * strength)
+        : Color.fromRGBO(255, 255, 255, 0.90 * strength);
+    final midColor = dark
+        ? Color.fromRGBO(255, 255, 255, 0.14 * strength)
+        : Color.fromRGBO(255, 255, 255, 0.28 * strength);
+    final bottomColor = dark
+        ? Color.fromRGBO(255, 255, 255, 0.22 * strength)
+        : Color.fromRGBO(255, 255, 255, 0.44 * strength);
+    canvas.drawRRect(
+      rrect,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.0
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [topColor, midColor, bottomColor],
+          stops: const [0.0, 0.52, 1.0],
+        ).createShader(rect),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_CrystalSpecularRimPainter oldDelegate) =>
+      dark != oldDelegate.dark ||
+      strength != oldDelegate.strength ||
+      radius != oldDelegate.radius;
 }
 
 class _DockRim extends CustomPainter {
@@ -981,22 +1045,18 @@ class _DockRim extends CustomPainter {
 class _CapsuleClipper extends CustomClipper<Path> {
   const _CapsuleClipper({
     required this.rect,
-    required this.radiusX,
-    required this.radiusY,
+    required this.radius,
   });
   final Rect rect;
-  final double radiusX;
-  final double radiusY;
+  final double radius;
 
   @override
   Path getClip(Size size) => Path()
-    ..addRRect(RRect.fromRectXY(rect, radiusX, radiusY));
+    ..addRRect(RRect.fromRectAndRadius(rect, Radius.circular(radius)));
 
   @override
   bool shouldReclip(_CapsuleClipper oldClipper) =>
-      rect != oldClipper.rect ||
-      radiusX != oldClipper.radiusX ||
-      radiusY != oldClipper.radiusY;
+      rect != oldClipper.rect || radius != oldClipper.radius;
 }
 
 class _SelectedLabelPainter extends CustomPainter {

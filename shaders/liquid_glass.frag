@@ -113,48 +113,61 @@ void main() {
     vec3 baseBg = sampleBackdrop(fragPx).rgb;
     fragColor = vec4(mix(baseBg, col, mask), 1.0);
   } else {
-    // Mode B: Compact squircle crystal lens with restrained center magnification
-    // (~1.04x), clean rim refraction and subtle RGB prism dispersion (~1.1px).
-    float rimWidth = 10.5 * dpr;
-    float edgeT = clamp(1.0 - depth / rimWidth, 0.0, 1.0);
-    float rim = pow(edgeT, 1.6);
+    // Mode B: Elongated iOS 26 full-pill crystal lens (strict radius = height/2)
+    // with razor-clear center, restrained magnification (~1.035x), tight edge
+    // refraction (9.5px band) and subtle outer-slope RGB dispersion (0.70px).
+    float pillRadius = min(halfSize.x, halfSize.y);
+    float pillDist = sdRoundedBox(p, halfSize, pillRadius);
+    float pillDepth = max(-pillDist, 0.0);
+    vec2 pillNormal = roundedBoxNormal(p, halfSize, pillRadius);
+    float pillMask = smoothstep(0.75 * dpr, -0.75 * dpr, pillDist);
 
-    // Restrained convex center magnification (1.04x).
-    float zoom = 1.0 + 0.04 * strength;
+    float rimWidth = 9.5 * dpr;
+    float edgeT = clamp(1.0 - pillDepth / rimWidth, 0.0, 1.0);
+    float rim = pow(edgeT, 1.7);
+
+    // Restrained convex magnification (1.035x) so icons and text stay crisp.
+    float zoom = 1.0 + 0.035 * strength;
     vec2 magPx = center + p / zoom;
 
-    // Smooth edge distortion pulling rays inward across the squircle bezel.
-    vec2 refractOffset = -normal * (rim * 8.5 * dpr * strength);
+    // Smooth edge distortion confined strictly to the curved capsule rim.
+    vec2 refractOffset = -pillNormal * (rim * 7.5 * dpr * strength);
     vec2 baseSamplePx = magPx + refractOffset;
 
-    // Restrained RGB chromatic dispersion (1.1 logical px at outer rim).
-    vec2 dispOffset = normal * (rim * 1.1 * dpr * strength);
+    // Tight RGB chromatic dispersion (0.70 logical px) limited to the outermost
+    // high-slope edge band so dark glyphs inside never pick up orange fringes.
+    float dispMask = smoothstep(0.55, 1.0, edgeT);
+    float dispBand = dispMask * dispMask;
+    vec2 dispOffset = pillNormal * (dispBand * 0.70 * dpr * strength);
     float r = sampleBackdrop(baseSamplePx + dispOffset).r;
     float g = sampleBackdrop(baseSamplePx).g;
     float b = sampleBackdrop(baseSamplePx - dispOffset).b;
     vec3 refracted = vec3(r, g, b);
 
-    // Ultra-clear crystal tint (alpha <= 0.08 light, <= 0.12 dark).
+    // Pure crystal interior tint (light alpha 0.032 <= 0.05, dark 0.065 <= 0.08).
     vec3 tintColor = mix(vec3(0.9882, 0.9843, 0.9725), vec3(0.1176, 0.1176, 0.1098), dark);
-    float tintAlpha = mix(0.05, 0.085, dark) * strength;
+    float tintAlpha = mix(0.032, 0.065, dark) * strength;
     vec3 col = mix(refracted, tintColor, tintAlpha);
 
-    // Crisp rim highlight + symmetrical lower caustic reflection.
-    float rimHairline = smoothstep(1.8 * dpr, 0.0, depth);
-    float topFacing = clamp(-normal.y * 0.5 + 0.5, 0.0, 1.0);
-    float bottomFacing = clamp(normal.y * 0.5 + 0.5, 0.0, 1.0);
+    // Delicate inner specular glow paired with Flutter's crisp outer vector rim.
+    float rimHairline = smoothstep(1.8 * dpr, 0.0, pillDepth);
+    float topFacing = clamp(-pillNormal.y * 0.5 + 0.5, 0.0, 1.0);
+    float bottomFacing = clamp(pillNormal.y * 0.5 + 0.5, 0.0, 1.0);
 
-    float specTop = rimHairline * (0.26 + 0.64 * pow(topFacing, 1.35)) * mix(0.86, 0.40, dark) * strength;
+    float specTop = rimHairline * pow(topFacing, 1.4) * mix(0.55, 0.28, dark) * strength;
     col = mix(col, vec3(1.0), specTop);
 
-    float caustic = smoothstep(4.0 * dpr, 0.4 * dpr, depth) * pow(bottomFacing, 1.8) * mix(0.095, 0.055, dark) * strength;
+    float specBot = rimHairline * pow(bottomFacing, 1.45) * mix(0.28, 0.14, dark) * strength;
+    col = mix(col, vec3(1.0), specBot);
+
+    float caustic = smoothstep(4.5 * dpr, 0.5 * dpr, pillDepth) * pow(bottomFacing, 2.0) * mix(0.06, 0.035, dark) * strength;
     col += vec3(caustic);
 
-    // Soft glass edge shadow for depth separation.
-    float edgeShade = smoothstep(1.2 * dpr, 0.0, depth) * pow(bottomFacing, 1.5) * mix(0.075, 0.20, dark) * strength;
+    // Subtle bottom edge contact shade for clear glass thickness.
+    float edgeShade = smoothstep(1.1 * dpr, 0.0, pillDepth) * pow(bottomFacing, 1.6) * mix(0.06, 0.18, dark) * strength;
     col = mix(col, vec3(0.094, 0.094, 0.086), edgeShade);
 
     vec3 baseBg = sampleBackdrop(fragPx).rgb;
-    fragColor = vec4(mix(baseBg, col, mask), 1.0);
+    fragColor = vec4(mix(baseBg, col, pillMask), 1.0);
   }
 }
