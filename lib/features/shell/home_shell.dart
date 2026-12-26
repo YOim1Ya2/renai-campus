@@ -170,6 +170,7 @@ class _HomeShellState extends State<HomeShell> {
         dock: PrismLiquidDock.controlled(
           selection: _index,
           onChanged: _selectTab,
+          brightness: Theme.of(context).brightness,
           items: const [
             (icon: Icons.today_outlined, label: '今日'),
             (icon: Icons.grid_view_outlined, label: '课表'),

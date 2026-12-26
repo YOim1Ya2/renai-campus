@@ -1,4 +1,5 @@
-import 'dart:ui' show ImageFilter;
+import 'dart:async';
+import 'dart:ui' as ui show FilterQuality, FragmentProgram, ImageFilter;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart' show kPrimaryButton;
@@ -7,11 +8,19 @@ import 'package:flutter/widgets.dart';
 
 import 'paper_haptics.dart';
 
-const _ink = Color(0xFF181816);
+const _lightInk = Color(0xFF181816);
+const _lightMuted = Color(0xFF6E6C66);
+const _darkInk = Color(0xFFF5F5F5);
+const _darkMuted = Color(0xFF9E9B94);
+
+const _dockHeight = 64.0;
+const _trackInset = 4.0;
+const _trackHeight = _dockHeight - _trackInset * 2; // 56.0
 const _pill = BorderRadius.all(Radius.circular(55));
 const _trackTime = Duration(milliseconds: 65);
 const _dockCurve = Cubic(0.22, 1.0, 0.36, 1.0);
-const _muted = Color(0xFF6E6C66);
+const _breakoutY = 6.0; // Breaks out 6px above & 6px below dock outer rim (+12px total)
+const _breakoutX = 4.0; // Breaks out 4px left & 4px right (+8px total)
 
 class PrismLiquidDock extends StatefulWidget {
   const PrismLiquidDock({
@@ -19,6 +28,7 @@ class PrismLiquidDock extends StatefulWidget {
     required int index,
     required this.items,
     required this.onChanged,
+    this.brightness = Brightness.light,
   }) : _index = index,
        selection = null,
        assert(items.length == 4),
@@ -30,6 +40,7 @@ class PrismLiquidDock extends StatefulWidget {
     required ValueListenable<int> this.selection,
     required this.items,
     required this.onChanged,
+    this.brightness = Brightness.light,
   }) : _index = null,
        assert(items.length == 4);
 
@@ -38,6 +49,7 @@ class PrismLiquidDock extends StatefulWidget {
   int get index => selection?.value ?? _index!;
   final List<({IconData icon, String label})> items;
   final ValueChanged<int> onChanged;
+  final Brightness brightness;
 
   @override
   State<PrismLiquidDock> createState() => _PrismLiquidDockState();
@@ -45,28 +57,56 @@ class PrismLiquidDock extends StatefulWidget {
 
 class _PrismLiquidDockState extends State<PrismLiquidDock>
     with TickerProviderStateMixin {
+  static ui.FragmentProgram? _cachedProgram;
+  static bool _shaderLoadStarted = false;
+
+  final _dockKey = GlobalKey();
+  final _trackKey = GlobalKey();
+
   // Use tab units rather than pixels so a resize never changes the selection.
   late final _position = AnimationController.unbounded(
     vsync: this,
     value: widget.index.toDouble(),
     animationBehavior: AnimationBehavior.normal,
   );
-  late final _icons = AnimationController(
+  late final _lens = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 180),
+    duration: const Duration(milliseconds: 190),
+    reverseDuration: const Duration(milliseconds: 220),
   );
-  late final _motion = Listenable.merge([_position, _icons]);
+  late final _motion = Listenable.merge([_position, _lens]);
   int? _pointer;
   int _nearest = 0;
   double _target = 0;
   bool _pendingFrame = false;
   bool _disableAnimations = false;
   bool get _held => _pointer != null;
+  bool get _useShader =>
+      ui.ImageFilter.isShaderFilterSupported &&
+      _cachedProgram != null &&
+      !_disableAnimations;
 
   @override
   void initState() {
     super.initState();
     widget.selection?.addListener(_onSelection);
+    _ensureShaderLoaded();
+  }
+
+  void _ensureShaderLoaded() {
+    if (!ui.ImageFilter.isShaderFilterSupported) return;
+    if (_cachedProgram != null || _shaderLoadStarted) return;
+    _shaderLoadStarted = true;
+    unawaited(
+      ui.FragmentProgram.fromAsset('shaders/liquid_glass.frag')
+          .then((program) {
+            _cachedProgram = program;
+            if (mounted) setState(() {});
+          })
+          .catchError((_) {
+            // Gracefully fall back to simulated liquid glass if shader fails.
+          }),
+    );
   }
 
   void _onSelection() {
@@ -79,7 +119,7 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
     _disableAnimations = MediaQuery.disableAnimationsOf(context);
     if (_disableAnimations) {
       _position.value = widget.index.toDouble();
-      _icons.value = 0;
+      _lens.value = 0;
     }
   }
 
@@ -97,7 +137,7 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
   void dispose() {
     widget.selection?.removeListener(_onSelection);
     _position.dispose();
-    _icons.dispose();
+    _lens.dispose();
     super.dispose();
   }
 
@@ -144,7 +184,7 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
     _nearest = widget.index;
     _track(event, width);
     if (_disableAnimations) return;
-    _icons.forward();
+    _lens.forward();
   }
 
   void _end(PointerEvent event, double width, {bool cancel = false}) {
@@ -152,7 +192,7 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
     if (!cancel) _track(event, width);
     _pointer = null;
     if (!_disableAnimations) {
-      _icons.reverse();
+      _lens.reverse();
     }
     final target = cancel ? widget.index : _nearest;
     if (target == widget.index) {
@@ -162,52 +202,131 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
     }
   }
 
+  Rect? _globalPhysicalRect(GlobalKey key, double dpr) {
+    final obj = key.currentContext?.findRenderObject();
+    if (obj is! RenderBox || !obj.attached || !obj.hasSize || obj.size.isEmpty) {
+      return null;
+    }
+    final origin = obj.localToGlobal(Offset.zero);
+    return Rect.fromLTWH(
+      origin.dx * dpr,
+      origin.dy * dpr,
+      obj.size.width * dpr,
+      obj.size.height * dpr,
+    );
+  }
+
+  ui.ImageFilter? _buildShaderFilter({
+    required Rect? rectPx,
+    required double mode,
+    required double dpr,
+    required bool dark,
+    required double strength,
+    required double cornerRadiusPx,
+    double velocityNorm = 0.0,
+  }) {
+    final program = _cachedProgram;
+    if (!ui.ImageFilter.isShaderFilterSupported ||
+        program == null ||
+        _disableAnimations ||
+        rectPx == null) {
+      return null;
+    }
+    final shader = program.fragmentShader();
+    // u_size (0, 1) is auto-bound by the engine to the backdrop texture size.
+    shader
+      ..setFloat(0, rectPx.width)
+      ..setFloat(1, rectPx.height)
+      ..setFloat(2, rectPx.left)
+      ..setFloat(3, rectPx.top)
+      ..setFloat(4, rectPx.width)
+      ..setFloat(5, rectPx.height)
+      ..setFloat(6, mode)
+      ..setFloat(7, dpr)
+      ..setFloat(8, dark ? 1.0 : 0.0)
+      ..setFloat(9, strength)
+      ..setFloat(10, cornerRadiusPx)
+      ..setFloat(11, velocityNorm)
+      ..setFloat(12, 0.0)
+      ..setFloat(13, 0.0);
+    return ui.ImageFilter.shader(shader, filterQuality: ui.FilterQuality.low);
+  }
+
   @override
   Widget build(BuildContext context) {
+    final dark = widget.brightness == Brightness.dark;
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final dockRectPx = _useShader ? _globalPhysicalRect(_dockKey, dpr) : null;
+    final dockFilter = _buildShaderFilter(
+      rectPx: dockRectPx,
+      mode: 0.0,
+      dpr: dpr,
+      dark: dark,
+      strength: 1.0,
+      cornerRadiusPx: (_dockHeight / 2) * dpr,
+    );
+
     return SafeArea(
       top: false,
       child: Container(
-        height: 64,
+        key: _dockKey,
+        height: _dockHeight,
         margin: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-        decoration: const BoxDecoration(
+        decoration: BoxDecoration(
           borderRadius: _pill,
           boxShadow: [
             BoxShadow(
-              color: Color(0x14181816),
+              color: dark ? const Color(0x47000000) : const Color(0x14181816),
               blurRadius: 22,
-              offset: Offset(0, 8),
+              offset: const Offset(0, 8),
             ),
           ],
         ),
-        // Clip the blur only. The pressed glass can swell past the rim.
+        // Never clip the outer Stack so the breakout crystal lens can overflow
+        // above and below the dock frame during drag interactions.
         child: Stack(
           fit: StackFit.expand,
           clipBehavior: Clip.none,
           children: [
+            // Layer 1: Dock body transparent refractive glass (Mode A),
+            // individually clipped to the outer capsule shape.
             ClipRRect(
               borderRadius: _pill,
               child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-                child: const CustomPaint(
-                  foregroundPainter: _Rim(),
+                filter:
+                    dockFilter ??
+                    ui.ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+                child: CustomPaint(
+                  foregroundPainter: _DockRim(dark: dark),
                   child: DecoratedBox(
                     decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [Color(0xD2FCFBF8), Color(0xBFF6F3EC)],
-                      ),
+                      gradient: dockFilter != null
+                          ? null
+                          : LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: dark
+                                  ? const [
+                                      Color(0x661E1E1C),
+                                      Color(0x571E1E1C),
+                                    ]
+                                  : const [
+                                      Color(0x52FCFBF8),
+                                      Color(0x42FCFBF8),
+                                    ],
+                            ),
                     ),
                   ),
                 ),
               ),
             ),
             Padding(
-              padding: const EdgeInsets.all(6),
+              padding: const EdgeInsets.all(_trackInset),
               child: LayoutBuilder(
                 builder: (context, bounds) {
                   final width = bounds.maxWidth / widget.items.length;
                   return Listener(
+                    key: _trackKey,
                     behavior: HitTestBehavior.opaque,
                     onPointerDown: (event) => _start(event, width),
                     onPointerMove: (event) => _track(event, width),
@@ -216,7 +335,11 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
                         _end(event, width, cancel: true),
                     child: AnimatedBuilder(
                       animation: _motion,
-                      builder: (context, _) => _trackView(width),
+                      builder: (context, _) => _trackView(
+                        width: width,
+                        dark: dark,
+                        dpr: dpr,
+                      ),
                     ),
                   );
                 },
@@ -228,36 +351,77 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
     );
   }
 
-  Widget _trackView(double width) {
+  Widget _trackView({
+    required double width,
+    required bool dark,
+    required double dpr,
+  }) {
     final n = _position.value;
     final left = n * width;
-    final blend = _icons.value;
+    final lensT = _lens.value.clamp(0.0, 1.0);
+    final curvedT = _disableAnimations
+        ? 0.0
+        : _dockCurve.transform(lensT).clamp(0.0, 1.0);
 
+    // Strictly guard horizontal velocity stretch behind _held so a normal
+    // quick tap release never stretches horizontally.
     final velocity = _held ? (_position.velocity.abs() / 12).clamp(0.0, 1.0) : 0.0;
-    final swell = .035 * blend;
-    final scaleX = (1 + swell + 0.045 * velocity).clamp(1.0, 1.045);
-    final scaleY = 1 + .035 * blend;
+    final swell = 0.035 * curvedT;
+    final scaleX = _held
+        ? (1.0 + swell + 0.045 * velocity).clamp(1.0, 1.045)
+        : 1.0 + swell;
+    final scaleY = 1.0 + swell;
 
-    Color color(int i) =>
-        Color.lerp(_muted, _ink, (1 - (n - i).abs()).clamp(0.0, 1.0))!;
+    final muted = dark ? _darkMuted : _lightMuted;
+    final ink = dark ? _darkInk : _lightInk;
 
-    // Magnify around each glyph's centre. Fading at the rim keeps an icon
-    // straddling two tabs from being cut in half or painted twice.
-    Widget icon(int i, {bool copy = false}) {
+    // Breakout crystal lens geometry relative to the padded 56px inner track.
+    final padY = _trackInset + _breakoutY; // 10px above & below inner track
+    final lensW = width + _breakoutX * 2 * curvedT;
+    final lensH = _trackHeight + padY * 2 * curvedT;
+    final lensLeft = left - _breakoutX * curvedT;
+    final lensTop = -padY * curvedT;
+    final lensRect = Rect.fromLTWH(lensLeft, lensTop, lensW, lensH);
+
+    // Compute physical screen rect for Mode B lens shader when active.
+    ui.ImageFilter? lensFilter;
+    if (lensT > 0.01 && _useShader) {
+      final trackRectPx = _globalPhysicalRect(_trackKey, dpr);
+      if (trackRectPx != null) {
+        final scaledW = lensW * scaleX;
+        final scaledH = lensH * scaleY;
+        final cx = trackRectPx.left + (lensLeft + lensW / 2) * dpr;
+        final cy = trackRectPx.top + (lensTop + lensH / 2) * dpr;
+        final lensRectPx = Rect.fromCenter(
+          center: Offset(cx, cy),
+          width: scaledW * dpr,
+          height: scaledH * dpr,
+        );
+        lensFilter = _buildShaderFilter(
+          rectPx: lensRectPx,
+          mode: 1.0,
+          dpr: dpr,
+          dark: dark,
+          strength: curvedT,
+          cornerRadiusPx: (scaledH / 2) * dpr,
+          velocityNorm: _held ? (_position.velocity / 12).clamp(-1.0, 1.0) : 0.0,
+        );
+      }
+    }
+
+    final textScaler = MediaQuery.textScalerOf(context).clamp(
+      maxScaleFactor: 1.3,
+    );
+
+    Widget tabIcon(int i, Color color, {bool selectedCopy = false}) {
       final distance = (n - i).abs();
       final proximity = (1 - distance).clamp(0.0, 1.0);
-      final inside = ((.5 - distance) * width / 16).clamp(0.0, 1.0);
-      final mix = inside * blend;
-      final base = 1 + .2 * proximity * blend;
-      return Opacity(
-        opacity: copy ? mix : 1 - mix,
-        child: Transform.translate(
-          offset: Offset(0, -7 * (1 - blend)),
-          child: Transform.scale(
-            scaleX: base + (scaleX - base) * mix,
-            scaleY: base + (scaleY - base) * mix,
-            child: Icon(widget.items[i].icon, size: 22, color: color(i)),
-          ),
+      final boost = selectedCopy ? 1.0 + 0.14 * proximity * curvedT : 1.0;
+      return Transform.translate(
+        offset: Offset(0, -7 * (1 - curvedT)),
+        child: Transform.scale(
+          scale: boost,
+          child: Icon(widget.items[i].icon, size: 22, color: color),
         ),
       );
     }
@@ -266,50 +430,131 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
       clipBehavior: Clip.none,
       fit: StackFit.expand,
       children: [
+        // Layer 2: Resting-state warm-white glass inner capsule (fades out as
+        // the breakout crystal lens takes over).
         Positioned(
           left: left,
           top: 0,
           bottom: 0,
           width: width,
-          child: Transform.scale(
-            key: const ValueKey('dock-lens'),
-            scaleX: scaleX,
-            scaleY: scaleY,
-            child: _Glass(blend: blend),
+          child: Opacity(
+            opacity: (1.0 - curvedT).clamp(0.0, 1.0),
+            child: Transform.scale(
+              key: const ValueKey('dock-lens'),
+              scaleX: scaleX,
+              scaleY: scaleY,
+              child: _RestingCapsule(dark: dark),
+            ),
           ),
         ),
+        // Layer 3: All tab icons and labels in unselected muted ink.
+        // Kept as the sole Semantics/Text tree so accessibility and finders
+        // stay unambiguous (1 Text widget per tab).
         Row(
           children: [
             for (var i = 0; i < widget.items.length; i++)
-              Expanded(child: _tab(i, icon(i), color(i))),
+              Expanded(
+                child: _baseTab(
+                  i: i,
+                  icon: tabIcon(i, muted),
+                  muted: muted,
+                  textScaler: textScaler,
+                ),
+              ),
           ],
         ),
-        // The copy moves in the opposite direction within the lens, so
-        // the icons stay registered with their tabs throughout the drag.
-        if (blend > 0)
-          Positioned(
-            left: left,
-            top: 0,
-            bottom: 0,
-            width: width,
-            child: ExcludeSemantics(
-              child: ClipRRect(
-                borderRadius: _pill,
+        // Layer 4: Selected-ink copy strictly clipped to the moving capsule
+        // geometry, creating real-time half-icon/half-text ink sweep.
+        Positioned.fill(
+          child: ExcludeSemantics(
+            child: IgnorePointer(
+              child: ClipPath(
+                clipper: _CapsuleClipper(
+                  rect: _scaledRect(lensRect, scaleX, scaleY),
+                ),
                 child: Stack(
+                  fit: StackFit.expand,
+                  clipBehavior: Clip.none,
                   children: [
-                    Positioned(
-                      top: 0,
-                      bottom: 0,
-                      left: -left,
-                      width: width * widget.items.length,
-                      child: Row(
-                        children: [
-                          for (var i = 0; i < widget.items.length; i++)
-                            Expanded(child: icon(i, copy: true)),
+                    Row(
+                      children: [
+                        for (var i = 0; i < widget.items.length; i++)
+                          Expanded(
+                            child: Stack(
+                              alignment: Alignment.center,
+                              fit: StackFit.expand,
+                              children: [
+                                tabIcon(i, ink, selectedCopy: true),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
+                    CustomPaint(
+                      painter: _SelectedLabelPainter(
+                        labels: [
+                          for (final item in widget.items) item.label,
                         ],
+                        color: ink,
+                        selectedIndex: widget.index,
+                        textScaler: textScaler,
+                        direction: Directionality.of(context),
+                        baseStyle: DefaultTextStyle.of(context).style,
+                        labelOpacity: _held && !_disableAnimations ? 0.0 : 1.0,
                       ),
                     ),
                   ],
+                ),
+              ),
+            ),
+          ),
+        ),
+        // Layer 5: Breakout crystal convex lens (only active when lensT > 0.01)
+        // placed above the icon/label layers so it refracts, magnifies and
+        // disperses both page backdrop and tab glyphs beneath it.
+        if (lensT > 0.01)
+          Positioned(
+            left: lensLeft,
+            top: lensTop,
+            width: lensW,
+            height: lensH,
+            child: IgnorePointer(
+              child: ExcludeSemantics(
+                child: Transform.scale(
+                  key: const ValueKey('dock-breakout-lens'),
+                  scaleX: scaleX,
+                  scaleY: scaleY,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(lensH / 2),
+                      boxShadow: [
+                        BoxShadow(
+                          color: dark
+                              ? Color.fromRGBO(0, 0, 0, 0.32 * curvedT)
+                              : Color.fromRGBO(24, 24, 22, 0.14 * curvedT),
+                          blurRadius: 16 * curvedT,
+                          offset: Offset(0, 5 * curvedT),
+                        ),
+                      ],
+                    ),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(lensH / 2),
+                      child: lensFilter != null
+                          ? BackdropFilter(
+                              filter: lensFilter,
+                              child: _CrystalLensRim(
+                                dark: dark,
+                                strength: curvedT,
+                                hasShader: true,
+                              ),
+                            )
+                          : _CrystalLensRim(
+                              dark: dark,
+                              strength: curvedT,
+                              hasShader: false,
+                            ),
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -318,7 +563,18 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
     );
   }
 
-  Widget _tab(int i, Widget icon, Color color) {
+  Rect _scaledRect(Rect rect, double scaleX, double scaleY) => Rect.fromCenter(
+    center: rect.center,
+    width: rect.width * scaleX,
+    height: rect.height * scaleY,
+  );
+
+  Widget _baseTab({
+    required int i,
+    required Widget icon,
+    required Color muted,
+    required TextScaler textScaler,
+  }) {
     final item = widget.items[i];
     final selected = i == widget.index;
     return Semantics(
@@ -344,10 +600,9 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
                   : const Duration(milliseconds: 150),
               child: Text(
                 item.label,
-                textScaler: MediaQuery.textScalerOf(context)
-                    .clamp(maxScaleFactor: 1.3),
+                textScaler: textScaler,
                 style: TextStyle(
-                  color: color,
+                  color: muted,
                   fontSize: selected ? 10.5 : 10,
                   height: 1.2,
                   fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
@@ -361,75 +616,130 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
   }
 }
 
-class _Glass extends StatelessWidget {
-  const _Glass({required this.blend});
-  final double blend;
+class _RestingCapsule extends StatelessWidget {
+  const _RestingCapsule({required this.dark});
+  final bool dark;
 
   @override
   Widget build(BuildContext context) {
-    final top = Color.lerp(
-      const Color(0xD9F4F2EC),
-      const Color(0xFFFFFFFF).withValues(alpha: .78),
-      blend,
-    )!;
-    final mid = Color.lerp(
-      const Color(0xBDEAE8E1),
-      const Color(0xFFFFFFFF).withValues(alpha: .42),
-      blend,
-    )!;
-    final bottom = Color.lerp(
-      const Color(0xBDEAE8E1),
-      const Color(0xFFFFFFFF).withValues(alpha: .65),
-      blend,
-    )!;
+    final gradient = LinearGradient(
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+      colors: dark
+          ? const [Color(0x24FFFFFF), Color(0x17FFFFFF)]
+          : const [Color(0xC7FCFBF8), Color(0x9EFCFBF8)],
+    );
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: _pill,
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [top, mid, bottom],
+        gradient: gradient,
+        border: Border.all(
+          color: dark ? const Color(0x29FFFFFF) : const Color(0x26181816),
+          width: 0.8,
         ),
-        boxShadow: [
-          BoxShadow(
-            color: _ink.withValues(alpha: .12 * blend),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
-          ),
-        ],
+        boxShadow: dark
+            ? null
+            : const [
+                BoxShadow(
+                  color: Color(0x0D181816),
+                  blurRadius: 8,
+                  offset: Offset(0, 2),
+                ),
+              ],
       ),
-      child: CustomPaint(foregroundPainter: _Rim(blend: blend)),
+      child: dark
+          ? null
+          : const CustomPaint(foregroundPainter: _InnerTopHighlight()),
     );
   }
 }
 
-class _Rim extends CustomPainter {
-  const _Rim({this.blend});
-  final double? blend;
+class _InnerTopHighlight extends CustomPainter {
+  const _InnerTopHighlight();
 
   @override
   void paint(Canvas canvas, Size size) {
     final rect = Offset.zero & size;
-    final colors = blend == null
-        ? const [Color(0xF2FFFFFF), Color(0xCCDDD9CE)]
-        : [
-            Color.lerp(
-              const Color(0xAAFFFFFF),
-              const Color(0xFFFFFFFF),
-              blend!,
-            )!,
-            Color.lerp(
-              const Color(0x00FFFFFF),
-              const Color(0xDDFFFFFF),
-              blend!,
-            )!,
-          ];
-    final stroke = 1 + .4 * (blend ?? 0);
+    final rrect = _pill.toRRect(rect.deflate(0.4));
     canvas.drawRRect(
-      _pill.toRRect(rect.deflate(stroke / 2)),
+      rrect,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = stroke
+        ..strokeWidth = 0.8
+        ..shader = const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xE6FFFFFF), Color(0x00FFFFFF)],
+          stops: [0.0, 0.55],
+        ).createShader(rect),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_InnerTopHighlight oldDelegate) => false;
+}
+
+class _CrystalLensRim extends StatelessWidget {
+  const _CrystalLensRim({
+    required this.dark,
+    required this.strength,
+    required this.hasShader,
+  });
+
+  final bool dark;
+  final double strength;
+  final bool hasShader;
+
+  @override
+  Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(999);
+    // Keep tint ultra-clear (<= 0.08 light, <= 0.12 dark). When shader is active,
+    // tint is already mixed in GLSL so this only draws the crisp rim overlay.
+    final fallbackTint = hasShader
+        ? null
+        : LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: dark
+                ? [
+                    Color.fromRGBO(255, 255, 255, 0.10 * strength),
+                    Color.fromRGBO(30, 30, 28, 0.08 * strength),
+                  ]
+                : [
+                    Color.fromRGBO(252, 251, 248, 0.08 * strength),
+                    Color.fromRGBO(252, 251, 248, 0.04 * strength),
+                  ],
+          );
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        gradient: fallbackTint,
+        border: Border.all(
+          color: dark
+              ? Color.fromRGBO(255, 255, 255, 0.34 * strength)
+              : Color.fromRGBO(255, 255, 255, 0.82 * strength),
+          width: 1.0,
+        ),
+      ),
+    );
+  }
+}
+
+class _DockRim extends CustomPainter {
+  const _DockRim({required this.dark});
+  final bool dark;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final colors = dark
+        ? const [Color(0x2EFFFFFF), Color(0x14FFFFFF)]
+        : const [Color(0xCCFFFFFF), Color(0x1A181816)];
+    canvas.drawRRect(
+      _pill.toRRect(rect.deflate(0.5)),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.0
         ..shader = LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
@@ -439,5 +749,70 @@ class _Rim extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_Rim oldDelegate) => blend != oldDelegate.blend;
+  bool shouldRepaint(_DockRim oldDelegate) => dark != oldDelegate.dark;
+}
+
+class _CapsuleClipper extends CustomClipper<Path> {
+  const _CapsuleClipper({required this.rect});
+  final Rect rect;
+
+  @override
+  Path getClip(Size size) => Path()
+    ..addRRect(RRect.fromRectAndRadius(rect, Radius.circular(rect.height / 2)));
+
+  @override
+  bool shouldReclip(_CapsuleClipper oldClipper) => rect != oldClipper.rect;
+}
+
+class _SelectedLabelPainter extends CustomPainter {
+  const _SelectedLabelPainter({
+    required this.labels,
+    required this.color,
+    required this.selectedIndex,
+    required this.textScaler,
+    required this.direction,
+    required this.baseStyle,
+    required this.labelOpacity,
+  });
+
+  final List<String> labels;
+  final Color color;
+  final int selectedIndex;
+  final TextScaler textScaler;
+  final TextDirection direction;
+  final TextStyle baseStyle;
+  final double labelOpacity;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (labelOpacity <= 0.001 || labels.isEmpty) return;
+    final slotWidth = size.width / labels.length;
+    final paintedColor = color.withValues(alpha: color.a * labelOpacity);
+    for (var i = 0; i < labels.length; i++) {
+      final selected = i == selectedIndex;
+      final style = baseStyle.copyWith(
+        color: paintedColor,
+        fontSize: selected ? 10.5 : 10,
+        height: 1.2,
+        fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+      );
+      final painter = TextPainter(
+        text: TextSpan(text: labels[i], style: style),
+        textDirection: direction,
+        textScaler: textScaler,
+      )..layout();
+      final dx = i * slotWidth + (slotWidth - painter.width) / 2;
+      final dy = size.height - 5 - painter.height;
+      painter.paint(canvas, Offset(dx, dy));
+      painter.dispose();
+    }
+  }
+
+  @override
+  bool shouldRepaint(_SelectedLabelPainter oldDelegate) =>
+      color != oldDelegate.color ||
+      selectedIndex != oldDelegate.selectedIndex ||
+      labelOpacity != oldDelegate.labelOpacity ||
+      textScaler != oldDelegate.textScaler ||
+      baseStyle != oldDelegate.baseStyle;
 }
