@@ -93,14 +93,66 @@ void main() {
       }
       expect(changes, [1, 2, 3, 0]);
 
-      // Hold & drag activates breakout crystal lens larger than dock frame.
+      // Hold & drag activates compact squircle breakout crystal lens (+3px Y, +3px X per side).
       final start = tester.getCenter(find.text('今日'));
       final end = tester.getCenter(find.text('校园'));
       final drag = await tester.startGesture(start);
       await tester.pumpAndSettle();
       expect(scale(0), closeTo(1.035, .001));
+      expect(scale(1), closeTo(1.035, .001));
       expect(breakout, findsOneWidget);
-      expect(tester.getSize(breakout).height, greaterThan(64));
+      final breakoutSize = tester.getSize(breakout);
+      expect(breakoutSize.height, closeTo(64 + 6, .01));
+      // 360px total - 40px margins - 8px track inset = 312px / 4 = 78px slot (+6px = 84px).
+      expect(breakoutSize.width, closeTo(78 + 6, .01));
+
+      // Verify squircle corner radii (19px drag lens, 17px resting inner capsule).
+      final restingDecoration =
+          tester
+                  .widget<DecoratedBox>(
+                    find.descendant(
+                      of: lens,
+                      matching: find.byType(DecoratedBox),
+                    ),
+                  )
+                  .decoration
+              as BoxDecoration;
+      expect(
+        restingDecoration.borderRadius,
+        const BorderRadius.all(Radius.circular(17)),
+      );
+      final breakoutClip = tester.widget<ClipRRect>(
+        find.descendant(of: breakout, matching: find.byType(ClipRRect)),
+      );
+      expect(
+        (breakoutClip.borderRadius as BorderRadius).topLeft.x,
+        closeTo(19.0, 0.01),
+      );
+
+      // Fast horizontal drag triggers volume-conserving jelly stretch (X up, Y down).
+      final step = (end - start) / 4;
+      for (var i = 1; i <= 4; i++) {
+        await drag.moveTo(
+          start + step * i.toDouble(),
+          timeStamp: Duration(milliseconds: 16 * i),
+        );
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      final dragScaleX = scale(0);
+      final dragScaleY = scale(1);
+      expect(dragScaleX, greaterThan(1.035));
+      expect(dragScaleX, lessThanOrEqualTo(1.11));
+      expect(dragScaleY, lessThan(1.035));
+      expect(dragScaleY, greaterThanOrEqualTo(0.94));
+
+      // Wait briefly for drag-idle spring rebound: X/Y oscillate anti-phase and settle.
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(scale(0), inInclusiveRange(0.95, 1.11));
+      expect(scale(1), inInclusiveRange(0.94, 1.08));
+      await tester.pumpAndSettle();
+      expect(scale(0), closeTo(1.035, .002));
+      expect(scale(1), closeTo(1.035, .002));
+
       await drag.moveTo(end + const Offset(22, 0));
       await tester.pumpAndSettle();
       expect(changes.last, 0);
@@ -108,6 +160,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(changes, [1, 2, 3, 0, 2]);
       expect(breakout, findsNothing);
+      expect(scale(0), closeTo(1.0, .002));
+      expect(scale(1), closeTo(1.0, .002));
+      expect(tester.binding.transientCallbackCount, 0);
 
       // Cancelling a drag reverts cleanly without committing selection.
       final cancelled = await tester.startGesture(end);
@@ -117,6 +172,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(changes, [1, 2, 3, 0, 2]);
       expect(breakout, findsNothing);
+      expect(tester.binding.transientCallbackCount, 0);
       expect(tester.takeException(), isNull);
     },
   );

@@ -51,14 +51,15 @@ void main() {
   float dark = u_params.z;
   float strength = clamp(u_params.w, 0.0, 1.0);
 
-  // Align capsule coordinates cleanly whether Impeller binds a tight-clipped
-  // subpass texture or the full viewport backdrop texture.
-  bool isLocal = abs(u_size.x - u_rect.z) < 8.0 * dpr &&
-                 abs(u_size.y - u_rect.w) < 8.0 * dpr;
+  // Align SDF geometry accurately in both local clipped backdrop space and
+  // full-viewport backdrop space. When Impeller binds a tightly clipped
+  // subpass texture (u_size ≈ u_rect.zw, possibly rounded by a few physical px),
+  // center and size directly on u_size so top and bottom edges refract symmetrically.
   vec2 rectSize = max(u_rect.zw, vec2(1.0));
-  vec2 rectOrigin = isLocal ? (u_size - rectSize) * 0.5 : u_rect.xy;
-  vec2 center = rectOrigin + rectSize * 0.5;
-  vec2 halfSize = rectSize * 0.5;
+  bool isLocal = abs(u_size.x - rectSize.x) <= 12.0 * dpr &&
+                 abs(u_size.y - rectSize.y) <= 12.0 * dpr;
+  vec2 center = isLocal ? u_size * 0.5 : (u_rect.xy + rectSize * 0.5);
+  vec2 halfSize = isLocal ? u_size * 0.5 : rectSize * 0.5;
   float radius = clamp(u_extra.x, 1.0, min(halfSize.x, halfSize.y));
 
   vec2 p = fragPx - center;
@@ -70,7 +71,8 @@ void main() {
   float mask = smoothstep(0.75 * dpr, -0.75 * dpr, dist);
 
   if (mode < 0.5) {
-    // Mode A: Dock body true transparent liquid glass with curved rim refraction.
+    // Mode A: Dock body true transparent liquid glass with symmetrical top/bottom
+    // curved rim refraction.
     float rimWidth = 14.0 * dpr;
     float edgeT = clamp(1.0 - depth / rimWidth, 0.0, 1.0);
     float bezel = edgeT * edgeT * (3.0 - 2.0 * edgeT);
@@ -87,42 +89,46 @@ void main() {
     float tintAlpha = mix(0.28, 0.38, dark);
     vec3 col = mix(refracted, tintColor, tintAlpha);
 
-    // Specular outer rim: soft top highlight + hairline warm/dark bottom refraction edge.
+    // Balanced specular outer rim: soft top highlight + luminous bottom bounce
+    // so both upper and lower curved arcs read as continuous thick glass.
     float rimLine = smoothstep(2.0 * dpr, 0.0, depth);
     float topFacing = clamp(-normal.y * 0.5 + 0.5, 0.0, 1.0);
     float bottomFacing = clamp(normal.y * 0.5 + 0.5, 0.0, 1.0);
 
-    vec3 topSpec = mix(vec3(1.0), vec3(1.0), dark);
-    float topSpecAlpha = mix(0.80, 0.18, dark) * rimLine * pow(topFacing, 1.25);
-    col = mix(col, topSpec, topSpecAlpha);
+    float topSpecAlpha = mix(0.78, 0.20, dark) * rimLine * pow(topFacing, 1.25);
+    col = mix(col, vec3(1.0), topSpecAlpha);
+
+    float bottomSpecAlpha = mix(0.32, 0.10, dark) * smoothstep(2.2 * dpr, 0.0, depth) * pow(bottomFacing, 1.5);
+    col = mix(col, vec3(1.0), bottomSpecAlpha);
 
     vec3 bottomEdge = mix(vec3(0.094, 0.094, 0.086), vec3(0.0), dark);
-    float bottomEdgeAlpha = mix(0.09, 0.22, dark) * smoothstep(1.4 * dpr, 0.0, depth) * pow(bottomFacing, 1.4);
+    float bottomEdgeAlpha = mix(0.08, 0.20, dark) * smoothstep(1.2 * dpr, 0.0, depth) * pow(bottomFacing, 1.4);
     col = mix(col, bottomEdge, bottomEdgeAlpha);
 
-    // Subtle inner curved sheen across the top bezel.
-    float innerSheen = bezel * pow(topFacing, 2.0) * mix(0.12, 0.05, dark);
-    col += vec3(innerSheen);
+    // Subtle curved sheen across both top and bottom bezels.
+    float topSheen = bezel * pow(topFacing, 2.0) * mix(0.10, 0.045, dark);
+    float bottomSheen = bezel * pow(bottomFacing, 2.0) * mix(0.075, 0.035, dark);
+    col += vec3(topSheen + bottomSheen);
 
     vec3 baseBg = sampleBackdrop(fragPx).rgb;
     fragColor = vec4(mix(baseBg, col, mask), 1.0);
   } else {
-    // Mode B: Breakout crystal convex lens with center magnification,
-    // strong rim refraction and restrained RGB prism dispersion.
-    float rimWidth = 12.0 * dpr;
+    // Mode B: Compact squircle crystal lens with restrained center magnification
+    // (~1.04x), clean rim refraction and subtle RGB prism dispersion (~1.1px).
+    float rimWidth = 10.5 * dpr;
     float edgeT = clamp(1.0 - depth / rimWidth, 0.0, 1.0);
-    float rim = pow(edgeT, 1.65);
+    float rim = pow(edgeT, 1.6);
 
-    // Subtle convex center magnification (~1.08x).
-    float zoom = 1.0 + 0.08 * strength;
+    // Restrained convex center magnification (1.04x).
+    float zoom = 1.0 + 0.04 * strength;
     vec2 magPx = center + p / zoom;
 
-    // Curved edge distortion pulling rays inward across the thick bezel.
-    vec2 refractOffset = -normal * (rim * 11.5 * dpr * strength);
+    // Smooth edge distortion pulling rays inward across the squircle bezel.
+    vec2 refractOffset = -normal * (rim * 8.5 * dpr * strength);
     vec2 baseSamplePx = magPx + refractOffset;
 
-    // Restrained RGB chromatic dispersion (~1.7 logical px at outer rim).
-    vec2 dispOffset = normal * (rim * 1.7 * dpr * strength);
+    // Restrained RGB chromatic dispersion (1.1 logical px at outer rim).
+    vec2 dispOffset = normal * (rim * 1.1 * dpr * strength);
     float r = sampleBackdrop(baseSamplePx + dispOffset).r;
     float g = sampleBackdrop(baseSamplePx).g;
     float b = sampleBackdrop(baseSamplePx - dispOffset).b;
@@ -130,22 +136,22 @@ void main() {
 
     // Ultra-clear crystal tint (alpha <= 0.08 light, <= 0.12 dark).
     vec3 tintColor = mix(vec3(0.9882, 0.9843, 0.9725), vec3(0.1176, 0.1176, 0.1098), dark);
-    float tintAlpha = mix(0.055, 0.095, dark) * strength;
+    float tintAlpha = mix(0.05, 0.085, dark) * strength;
     vec3 col = mix(refracted, tintColor, tintAlpha);
 
-    // Crisp inner rim highlight + subtle lower caustic reflection.
+    // Crisp rim highlight + symmetrical lower caustic reflection.
     float rimHairline = smoothstep(1.8 * dpr, 0.0, depth);
     float topFacing = clamp(-normal.y * 0.5 + 0.5, 0.0, 1.0);
     float bottomFacing = clamp(normal.y * 0.5 + 0.5, 0.0, 1.0);
 
-    float specTop = rimHairline * (0.28 + 0.68 * pow(topFacing, 1.35)) * mix(0.90, 0.42, dark) * strength;
+    float specTop = rimHairline * (0.26 + 0.64 * pow(topFacing, 1.35)) * mix(0.86, 0.40, dark) * strength;
     col = mix(col, vec3(1.0), specTop);
 
-    float caustic = smoothstep(4.5 * dpr, 0.4 * dpr, depth) * pow(bottomFacing, 2.0) * mix(0.10, 0.06, dark) * strength;
+    float caustic = smoothstep(4.0 * dpr, 0.4 * dpr, depth) * pow(bottomFacing, 1.8) * mix(0.095, 0.055, dark) * strength;
     col += vec3(caustic);
 
     // Soft glass edge shadow for depth separation.
-    float edgeShade = smoothstep(1.2 * dpr, 0.0, depth) * pow(bottomFacing, 1.5) * mix(0.08, 0.22, dark) * strength;
+    float edgeShade = smoothstep(1.2 * dpr, 0.0, depth) * pow(bottomFacing, 1.5) * mix(0.075, 0.20, dark) * strength;
     col = mix(col, vec3(0.094, 0.094, 0.086), edgeShade);
 
     vec3 baseBg = sampleBackdrop(fragPx).rgb;
