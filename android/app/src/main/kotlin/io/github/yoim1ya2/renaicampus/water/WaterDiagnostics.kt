@@ -12,7 +12,7 @@ internal class WaterDiagnostics {
         .put("cooldownActive", false).put("circuitOpen", false)
         .put("exchangeRetries", 0).put("blocked", false).put("errorCode", "")
         .put("lastError", "").put("lastDomStatus", "")
-        .put("lastTapResult", "").put("lastTapCoord", "").put("entryTags", "")
+        .put("lastTapResult", "").put("lastTapCoord", "").put("tapSkipReason", "none").put("entryTags", "")
         .put("iframeCount", 0).put("hasEntryBtn", false).put("hasAcquireBtn", false)
         .put("pageSnippet", "")
 
@@ -71,6 +71,10 @@ internal class WaterDiagnostics {
         fields.put("iframeCount", data.optInt("iframeCount").coerceIn(0, 10000))
         fields.put("hasEntryBtn", data.optBoolean("hasEntryBtn"))
         fields.put("hasAcquireBtn", data.optBoolean("hasAcquireBtn"))
+        val skipReason = data.optString("tapSkipReason")
+        if (skipReason in skipReasons) {
+            fields.put("tapSkipReason", skipReason)
+        }
         val tags = data.optString("entryTags").take(80).trimEnd('>', '+')
         if (tags.isNotEmpty() && tags.matches(safeTags)) {
             fields.put("entryTags", tags)
@@ -97,6 +101,9 @@ internal class WaterDiagnostics {
         val tapResults = setOf(
             "native_ok", "native_not_attached", "native_not_shown", "native_disabled",
             "native_zero_size", "native_oob", "native_down_rejected", "fallback",
+        )
+        val skipReasons = setOf(
+            "none", "disallowed", "cooldown", "zero_rect", "hit_null", "hit_overlay", "hit_other",
         )
         val safeCoord = Regex("^-?\\d+,-?\\d+/-?\\d+,-?\\d+->-?\\d+,-?\\d+$")
         val safeTags = Regex("^[A-Z]+(?:[>+][A-Z]+)*$")

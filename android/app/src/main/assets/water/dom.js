@@ -1,16 +1,38 @@
 // Each poll selects one target. Kotlin owns the retry budget and dispatches the tap.
 (function (action, allowEntry = true, allowAction = true, entryAttempt = 0) {
   if (!/^https?:$/.test(location.protocol)) return null;
-  const info = {iframeCount: 0, hasEntryBtn: false, hasAcquireBtn: false, pageSnippet: '', entryTags: ''};
+  const info = {
+    iframeCount: 0, hasEntryBtn: false, hasAcquireBtn: false,
+    pageSnippet: '', entryTags: '', tapSkipReason: 'none',
+  };
   const OTHER_MENU = /扫码用水|浴室拥挤度|账单查询/;
   const ICON_SELECTOR = 'a[href],button,[role=button],[onclick],img,svg,canvas,[class*=icon],[class*=img]';
   const END_CONFIRM_PATTERN = /^(确定|确认|确定结束|确认结束|继续结束|好的|是的)$/;
+  const ACQUIRE_PATTERN = /^(点击获取|获取用水码|获取水码|立即获取)$/;
   let menu = null;
 
   function isVisible(el, win) {
-    if (!el || !el.getClientRects().length || win.getComputedStyle(el).visibility !== 'visible') return false;
+    if (!el || !el.getClientRects().length) return false;
+    const style = win.getComputedStyle(el);
+    if (style.display === 'none' || style.visibility !== 'visible') return false;
+    if (parseFloat(style.opacity || '1') <= 0) return false;
     const rect = el.getBoundingClientRect();
-    return rect.width > 0 && rect.height > 0;
+    if (rect.width <= 0 || rect.height <= 0) return false;
+    const doc = el.ownerDocument;
+    if (el !== doc.body && el !== doc.documentElement &&
+        style.position !== 'fixed' && style.position !== 'sticky' && style.position !== 'contents' &&
+        el.offsetParent === null) {
+      return false;
+    }
+    let parent = el.parentElement;
+    while (parent && parent !== doc.documentElement) {
+      const pStyle = win.getComputedStyle(parent);
+      if (pStyle.display === 'none' || pStyle.visibility === 'hidden' || parseFloat(pStyle.opacity || '1') <= 0) {
+        return false;
+      }
+      parent = parent.parentElement;
+    }
+    return true;
   }
 
   function findLabel(body, pattern) {
@@ -20,21 +42,39 @@
       const el = candidates[i];
       const label = el.matches('input[type=button],input[type=submit]') ? el.value : el.textContent;
       if (!pattern.test((label || '').replace(/\s/g, '')) || !isVisible(el, win) ||
-          el.closest(':disabled,[aria-disabled=true],.disabled,[inert],[aria-hidden=true]')) continue;
+          el.closest('[hidden],:disabled,[aria-disabled=true],.disabled,[inert],[aria-hidden=true]')) continue;
       return el;
     }
     return null;
   }
 
-  function button(body, pattern) {
+  function resolveControl(el, body) {
     const win = body.ownerDocument.defaultView;
-    const el = findLabel(body, pattern);
-    if (!el) return null;
     let control = el.closest('button,a,[role=button],[onclick],input,label') || el;
     while (control && control !== body && win.getComputedStyle(control).pointerEvents === 'none') {
       control = control.parentElement;
     }
-    return control && control !== body && control.getClientRects().length ? control : null;
+    if (!control || control === body || !isVisible(control, win)) return null;
+    return control;
+  }
+
+  function button(body, pattern) {
+    const win = body.ownerDocument.defaultView;
+    const candidates = body.querySelectorAll('*');
+    let fallbackControl = null;
+    for (let i = candidates.length - 1; i >= 0; i--) {
+      const el = candidates[i];
+      const label = el.matches('input[type=button],input[type=submit]') ? el.value : el.textContent;
+      if (!pattern.test((label || '').replace(/\s/g, '')) || !isVisible(el, win) ||
+          el.closest('[hidden],:disabled,[aria-disabled=true],.disabled,[inert],[aria-hidden=true]')) continue;
+      const control = resolveControl(el, body);
+      if (!control) continue;
+      if (!fallbackControl) fallbackControl = control;
+      const rect = control.getBoundingClientRect();
+      const hit = body.ownerDocument.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+      if (hit && control.contains(hit)) return control;
+    }
+    return fallbackControl;
   }
 
   function findEntryTile(labelEl, body) {
@@ -183,28 +223,85 @@
     }
   }
 
+  function isBlockingOverlay(hit, control, win) {
+    if (!hit || control.contains(hit) || hit.contains(control)) return false;
+    const vw = win.innerWidth || hit.ownerDocument.documentElement.clientWidth || 0;
+    const vh = win.innerHeight || hit.ownerDocument.documentElement.clientHeight || 0;
+    if (vw <= 0 || vh <= 0) return false;
+    let el = hit;
+    while (el && el !== hit.ownerDocument.body && el !== hit.ownerDocument.documentElement) {
+      const style = win.getComputedStyle(el);
+      if (style.position === 'fixed' || style.position === 'absolute') {
+        const rect = el.getBoundingClientRect();
+        if (rect.width * rect.height >= vw * vh * 0.7 && !el.contains(control)) {
+          return true;
+        }
+      }
+      el = el.parentElement;
+    }
+    return false;
+  }
+
   function tap(control, kind, state = {}, options = {}) {
     const now = performance.now();
     const lock = window.__renaiWaterClick;
-    if (!(kind === 'entry' ? allowEntry : allowAction) ||
-        (lock && lock.kind === kind && now - lock.time < 1600)) return state;
+    if (!(kind === 'entry' ? allowEntry : allowAction)) {
+      info.tapSkipReason = 'disallowed';
+      return state;
+    }
+    if (lock && lock.kind === kind && now - lock.time < 1600) {
+      info.tapSkipReason = 'cooldown';
+      return state;
+    }
     const doc = control.ownerDocument;
     const win = doc.defaultView;
     control.scrollIntoView({block: 'nearest', inline: 'nearest'});
-    const rect = control.getBoundingClientRect();
-    if (!rect.width || !rect.height) return state;
+    let rect = control.getBoundingClientRect();
+    if (!rect.width || !rect.height) {
+      info.tapSkipReason = 'zero_rect';
+      return state;
+    }
+    const vv = window.visualViewport;
+    const vw = (vv && vv.width) || window.innerWidth || document.documentElement.clientWidth || 0;
+    const vh = (vv && vv.height) || window.innerHeight || document.documentElement.clientHeight || 0;
     let x = rect.left + rect.width / 2;
     let y = rect.top + rect.height / 2;
+    if (x < 0 || y < 0 || (vw > 0 && x >= vw) || (vh > 0 && y >= vh)) {
+      control.scrollIntoView({block: 'center', inline: 'center'});
+      rect = control.getBoundingClientRect();
+      if (!rect.width || !rect.height) {
+        info.tapSkipReason = 'zero_rect';
+        return state;
+      }
+      x = rect.left + rect.width / 2;
+      y = rect.top + rect.height / 2;
+    }
     const localX = x, localY = y;
     const hitRoot = options.hitRoot || control;
     const fallbackTargets = options.fallbackTargets || [control];
-    // Check each viewport including the parent page, so an overlay cannot receive the tap.
+    // Check each viewport including the parent page, so a blocking overlay cannot receive the tap.
     let target = control;
     let checkRoot = hitRoot;
+    let preferFallback = false;
     for (;;) {
       const owner = target.ownerDocument;
       const frame = owner.defaultView.frameElement;
-      if (!checkRoot.contains(owner.elementFromPoint(x, y))) return state;
+      const hit = owner.elementFromPoint(x, y);
+      if (!checkRoot.contains(hit)) {
+        if (hit && isBlockingOverlay(hit, checkRoot, owner.defaultView)) {
+          info.tapSkipReason = 'hit_overlay';
+          return state;
+        }
+        if (kind === 'entry') {
+          info.tapSkipReason = hit ? 'hit_other' : 'hit_null';
+          return state;
+        }
+        // For explicit user actions (acquire / reacquire / end), fall back to direct JS event dispatch
+        // when the WebView hit-test misses (e.g. offscreen/transformed hidden WebView or wrapper node).
+        info.tapSkipReason = hit ? 'hit_other' : 'hit_null';
+        preferFallback = true;
+        break;
+      }
       if (!frame) break;
       const bounds = frame.getBoundingClientRect();
       x += bounds.left + frame.clientLeft;
@@ -212,13 +309,10 @@
       target = frame;
       checkRoot = frame;
     }
-    const vv = window.visualViewport;
     if (vv) {
       x -= vv.offsetLeft || 0;
       y -= vv.offsetTop || 0;
     }
-    const vw = (vv && vv.width) || window.innerWidth || document.documentElement.clientWidth || 0;
-    const vh = (vv && vv.height) || window.innerHeight || document.documentElement.clientHeight || 0;
     window.__renaiWaterClick = {kind, time: now};
     // Dispatch once per candidate and let events bubble; stop immediately on navigation or DOM change.
     window.__renaiWaterFallback = expected => {
@@ -234,7 +328,9 @@
         confirmed: false,
       };
     }
-    return {...state, status: 'need_tap', kind, x, y, vw, vh, dpr: window.devicePixelRatio || 1};
+    const payload = {...state, status: 'need_tap', kind, x, y, vw, vh, dpr: window.devicePixelRatio || 1};
+    if (preferFallback) payload.preferFallback = true;
+    return payload;
   }
 
   function findEndConfirmButton(body, previous) {
@@ -291,7 +387,7 @@
     const snippet = text.slice(0, 160).replace(/[0-9０-９]/g, '#').replace(/[^\u4e00-\u9fff#\s]+/g, '…');
     const entryLabel = findLabel(body, /^用水码$/);
     const entry = entryLabel ? findEntryTarget(entryLabel, body) : null;
-    const acquire = button(body, /^(点击获取|获取用水码|获取水码|立即获取)$/);
+    const acquire = button(body, ACQUIRE_PATTERN);
     info.hasEntryBtn = info.hasEntryBtn || !!entry;
     info.hasAcquireBtn = info.hasAcquireBtn || !!acquire;
     if (entry && !info.entryTags) info.entryTags = tagSkeleton(entry.tile);
@@ -320,7 +416,8 @@
     }
     if (!info.pageSnippet || entry || acquire) info.pageSnippet = snippet;
     const detail = /我的用水码|预约码/.test(compact) ||
-      (/用水码/.test(compact + doc.title) && (acquire || /立即结束|重新获取/.test(compact)));
+      (/用水码/.test(compact + doc.title) && (acquire || /立即结束|重新获取/.test(compact))) ||
+      (action === 'acquire' && !entry && !!acquire);
     if (detail || insideDetail) {
       info.pageSnippet = snippet;
       const state = readDetail(body, text, compact, acquire);

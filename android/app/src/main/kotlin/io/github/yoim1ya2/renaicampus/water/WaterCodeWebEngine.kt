@@ -407,7 +407,7 @@ internal class WaterCodeWebEngine(
     private fun schedule() {
         cancelWork()
         // Complete manual actions before Flutter's 13 s fallback can show failure controls.
-        val delay = if (goal == "initial" || goal == "observe") SESSION_TIMEOUT_MS else 12_000L
+        val delay = if (goal == "initial" || goal == "idle" || goal == "observe") SESSION_TIMEOUT_MS else 12_000L
         handler.postDelayed(timeout, delay)
         handler.post(poll)
     }
@@ -548,7 +548,8 @@ internal class WaterCodeWebEngine(
         attempts.record(now)
         if (kind == "end") confirmUntil = now + END_CONFIRM_WINDOW_MS
         // Alternate methods instead of double-tapping a potentially slow page.
-        val forceFallback = attempts.count == 2
+        val preferFallback = data.optBoolean("preferFallback")
+        val forceFallback = attempts.count == 2 || preferFallback
         if (forceFallback || !nativeTap(view, data)) {
             if (forceFallback) {
                 val (_, _, coord) = resolveTapPoint(view, data)
@@ -600,7 +601,7 @@ internal class WaterCodeWebEngine(
                             data.optString("message").ifBlank { "请在原网页完成验证或查看用水码" },
                         )
                     }
-                    "ready", "ended" -> if (goal == "initial" || goal == "end" || goal == "observe") {
+                    "ready", "ended" -> if (goal == "initial" || goal == "idle" || goal == "end" || goal == "observe") {
                         return@evaluateJavascript finish("ready", data)
                     }
                     "active" -> if (goal != "end" && goal != "reacquire") {

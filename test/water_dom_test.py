@@ -83,6 +83,53 @@ class WaterDomTest(unittest.TestCase):
         self.assertEqual(self.poll("observe")["status"], "ready")
         self.tap("acquire", "acquire")
 
+    def test_standby_then_acquire_skips_hidden_spa_nodes(self):
+        self.page.set_content(
+            DETAIL
+            + """
+            <div style="display:none"><button id="hiddenAcquire1">点击获取</button></div>
+            <div style="visibility:hidden"><button id="hiddenAcquire2">点击获取</button></div>
+            <div style="opacity:0"><button id="hiddenAcquire3">点击获取</button></div>
+            <button style="display:none">重新获取</button>
+            <button style="opacity:0">立即结束</button>
+            <button id="realAcquire" onclick="window.acquired = (window.acquired || 0) + 1; document.body.insertAdjacentHTML('beforeend', '<p>041234</p><p>可用 9 次</p>')">点击获取</button>
+            <button style="width:0;height:0;overflow:hidden;padding:0;border:0">点击获取</button>
+            """
+        )
+        for standby_goal in ("initial", "idle", "observe"):
+            standby = self.poll(standby_goal, enter=False)
+            self.assertEqual(standby["status"], "ready")
+            self.assertTrue(standby["hasAcquireBtn"])
+        self.assertIsNone(self.page.evaluate("window.acquired || null"))
+        btn_box = self.page.locator("#realAcquire").bounding_box()
+        event = self.tap("acquire", action="acquire", enter=False)
+        self.assertAlmostEqual(event["x"], btn_box["x"] + btn_box["width"] / 2, delta=1)
+        self.assertAlmostEqual(event["y"], btn_box["y"] + btn_box["height"] / 2, delta=1)
+        self.assertEqual(self.page.evaluate("window.acquired"), 1)
+        active = self.poll("acquire", enter=False)
+        self.assertEqual((active["status"], active["prefix"], active["suffix"], active["remainingUses"]), ("active", "04", "1234", 9))
+
+    def test_acquire_offscreen_and_non_overlay_wrapper_fallback(self):
+        self.page.set_content(
+            DETAIL
+            + """
+            <div style="height:1400px"></div>
+            <div style="position:relative;height:48px">
+              <button id="realAcquire" style="width:160px;height:44px"
+                onclick="window.acquiredByFallback = true">点击获取</button>
+              <div style="position:absolute;inset:0;height:48px"></div>
+            </div>
+            """
+        )
+        standby = self.poll("idle", enter=False)
+        self.assertEqual(standby["status"], "ready")
+        self.assertTrue(standby["hasAcquireBtn"])
+        event = self.poll("acquire", enter=False)
+        self.assertEqual((event["status"], event["kind"]), ("need_tap", "acquire"))
+        self.assertTrue(event.get("preferFallback"))
+        self.page.evaluate("window.__renaiWaterFallback('acquire')")
+        self.assertTrue(self.page.evaluate("window.acquiredByFallback"))
+
     def test_mixed_layout_and_existing_code(self):
         self.page.set_content(DETAIL + """
             <section><span>0</span><span>5</span><div>8</div><span>7</span><span>6</span><span>4</span></section>
