@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:renai_campus/core/app_state.dart';
 import 'package:renai_campus/core/platform/external_app_launcher.dart';
+import 'package:renai_campus/core/ui/warm_glass_sheet.dart';
 import 'package:renai_campus/features/campus/campus_screen.dart';
 import 'package:renai_campus/features/campus/yixiaoyuan_shortcuts.dart';
 import 'package:renai_campus/features/schedule/today_screen.dart';
@@ -90,7 +91,7 @@ void main() {
           await tap(tester, label);
           expect(calls.last.method, 'launchPackage');
           expect(calls.last.arguments, {'packageName': yixiaoyuanPackageName});
-          expect(find.byType(BottomSheet), findsNothing);
+          expect(find.byType(WarmGlassSheet), findsNothing);
           expect(find.byType(SnackBar), findsNothing);
         }
         expect(calls, hasLength(2));
@@ -126,20 +127,15 @@ void main() {
       final launcher = _Launcher()..marketAvailable = available;
       await render(tester, YixiaoyuanShortcuts(launcher: launcher));
       await tap(tester, codes);
-      final sheet = tester.widget<BottomSheet>(find.byType(BottomSheet));
-      expect(sheet.backgroundColor, const Color(0xFFFCFBF8));
-      final border = sheet.shape! as RoundedRectangleBorder;
-      expect(border.side, const BorderSide(color: Color(0xFFE5E2D9)));
-      expect(
-        border.borderRadius,
-        const BorderRadius.vertical(top: Radius.circular(20)),
-      );
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(find.byType(WarmGlassSheet), findsOneWidget);
+      expect(find.byType(WarmGlassDragHandle), findsOneWidget);
       expect(find.text('未检测到易校园'), findsOneWidget);
       expect(find.text('付款码与宿舍电费需通过易校园使用'), findsOneWidget);
       expect(launcher.markets, isEmpty);
       await tap(tester, install);
       expect(launcher.markets, [yixiaoyuanPackageName]);
-      expect(find.byType(BottomSheet), findsNothing);
+      expect(find.byType(WarmGlassSheet), findsNothing);
       expect(find.text(manual), available ? findsNothing : findsOneWidget);
     });
   }
@@ -160,7 +156,7 @@ void main() {
       );
       await tap(tester, power);
       await tap(tester, '暂不安装');
-      expect(find.byType(BottomSheet), findsNothing);
+      expect(find.byType(WarmGlassSheet), findsNothing);
       expect(launcher.markets, isEmpty);
       expect(tester.takeException(), isNull);
     },
@@ -171,7 +167,7 @@ void main() {
     await render(tester, YixiaoyuanShortcuts(launcher: launcher));
     await tap(tester, power);
     expect(find.text('暂时无法打开易校园，请稍后重试'), findsOneWidget);
-    expect(find.byType(BottomSheet), findsNothing);
+    expect(find.byType(WarmGlassSheet), findsNothing);
     expect(launcher.markets, isEmpty);
   });
 

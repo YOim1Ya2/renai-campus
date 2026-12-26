@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/platform/external_app_launcher.dart';
 import '../../core/ui/actions.dart';
 import '../../core/ui/portal_widgets.dart';
+import '../../core/ui/warm_glass_sheet.dart';
 import '../../theme/palette.dart';
 
 class YixiaoyuanShortcuts extends StatefulWidget {
@@ -35,22 +36,10 @@ class _YixiaoyuanShortcutsState extends State<YixiaoyuanShortcuts> {
         case LaunchResult.failed:
           showMessage(context, '暂时无法打开易校园，请稍后重试');
         case LaunchResult.notInstalled:
-          final warm = isWarmToday(context);
-          final colors = Theme.of(context).colorScheme;
-          final install = await showModalBottomSheet<bool>(
+          final install = await showWarmGlassSheet<bool>(
             context: context,
-            backgroundColor: warm ? WarmPaper.card : colors.surface,
-            showDragHandle: false,
-            isScrollControlled: true,
-            useSafeArea: true,
-            shape: RoundedRectangleBorder(
-              side: warm
-                  ? const BorderSide(color: WarmPaper.border)
-                  : BorderSide.none,
-              borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(20),
-              ),
-            ),
+            barrierLabel: '关闭安装提示',
+            semanticLabel: '未检测到易校园',
             builder: (_) => const _InstallSheet(),
           );
           if (!mounted || install != true) return;
@@ -199,63 +188,60 @@ class _InstallSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final warm = isWarmToday(context);
     final colors = Theme.of(context).colorScheme;
+    final dark = colors.brightness == Brightness.dark;
+    final isDarkNeutral =
+        dark && HSLColor.fromColor(colors.primary).saturation < 0.15;
     final ink = warm ? WarmPaper.ink : colors.onSurface;
     final muted = warm ? WarmPaper.inkMuted : colors.onSurfaceVariant;
     final surface = warm ? WarmPaper.card : colors.surface;
-    return SafeArea(
-      top: false,
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(24, 12, 24, 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Center(
-              child: Container(
-                width: 36,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: warm
-                      ? WarmPaper.inkMuted.withValues(alpha: 0.35)
-                      : colors.outlineVariant,
-                  borderRadius: BorderRadius.circular(4),
-                ),
+    final primaryBg = isDarkNeutral
+        ? const Color(0xFF30302D)
+        : (warm ? WarmPaper.ink : colors.primary);
+    final primaryFg = isDarkNeutral
+        ? colors.onSurface
+        : (warm ? surface : colors.onPrimary);
+    final primarySide = isDarkNeutral
+        ? const BorderSide(color: Color(0x2BFFFFFF), width: 0.85)
+        : BorderSide.none;
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(24, 4, 24, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            '未检测到易校园',
+            style: TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.w600,
+              color: ink,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            '付款码与宿舍电费需通过易校园使用',
+            style: TextStyle(fontSize: 14, height: 1.5, color: muted),
+          ),
+          const SizedBox(height: 24),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: primaryBg,
+              foregroundColor: primaryFg,
+              side: primarySide,
+              minimumSize: const Size(0, 50),
+              shape: RoundedSuperellipseBorder(
+                borderRadius: BorderRadius.circular(18),
               ),
             ),
-            const SizedBox(height: 20),
-            Text(
-              '未检测到易校园',
-              style: TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.w600,
-                color: ink,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              '付款码与宿舍电费需通过易校园使用',
-              style: TextStyle(fontSize: 14, height: 1.5, color: muted),
-            ),
-            const SizedBox(height: 24),
-            FilledButton(
-              style: FilledButton.styleFrom(
-                backgroundColor: warm ? WarmPaper.ink : colors.primary,
-                foregroundColor: warm ? surface : colors.onPrimary,
-                minimumSize: const Size(0, 50),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(24),
-                ),
-              ),
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('前往应用商店下载'),
-            ),
-            const SizedBox(height: 4),
-            TextButton(
-              style: TextButton.styleFrom(foregroundColor: muted),
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('暂不安装'),
-            ),
-          ],
-        ),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('前往应用商店下载'),
+          ),
+          const SizedBox(height: 4),
+          TextButton(
+            style: TextButton.styleFrom(foregroundColor: muted),
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('暂不安装'),
+          ),
+        ],
       ),
     );
   }

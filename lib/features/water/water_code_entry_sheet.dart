@@ -3,15 +3,10 @@ part of 'water_code_page.dart';
 enum _EntryResult { saved, cleared }
 
 Future<_EntryResult?> _entry(BuildContext context, {bool editing = false}) =>
-    showModalBottomSheet<_EntryResult>(
+    showWarmGlassSheet<_EntryResult>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: false,
-      backgroundColor: _card,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-      ),
+      barrierLabel: '关闭用水码链接输入',
+      semanticLabel: '用水码',
       builder: (_) => WaterCodeEntrySheet(editing: editing),
     );
 
@@ -181,111 +176,99 @@ class _WaterCodeEntrySheetState extends State<WaterCodeEntrySheet>
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
-      top: false,
-      child: SingleChildScrollView(
-        padding: EdgeInsets.fromLTRB(
-          24,
-          10,
-          24,
-          24 + MediaQuery.viewInsetsOf(context).bottom,
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Center(
-              child: Container(
-                width: 36,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: _line,
-                  borderRadius: BorderRadius.circular(4),
-                ),
-              ),
+    final wc = _WaterColors.of(context);
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(24, 4, 24, 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            '用水码',
+            style: TextStyle(
+              color: wc.ink,
+              fontWeight: FontWeight.w700,
+              fontSize: 23,
             ),
-            const SizedBox(height: 22),
-            const Text(
-              '用水码',
-              style: TextStyle(
-                color: _ink,
-                fontWeight: FontWeight.w700,
-                fontSize: 23,
-              ),
-            ),
-            const SizedBox(height: 20),
-            DecoratedBox(
-              decoration: BoxDecoration(
-                color: const Color(0xfff2efe9),
+          ),
+          const SizedBox(height: 20),
+          DecoratedBox(
+            decoration: ShapeDecoration(
+              color: wc.groove,
+              shape: RoundedSuperellipseBorder(
                 borderRadius: BorderRadius.circular(16),
+                side: wc.dark
+                    ? const BorderSide(color: Color(0x14FFFFFF), width: 0.8)
+                    : BorderSide.none,
               ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _controller,
-                      keyboardType: TextInputType.url,
-                      autocorrect: false,
-                      enableSuggestions: false,
-                      enableIMEPersonalizedLearning: false,
-                      style: const TextStyle(color: _ink, fontSize: 15),
-                      onChanged: (_) {
-                        if (_error != null) setState(() => _error = null);
-                      },
-                      onSubmitted: (_) => _submit(),
-                      decoration: const InputDecoration(
-                        filled: false,
-                        border: InputBorder.none,
-                        enabledBorder: InputBorder.none,
-                        focusedBorder: InputBorder.none,
-                        contentPadding: EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 16,
-                        ),
-                        hintText: '粘贴水控链接',
-                        hintStyle: TextStyle(color: _soft),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _controller,
+                    keyboardType: TextInputType.url,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    enableIMEPersonalizedLearning: false,
+                    style: TextStyle(color: wc.ink, fontSize: 15),
+                    onChanged: (_) {
+                      if (_error != null) setState(() => _error = null);
+                    },
+                    onSubmitted: (_) => _submit(),
+                    decoration: InputDecoration(
+                      filled: false,
+                      border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 16,
                       ),
+                      hintText: '粘贴水控链接',
+                      hintStyle: TextStyle(color: wc.soft),
                     ),
                   ),
-                  TextButton(
-                    onPressed: _paste,
-                    child: const Text('粘贴', style: TextStyle(color: _blue)),
-                  ),
-                ],
+                ),
+                TextButton(
+                  onPressed: _paste,
+                  child: Text('粘贴', style: TextStyle(color: wc.accent)),
+                ),
+              ],
+            ),
+          ),
+          if (_error != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                _error!,
+                style: TextStyle(color: wc.warning, fontSize: 13),
               ),
             ),
-            if (_error != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text(
-                  _error!,
-                  style: const TextStyle(color: _warning, fontSize: 13),
-                ),
+          const SizedBox(height: 22),
+          _button(context, '保存并打开', _busy ? null : _submit),
+          const SizedBox(height: 12),
+          _button(context, '去易校园获取', () async {
+            if (!await _launchCampus() && mounted) {
+              setState(() => _error = '暂时无法打开易校园');
+            }
+          }, secondary: true),
+          const SizedBox(height: 12),
+          _button(
+            context,
+            '无障碍一键获取',
+            _busy ? null : _startCapture,
+            secondary: true,
+          ),
+          if (widget.editing)
+            TextButton(
+              onPressed: _busy ? null : () => _submit(clear: true),
+              child: Text(
+                '清除已存链接',
+                style: TextStyle(color: wc.sub, fontSize: 13),
               ),
-            const SizedBox(height: 22),
-            _button('保存并打开', _busy ? null : _submit),
-            const SizedBox(height: 12),
-            _button('去易校园获取', () async {
-              if (!await _launchCampus() && mounted) {
-                setState(() => _error = '暂时无法打开易校园');
-              }
-            }, secondary: true),
-            const SizedBox(height: 12),
-            _button(
-              '无障碍一键获取',
-              _busy ? null : _startCapture,
-              secondary: true,
             ),
-            if (widget.editing)
-              TextButton(
-                onPressed: _busy ? null : () => _submit(clear: true),
-                child: const Text(
-                  '清除已存链接',
-                  style: TextStyle(color: _sub, fontSize: 13),
-                ),
-              ),
-          ],
-        ),
+        ],
       ),
     );
   }

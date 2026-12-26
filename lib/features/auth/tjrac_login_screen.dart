@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -35,14 +36,28 @@ class _TjracLoginScreenState extends State<TjracLoginScreen> {
   bool _original = false;
   bool _busy = true;
   bool _compatible = false;
+  bool _isDark = false;
+  Color? _appliedBg;
   Timer? _timeout;
+
+  Color _paperFor(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    if (theme.brightness == Brightness.dark) {
+      return colors.surface.computeLuminance() < 0.08
+          ? colors.surface
+          : const Color(0xFF141413);
+    }
+    return colors.surface.computeLuminance() > 0.85
+        ? colors.surface
+        : const Color(0xFFF6F5F0);
+  }
 
   @override
   void initState() {
     super.initState();
     _web = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..setBackgroundColor(_paper)
       ..setNavigationDelegate(
         NavigationDelegate(
           onPageStarted: (_) => _start(),
@@ -56,6 +71,31 @@ class _TjracLoginScreenState extends State<TjracLoginScreen> {
         ),
       );
     _prepareWebView();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final bg = _paperFor(context);
+    final themeChanged = _appliedBg != null && _isDark != dark;
+    _isDark = dark;
+    if (_appliedBg != bg) {
+      _appliedBg = bg;
+      unawaited(_web.setBackgroundColor(bg));
+    }
+    if (themeChanged && _webReady && !_original && _compatible) {
+      unawaited(_reapplyStyle());
+    }
+  }
+
+  Future<void> _reapplyStyle() async {
+    try {
+      await _web.runJavaScript(LoginPageStyle.restore);
+      await _setMode(false);
+    } catch (_) {
+      _fallback();
+    }
   }
 
   Future<void> _prepareWebView() async {
@@ -142,7 +182,9 @@ class _TjracLoginScreenState extends State<TjracLoginScreen> {
     try {
       final result = await _web
           .runJavaScriptReturningResult(
-            original ? LoginPageStyle.restore : LoginPageStyle.apply,
+            original
+                ? LoginPageStyle.restore
+                : LoginPageStyle.script(dark: _isDark),
           )
           .timeout(const Duration(seconds: 3));
       if (!mounted || generation != _generation) return;
@@ -181,12 +223,52 @@ class _TjracLoginScreenState extends State<TjracLoginScreen> {
   );
 }
 
-const _paper = Color(0xFFF6F5F0);
-const _ink = Color(0xFF181816);
-const _muted = Color(0xFF6E6C66);
 const _duration = Duration(milliseconds: 220);
 
-class LoginView extends StatelessWidget {
+class _LoginColors {
+  const _LoginColors({
+    required this.dark,
+    required this.paper,
+    required this.ink,
+    required this.muted,
+  });
+
+  final bool dark;
+  final Color paper;
+  final Color ink;
+  final Color muted;
+
+  factory _LoginColors.of(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
+    if (dark) {
+      final paper = colors.surface.computeLuminance() < 0.08
+          ? colors.surface
+          : const Color(0xFF141413);
+      return _LoginColors(
+        dark: true,
+        paper: paper,
+        ink: colors.onSurface.computeLuminance() > 0.5
+            ? colors.onSurface
+            : const Color(0xFFF5F4EF),
+        muted: colors.onSurfaceVariant.computeLuminance() > 0.2
+            ? colors.onSurfaceVariant
+            : const Color(0xFF9E9B94),
+      );
+    }
+    return _LoginColors(
+      dark: false,
+      paper: colors.surface.computeLuminance() > 0.85
+          ? colors.surface
+          : const Color(0xFFF6F5F0),
+      ink: const Color(0xFF181816),
+      muted: const Color(0xFF6E6C66),
+    );
+  }
+}
+
+class LoginView extends StatefulWidget {
   const LoginView({
     super.key,
     this.showBack = false,
@@ -207,174 +289,330 @@ class LoginView extends StatelessWidget {
   final Widget portal;
 
   @override
+  State<LoginView> createState() => _LoginViewState();
+}
+
+class _LoginViewState extends State<LoginView>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _collapseCtrl = AnimationController(
+    vsync: this,
+    duration: _duration,
+  );
+  late final CurvedAnimation _collapseCurve = CurvedAnimation(
+    parent: _collapseCtrl,
+    curve: Curves.easeOutCubic,
+    reverseCurve: Curves.easeOutCubic,
+  );
+  late final Animation<double> _headerOpacity = ReverseAnimation(
+    _collapseCurve,
+  );
+  bool _initialized = false;
+  bool _collapsed = false;
+
+  @override
+  void dispose() {
+    _collapseCurve.dispose();
+    _collapseCtrl.dispose();
+    super.dispose();
+  }
+
+  void _syncCollapse(bool target, {required bool reduced}) {
+    if (!_initialized) {
+      _initialized = true;
+      _collapsed = target;
+      _collapseCtrl.value = target ? 1.0 : 0.0;
+      return;
+    }
+    if (_collapsed == target) return;
+    _collapsed = target;
+    if (reduced) {
+      _collapseCtrl.value = target ? 1.0 : 0.0;
+    } else if (target) {
+      _collapseCtrl.forward();
+    } else {
+      _collapseCtrl.reverse();
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final typing = MediaQuery.viewInsetsOf(context).bottom > 0;
-    final collapse =
-        typing || original || MediaQuery.sizeOf(context).height < 520;
+    final lc = _LoginColors.of(context);
+    final viewInsetsBottom = MediaQuery.viewInsetsOf(context).bottom;
+    final screenHeight = MediaQuery.sizeOf(context).height;
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    final typing = viewInsetsBottom > 0;
+    final showBottomBar = !typing || screenHeight > 500;
+    final showNotice =
+        widget.original && !widget.canSwitch && !widget.loading && !typing;
     final switchButton = TextButton(
-      onPressed: loading ? null : onSwitch,
-      style: TextButton.styleFrom(foregroundColor: _muted),
-      child: Text(original ? '返回精简登录' : '切换网页登录'),
+      onPressed: widget.loading ? null : widget.onSwitch,
+      style: TextButton.styleFrom(foregroundColor: lc.muted),
+      child: Text(widget.original ? '返回精简登录' : '切换网页登录'),
     );
 
-    return Scaffold(
-      backgroundColor: _paper,
-      resizeToAvoidBottomInset: true,
-      body: SafeArea(
-        child: Column(
-          children: [
-            SizedBox(
-              height: 48,
-              child: Row(
-                children: [
-                  if (showBack)
-                    const BackButton(color: _ink)
-                  else
-                    const SizedBox(width: 24),
-                  const Expanded(
-                    child: Text(
-                      '天津仁爱学院 · 教务登录',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: _muted, fontSize: 13),
-                    ),
-                  ),
-                  if (original && canSwitch) switchButton,
-                ],
+    final bottomBar = Wrap(
+      alignment: WrapAlignment.center,
+      children: [
+        if (!widget.original && widget.canSwitch) switchButton,
+        TextButton(
+          key: const ValueKey('manual_login_sync'),
+          onPressed: widget.onSync,
+          style: TextButton.styleFrom(foregroundColor: lc.muted),
+          child: const Text('已登录？点此手动同步', style: TextStyle(fontSize: 12)),
+        ),
+      ],
+    );
+
+    final portalLayer = Stack(
+      fit: StackFit.expand,
+      children: [
+        widget.portal,
+        if (widget.loading)
+          ColoredBox(
+            color: lc.paper,
+            child: Center(
+              child: SizedBox.square(
+                dimension: 24,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: lc.ink,
+                ),
               ),
             ),
-            if (original && !canSwitch && !loading && !typing)
-              const Text(
-                '已切换到原网页，请按页面提示操作',
-                style: TextStyle(color: _muted, fontSize: 12),
-              )
-            else
-              const SizedBox.shrink(),
-            Expanded(
-              child: LayoutBuilder(
-                builder: (context, bounds) {
-                  final height = (bounds.maxHeight - 325).clamp(0.0, 370.0);
-                  return Column(
-                    children: [
-                      // Bound even the first animation frame on a short viewport.
-                      if (bounds.maxHeight >= 250)
-                        ConstrainedBox(
-                          constraints: BoxConstraints(
-                            maxHeight: bounds.maxHeight - 130,
+          ),
+      ],
+    );
+
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: lc.dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+      child: Scaffold(
+        backgroundColor: lc.paper,
+        // Keep the root viewport height stable during IME animations so the
+        // native Android WebView and AsciiDitherHeader never reallocate or
+        // repaint on every keyboard frame.
+        resizeToAvoidBottomInset: false,
+        body: SafeArea(
+          child: Column(
+            children: [
+              SizedBox(
+                height: 48,
+                child: Row(
+                  children: [
+                    if (widget.showBack)
+                      BackButton(color: lc.ink)
+                    else
+                      const SizedBox(width: 24),
+                    Expanded(
+                      child: Text(
+                        '天津仁爱学院 · 教务登录',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: lc.muted, fontSize: 13),
+                      ),
+                    ),
+                    if (widget.original && widget.canSwitch) switchButton,
+                  ],
+                ),
+              ),
+              if (showNotice)
+                Text(
+                  '已切换到原网页，请按页面提示操作',
+                  style: TextStyle(color: lc.muted, fontSize: 12),
+                )
+              else
+                const SizedBox.shrink(),
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (context, bounds) {
+                    const bottomBarHeight = 48.0;
+                    final fullWithoutKeyboard = math.max(
+                      0.0,
+                      bounds.maxHeight - bottomBarHeight,
+                    );
+                    final expandedHeaderHeight =
+                        (fullWithoutKeyboard - 325.0).clamp(0.0, 370.0);
+                    final hasHeader =
+                        fullWithoutKeyboard >= 250.0 &&
+                        expandedHeaderHeight >= 120.0;
+                    final headerHeight = hasHeader ? expandedHeaderHeight : 0.0;
+                    final collapse =
+                        typing ||
+                        widget.original ||
+                        screenHeight < 520 ||
+                        !hasHeader;
+                    _syncCollapse(collapse, reduced: reduced);
+
+                    final availableAboveKeyboard = math.max(
+                      0.0,
+                      bounds.maxHeight -
+                          viewInsetsBottom -
+                          (showBottomBar ? bottomBarHeight : 0.0),
+                    );
+                    final basePortalHeight = math.max(
+                      0.0,
+                      fullWithoutKeyboard - headerHeight,
+                    );
+                    final double portalHeight;
+                    if (widget.original) {
+                      portalHeight = availableAboveKeyboard;
+                    } else if (typing) {
+                      portalHeight = math.min(
+                        basePortalHeight,
+                        availableAboveKeyboard,
+                      );
+                    } else {
+                      portalHeight = basePortalHeight;
+                    }
+
+                    final headerChild = hasHeader
+                        ? RepaintBoundary(
+                            child: _LoginHeaderContent(
+                              height: headerHeight,
+                              ink: lc.ink,
+                              muted: lc.muted,
+                              animateArtwork: !collapse,
+                            ),
+                          )
+                        : null;
+
+                    return ClipRect(
+                      child: Stack(
+                        children: [
+                          Positioned.fill(
+                            child: CustomSingleChildLayout(
+                              delegate: _SlideYLayoutDelegate(
+                                animation: _collapseCurve,
+                                childHeight: portalHeight,
+                                startY: headerHeight,
+                                endY: 0.0,
+                              ),
+                              child: portalLayer,
+                            ),
                           ),
-                          child: _LoginHeader(
-                            hidden: collapse || height < 120,
-                            height: height,
-                          ),
-                        )
-                      else
-                        const SizedBox.shrink(),
-                      Expanded(
-                        child: Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            portal,
-                            if (loading)
-                              const ColoredBox(
-                                color: _paper,
-                                child: Center(
-                                  child: SizedBox.square(
-                                    dimension: 24,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: _ink,
-                                    ),
+                          if (headerChild != null)
+                            Positioned.fill(
+                              child: CustomSingleChildLayout(
+                                delegate: _SlideYLayoutDelegate(
+                                  animation: _collapseCurve,
+                                  childHeight: headerHeight,
+                                  startY: 0.0,
+                                  endY: -headerHeight,
+                                ),
+                                child: IgnorePointer(
+                                  ignoring: collapse,
+                                  child: FadeTransition(
+                                    opacity: _headerOpacity,
+                                    child: headerChild,
                                   ),
                                 ),
                               ),
-                          ],
-                        ),
+                            ),
+                          if (showBottomBar)
+                            Positioned(
+                              left: 0,
+                              right: 0,
+                              bottom: viewInsetsBottom,
+                              child: bottomBar,
+                            ),
+                        ],
                       ),
-                    ],
-                  );
-                },
+                    );
+                  },
+                ),
               ),
-            ),
-            if (!typing || MediaQuery.sizeOf(context).height > 500)
-              Wrap(
-                alignment: WrapAlignment.center,
-                children: [
-                  if (!original && canSwitch) switchButton,
-                  TextButton(
-                    key: const ValueKey('manual_login_sync'),
-                    onPressed: onSync,
-                    style: TextButton.styleFrom(foregroundColor: _muted),
-                    child: const Text(
-                      '已登录？点此手动同步',
-                      style: TextStyle(fontSize: 12),
-                    ),
-                  ),
-                ],
-              ),
-          ],
+            ],
+          ),
         ),
       ),
     );
   }
 }
 
-class _LoginHeader extends StatelessWidget {
-  const _LoginHeader({required this.hidden, required this.height});
-  final bool hidden;
-  final double height;
+class _SlideYLayoutDelegate extends SingleChildLayoutDelegate {
+  _SlideYLayoutDelegate({
+    required this.animation,
+    required this.childHeight,
+    required this.startY,
+    required this.endY,
+  }) : super(relayout: animation);
+
+  final Animation<double> animation;
+  final double childHeight;
+  final double startY;
+  final double endY;
 
   @override
-  Widget build(BuildContext context) => AnimatedSize(
-    duration: _duration,
-    curve: Curves.easeOutCubic,
-    alignment: Alignment.topCenter,
-    child: AnimatedOpacity(
-      opacity: hidden ? 0 : 1,
-      duration: _duration,
-      curve: Curves.easeOutCubic,
-      child: Align(
-        heightFactor: hidden ? 0 : 1,
-        alignment: Alignment.topCenter,
-        child: SizedBox(
-          height: height.clamp(120.0, 370.0),
-          width: double.infinity,
-          child: TickerMode(
-            enabled: !hidden,
-            child: const Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(child: AsciiDitherHeader()),
-                Padding(
-                  padding: EdgeInsets.fromLTRB(24, 4, 24, 12),
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerLeft,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '仁爱校园',
-                          style: TextStyle(
-                            color: _ink,
-                            fontFamily: 'serif',
-                            fontSize: 34,
-                            fontWeight: FontWeight.w700,
-                            height: 1.25,
-                          ),
-                        ),
-                        SizedBox(height: 4),
-                        Text(
-                          '使用教务系统账号登录',
-                          style: TextStyle(fontSize: 15, color: _muted),
-                        ),
-                      ],
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+      BoxConstraints.tightFor(
+        width: constraints.maxWidth,
+        height: childHeight,
+      );
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) {
+    final t = animation.value;
+    return Offset(0, startY + (endY - startY) * t);
+  }
+
+  @override
+  bool shouldRelayout(_SlideYLayoutDelegate oldDelegate) =>
+      oldDelegate.animation != animation ||
+      oldDelegate.childHeight != childHeight ||
+      oldDelegate.startY != startY ||
+      oldDelegate.endY != endY;
+}
+
+class _LoginHeaderContent extends StatelessWidget {
+  const _LoginHeaderContent({
+    required this.height,
+    required this.ink,
+    required this.muted,
+    required this.animateArtwork,
+  });
+
+  final double height;
+  final Color ink;
+  final Color muted;
+  final bool animateArtwork;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: height,
+    width: double.infinity,
+    child: TickerMode(
+      enabled: animateArtwork,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Expanded(child: AsciiDitherHeader()),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 4, 24, 12),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '仁爱校园',
+                    style: TextStyle(
+                      color: ink,
+                      fontFamily: 'serif',
+                      fontSize: 34,
+                      fontWeight: FontWeight.w700,
+                      height: 1.25,
                     ),
                   ),
-                ),
-              ],
+                  const SizedBox(height: 4),
+                  Text(
+                    '使用教务系统账号登录',
+                    style: TextStyle(fontSize: 15, color: muted),
+                  ),
+                ],
+              ),
             ),
           ),
-        ),
+        ],
       ),
     ),
   );

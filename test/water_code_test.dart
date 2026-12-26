@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:renai_campus/app.dart';
 import 'package:renai_campus/core/app_state.dart';
 import 'package:renai_campus/core/platform/external_app_launcher.dart';
+import 'package:renai_campus/core/ui/warm_glass_sheet.dart';
 import 'package:renai_campus/features/water/water_code.dart';
 import 'package:renai_campus/features/water/water_code_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -325,20 +326,12 @@ void main() {
       await home(t);
       await t.pumpAndSettle();
       expect(find.byType(WaterCodeEntrySheet), findsOneWidget);
-      final sheet = t.widget<BottomSheet>(find.byType(BottomSheet));
-      expect(sheet.showDragHandle, isFalse);
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(find.byType(WarmGlassSheet), findsOneWidget);
       expect(
         find.descendant(
-          of: find.byType(WaterCodeEntrySheet),
-          matching: find.byWidgetPredicate((widget) {
-            if (widget is! Container) return false;
-            final box = widget.constraints;
-            return box != null &&
-                box.minWidth == 36 &&
-                box.maxWidth == 36 &&
-                box.minHeight == 4 &&
-                box.maxHeight == 4;
-          }),
+          of: find.byType(WarmGlassSheet),
+          matching: find.byType(WarmGlassDragHandle),
         ),
         findsOneWidget,
       );
@@ -408,13 +401,13 @@ void main() {
       expect(find.text('用水码'), findsNothing);
       await send(t, _active(cooldown: 39));
       final prefix = find.text(_digits(0).substring(0, 2));
-      expect(t.widget<Text>(prefix).style!.color, const Color(0xff2a7bf6));
+      expect(t.widget<Text>(prefix).style!.color, const Color(0xff356ac3));
       Text slot(int i) => t.widget<Text>(find.byKey(ValueKey('water-slot-$i')));
       for (final elapsed in [0, 260, 160, 160, 160].asMap().entries) {
         await t.pump(Duration(milliseconds: elapsed.value));
         for (var i = 0; i < 4; i++) {
           expect(slot(i).data, matches(RegExp(r'^\d$')));
-          expect(slot(i).style!.color, const Color(0xff2a7bf6));
+          expect(slot(i).style!.color, const Color(0xff356ac3));
           if (i < elapsed.key) expect(slot(i).data, _digits(0)[i + 2]);
         }
       }
@@ -446,14 +439,14 @@ void main() {
           .ancestor(of: toastFinder, matching: find.byType(DecoratedBox))
           .first;
       final toastDecoration =
-          t.widget<DecoratedBox>(toastGlass).decoration as BoxDecoration;
+          t.widget<DecoratedBox>(toastGlass).decoration as ShapeDecoration;
       expect(
         toastDecoration.color,
-        const Color(0xff1b1a18).withValues(alpha: .85),
+        const Color(0xff1b1a18).withValues(alpha: .88),
       );
       final effectiveBg = Color.alphaBlend(
         toastDecoration.color!,
-        const Color(0xfff7f5f0),
+        const Color(0xfff6f5f0),
       );
       final fgLum = toastText.style!.color!.computeLuminance();
       final bgLum = effectiveBg.computeLuminance();
@@ -517,7 +510,7 @@ void main() {
       final button = t.widget<FilledButton>(find.byType(FilledButton));
       expect(
         button.style!.backgroundColor!.resolve({}),
-        const Color(0xff2a7bf6),
+        const Color(0xff356ac3),
       );
       await t.tap(find.text('获取用水码'));
       await t.pump();
@@ -583,4 +576,63 @@ void main() {
       expect(t.takeException(), isNull);
     },
   );
+
+  testWidgets('dark theme adapts page, digits, primary button, and entry sheet', (
+    t,
+  ) async {
+    await t.pumpWidget(
+      MaterialApp(
+        theme: ThemeData.dark(useMaterial3: true),
+        home: const WaterCodePage(),
+      ),
+    );
+    await t.pump();
+    final scaffold = t.widget<Scaffold>(find.byType(Scaffold));
+    expect(scaffold.backgroundColor!.computeLuminance(), lessThan(0.08));
+    await send(t, _active());
+    final slot0 = t.widget<Text>(find.byKey(const ValueKey('water-slot-0')));
+    expect(slot0.style!.color, const Color(0xFF5B9BFF));
+    final primaryBtn = t.widget<FilledButton>(
+      find.widgetWithText(FilledButton, '重新获取'),
+    );
+    expect(
+      primaryBtn.style!.backgroundColor!.resolve({}),
+      const Color(0xFF23334B),
+    );
+    await t.tap(find.text('立即结束'));
+    await send(t, {..._active(), 'status': 'ready'});
+    await t.pumpAndSettle();
+    await menu(t);
+    await t.tap(find.text('更换链接'));
+    await t.pumpAndSettle();
+    expect(find.byType(WarmGlassSheet), findsOneWidget);
+    expect(find.byType(WaterCodeEntrySheet), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('water code entry sheet keeps TextField focus across IME inset changes', (
+    t,
+  ) async {
+    await home(t);
+    await t.pumpAndSettle();
+    final sheetFinder = find.byType(WaterCodeEntrySheet);
+    final fieldFinder = find.byType(TextField);
+    expect(sheetFinder, findsOneWidget);
+    final sheetElement = t.element(sheetFinder);
+    await t.tap(fieldFinder);
+    await t.pump();
+    final editable = t.state<EditableTextState>(find.byType(EditableText));
+    expect(editable.widget.focusNode.hasFocus, isTrue);
+
+    // Simulate gradual Android soft keyboard animation from 0 -> 60 -> 300 -> 0.
+    for (final bottom in [60.0, 180.0, 300.0, 0.0]) {
+      t.view.viewInsets = FakeViewPadding(bottom: bottom);
+      await t.pump();
+      expect(t.element(sheetFinder), same(sheetElement));
+      expect(editable.widget.focusNode.hasFocus, isTrue);
+    }
+    t.view.resetViewInsets();
+    await t.pumpAndSettle();
+    expect(t.takeException(), isNull);
+  });
 }

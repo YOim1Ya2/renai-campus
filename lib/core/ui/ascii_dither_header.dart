@@ -2,7 +2,8 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter/widgets.dart';
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart';
 
 /// Decorative only. The parent supplies the available width and height.
 class AsciiDitherHeader extends StatefulWidget {
@@ -14,14 +15,18 @@ class AsciiDitherHeader extends StatefulWidget {
 
 const _period = 14;
 const _frames = _period * 15;
-const _paper = Color(0xFFF6F5F0);
-const _ink = Color(0xFF181816);
-const _stone = Color(0xFF6E6C66);
+const _defaultLightPaper = Color(0xFFF6F5F0);
+const _defaultLightInk = Color(0xFF181816);
+const _defaultLightStone = Color(0xFF6E6C66);
+const _defaultDarkPaper = Color(0xFF141413);
+const _defaultDarkInk = Color(0xFFEAE6DC);
+const _defaultDarkStone = Color(0xFF8F8A80);
 
 class _AsciiDitherHeaderState extends State<AsciiDitherHeader>
     with SingleTickerProviderStateMixin {
   final _frame = ValueNotifier<int>(0);
-  late final _mountains = _MountainPainter(_frame);
+  final _paletteVersion = ValueNotifier<int>(0);
+  late final _mountains = _MountainPainter(_frame, _paletteVersion);
   late final AnimationController _clock =
       AnimationController(
         vsync: this,
@@ -34,6 +39,22 @@ class _AsciiDitherHeaderState extends State<AsciiDitherHeader>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
+    final paper = dark
+        ? (colors.surface.computeLuminance() < 0.08
+              ? colors.surface
+              : _defaultDarkPaper)
+        : (colors.surface.computeLuminance() > 0.85
+              ? colors.surface
+              : _defaultLightPaper);
+    final ink = dark ? _defaultDarkInk : _defaultLightInk;
+    final stone = dark ? _defaultDarkStone : _defaultLightStone;
+    if (_mountains.updatePalette(paper: paper, ink: ink, stone: stone)) {
+      _paletteVersion.value++;
+    }
+
     if (MediaQuery.disableAnimationsOf(context) ||
         !TickerMode.valuesOf(context).enabled) {
       _clock.stop();
@@ -46,6 +67,7 @@ class _AsciiDitherHeaderState extends State<AsciiDitherHeader>
   void dispose() {
     _clock.dispose();
     _mountains.dispose();
+    _paletteVersion.dispose();
     _frame.dispose();
     super.dispose();
   }
@@ -57,44 +79,88 @@ class _AsciiDitherHeaderState extends State<AsciiDitherHeader>
 }
 
 class _MountainPainter extends CustomPainter {
-  _MountainPainter(this.frame) : super(repaint: frame);
+  _MountainPainter(this.frame, this.paletteVersion)
+    : super(repaint: Listenable.merge([frame, paletteVersion])) {
+    _rebuildLetters();
+  }
 
   final ValueNotifier<int> frame;
+  final ValueNotifier<int> paletteVersion;
   static const _ramp = ' ·.:-=+*#';
   static const _bayer = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
-  static const _fade = LinearGradient(
+
+  Color _paper = _defaultLightPaper;
+  Color _ink = _defaultLightInk;
+  Color _stone = _defaultLightStone;
+  LinearGradient _fade = _buildFade(_defaultLightPaper);
+  List<ui.Paragraph> _letters = const [];
+
+  static LinearGradient _buildFade(Color paper) => LinearGradient(
     begin: Alignment.topCenter,
     end: Alignment.bottomCenter,
-    colors: [Color(0x00F6F5F0), Color(0x77F6F5F0), _paper],
-    stops: [0.64, 0.81, 1],
+    colors: [
+      paper.withValues(alpha: 0.0),
+      paper.withValues(alpha: 0x77 / 255.0),
+      paper,
+    ],
+    stops: const [0.64, 0.81, 1],
   );
 
-  // Lay out each mark once. Cache both ink weights across animation frames.
-  final _letters = [
-    for (final color in [const Color(0xD26E6C66), const Color(0xEC181816)])
-      for (final mark in _ramp.split(''))
-        (ui.ParagraphBuilder(
-                ui.ParagraphStyle(
-                  fontFamily: 'monospace',
-                  fontSize: 8.6,
-                  height: 1,
-                  textAlign: TextAlign.center,
-                ),
-              )
-              ..pushStyle(ui.TextStyle(color: color))
-              ..addText(mark))
-            .build()
-          ..layout(const ui.ParagraphConstraints(width: 8)),
-  ];
+  bool updatePalette({
+    required Color paper,
+    required Color ink,
+    required Color stone,
+  }) {
+    if (_paper == paper && _ink == ink && _stone == stone) return false;
+    _paper = paper;
+    _ink = ink;
+    _stone = stone;
+    _fade = _buildFade(paper);
+    _lastFadeSize = Size.zero;
+    _disposeLetters();
+    _rebuildLetters();
+    return true;
+  }
 
-  void dispose() {
+  // Lay out each mark once. Cache both ink weights across animation frames.
+  void _rebuildLetters() {
+    _letters = [
+      for (final color in [
+        _stone.withValues(alpha: 0xD2 / 255.0),
+        _ink.withValues(alpha: 0xEC / 255.0),
+      ])
+        for (final mark in _ramp.split(''))
+          (ui.ParagraphBuilder(
+                  ui.ParagraphStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 8.6,
+                    height: 1,
+                    textAlign: TextAlign.center,
+                  ),
+                )
+                ..pushStyle(ui.TextStyle(color: color))
+                ..addText(mark))
+              .build()
+            ..layout(const ui.ParagraphConstraints(width: 8)),
+    ];
+  }
+
+  void _disposeLetters() {
     for (final paragraph in _letters) {
       paragraph.dispose();
     }
+    _letters = const [];
+  }
+
+  void dispose() {
+    _disposeLetters();
   }
 
   final _dotPaint = Paint()..strokeCap = StrokeCap.round;
+  final _fadePaint = Paint();
+  Size _lastFadeSize = Size.zero;
   Float32List _dots = Float32List(0);
+  Float32List _ridges = Float32List(0);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -107,30 +173,40 @@ class _MountainPainter extends CustomPainter {
     // Nine dots per character cell, with two coordinates per dot.
     final capacity = columns * rows * 18;
     if (_dots.length < capacity) _dots = Float32List(capacity);
+    final ridgeCapacity = columns * 5;
+    if (_ridges.length < ridgeCapacity) _ridges = Float32List(ridgeCapacity);
     canvas.save();
     canvas.clipRect(bounds);
     canvas.drawColor(_paper, BlendMode.src);
 
-    // Calculate each contour once per column. Stop at the next ridge so
-    // characters from two overlapping layers never occupy the same cell.
-    final ridges = List.generate(columns, (col) {
-      final u = (col + .5) * step / size.width * 2 * math.pi;
-      return [
-        .265 +
-            .078 * math.cos(1.96 * u + .32 * math.sin(phase)) +
-            .036 * math.sin(u + .25 * math.cos(phase)),
-        .329 -
-            .054 * math.cos(1.32 * u - .65 + .42 * math.cos(phase + 1)) +
-            .023 * math.sin(3.1 * u + phase),
-        .452 -
-            .103 * math.cos(1.20 * u - .45 + .42 * math.sin(phase + 2)) +
-            .026 * math.sin(2.65 * u - phase),
-        .718 -
-            .116 * math.cos(1.22 * u - .26 + .33 * math.cos(phase)) -
-            .035 * math.cos(.7 * u + phase),
-        1.0,
-      ];
-    });
+    // Calculate each contour once per column into a flat reusable buffer.
+    // Stop at the next ridge so overlapping layers never occupy the same cell.
+    final sinPhase = math.sin(phase);
+    final cosPhase = math.cos(phase);
+    final cosPhase1 = math.cos(phase + 1);
+    final sinPhase2 = math.sin(phase + 2);
+    final invWidthTwoPi = step / size.width * 2 * math.pi;
+    for (var col = 0; col < columns; col++) {
+      final u = (col + .5) * invWidthTwoPi;
+      final base = col * 5;
+      _ridges[base] =
+          .265 +
+          .078 * math.cos(1.96 * u + .32 * sinPhase) +
+          .036 * math.sin(u + .25 * cosPhase);
+      _ridges[base + 1] =
+          .329 -
+          .054 * math.cos(1.32 * u - .65 + .42 * cosPhase1) +
+          .023 * math.sin(3.1 * u + phase);
+      _ridges[base + 2] =
+          .452 -
+          .103 * math.cos(1.20 * u - .45 + .42 * sinPhase2) +
+          .026 * math.sin(2.65 * u - phase);
+      _ridges[base + 3] =
+          .718 -
+          .116 * math.cos(1.22 * u - .26 + .33 * cosPhase) -
+          .035 * math.cos(.7 * u + phase);
+      _ridges[base + 4] = 1.0;
+    }
 
     for (var layer = 0; layer < 4; layer++) {
       var count = 0;
@@ -138,9 +214,10 @@ class _MountainPainter extends CustomPainter {
       final thickness = size.height * const [.225, .195, .24, .29][layer];
       for (var col = 0; col < columns; col++) {
         final x = col * step;
-        final ridge = size.height * ridges[col][layer];
+        final ridgeIdx = col * 5 + layer;
+        final ridge = size.height * _ridges[ridgeIdx];
         final start = (ridge / step).round();
-        final limit = size.height * ridges[col][layer + 1];
+        final limit = size.height * _ridges[ridgeIdx + 1];
         final end = (math.min(ridge + thickness, limit) / step).round();
         for (var row = start; row < end; row++) {
           final y = row * step;
@@ -190,7 +267,11 @@ class _MountainPainter extends CustomPainter {
         _dotPaint,
       );
     }
-    canvas.drawRect(bounds, Paint()..shader = _fade.createShader(bounds));
+    if (_lastFadeSize != size) {
+      _lastFadeSize = size;
+      _fadePaint.shader = _fade.createShader(bounds);
+    }
+    canvas.drawRect(bounds, _fadePaint);
     canvas.restore();
   }
 

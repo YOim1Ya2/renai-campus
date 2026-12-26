@@ -311,12 +311,17 @@ class _WeekGrid extends StatelessWidget {
       key: const ValueKey('schedule-grid'),
       builder: (context, bounds) {
         final dayWidth = (bounds.maxWidth - _axisWidth) / 7;
-        return SingleChildScrollView(
-          primary: false,
-          physics: const BouncingScrollPhysics(
-            parent: AlwaysScrollableScrollPhysics(),
-          ),
-          padding: EdgeInsets.only(bottom: bottom),
+        return WarmScrollEdgeFade(
+          top: false,
+          bottom: true,
+          bottomHeight: math.max(28.0, MediaQuery.paddingOf(context).bottom + 12.0),
+          color: tc.paper,
+          child: SingleChildScrollView(
+            primary: false,
+            physics: const TautBouncingScrollPhysics(
+              parent: AlwaysScrollableScrollPhysics(),
+            ),
+            padding: EdgeInsets.only(bottom: bottom),
           child: SizedBox(
             height: rows * CourseBlock.rowHeight,
             child: CustomPaint(
@@ -384,6 +389,7 @@ class _WeekGrid extends StatelessWidget {
               ),
             ),
           ),
+        ),
         );
       },
     );

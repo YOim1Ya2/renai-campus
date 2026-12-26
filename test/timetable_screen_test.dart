@@ -287,7 +287,21 @@ void main() {
       final previous = state.defaultSemester.previous;
       await tap(t, key('schedule-week-picker'));
       await tap(t, key('schedule-term'));
-      await tap(t, find.text(previous.label).last);
+      await tap(
+        t,
+        find.descendant(
+          of: key('semester-year-wheel'),
+          matching: find.text('${previous.xnm}-${previous.xnm + 1} 学年'),
+        ),
+      );
+      await tap(
+        t,
+        find.descendant(
+          of: key('semester-term-wheel'),
+          matching: find.text(previous.isFirst ? '第1学期' : '第2学期'),
+        ),
+      );
+      await tap(t, key('semester-wheel-done'));
       expect(state.refreshes, [previous]);
       expect(find.text(previous.label), findsOneWidget);
       expect(key('schedule-today'), findsNothing);

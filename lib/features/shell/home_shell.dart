@@ -146,6 +146,7 @@ class _HomeShellState extends State<HomeShell> {
     ];
     final shell = Scaffold(
       extendBody: true,
+      resizeToAvoidBottomInset: false,
       body: ValueListenableBuilder<int>(
         valueListenable: _index,
         builder: (context, index, _) => FadeIndexedStack(
@@ -197,6 +198,11 @@ class _HomeShellState extends State<HomeShell> {
         ),
       ),
     );
-    return _ReminderHost(key: _reminder, state: state, child: shell);
+    return _ReminderHost(
+      key: _reminder,
+      state: state,
+      onOpenExams: () => _openTodayDestination(TodayDestination.exams),
+      child: shell,
+    );
   }
 }

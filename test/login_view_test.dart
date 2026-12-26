@@ -40,6 +40,7 @@ void main() {
     final element = tester.element(form);
     final focus = Focus.of(element);
     final top = tester.getTopLeft(form).dy;
+    final initialHeight = tester.getSize(form).height;
     expect(focus.hasPrimaryFocus, isTrue);
     expect(find.byType(AsciiDitherHeader), findsOneWidget);
     expect(find.byType(EditableText), findsNothing);
@@ -47,9 +48,11 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 110));
     final halfway = tester.getTopLeft(form).dy;
+    expect(tester.getSize(form).height, initialHeight);
     await tester.pump(const Duration(milliseconds: 130));
     expect(halfway, lessThan(top));
     expect(tester.getTopLeft(form).dy, lessThan(halfway));
+    expect(tester.getSize(form).height, initialHeight);
     expect(tester.getBottomLeft(form).dy, lessThanOrEqualTo(504));
     expect(tester.element(form), same(element));
     expect(focus.hasPrimaryFocus, isTrue);

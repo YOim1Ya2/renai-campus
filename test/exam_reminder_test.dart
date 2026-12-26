@@ -598,4 +598,19 @@ void main() {
     await tap(t, find.text('近期考试'));
     expect(find.byType(ExamScreen), findsOneWidget);
   });
+
+  testWidgets('dot card shows subtle hint and view-all pill opens exam screen', (
+    t,
+  ) async {
+    await cache(list(2));
+    await render(t);
+    expect(find.text('轻点查看'), findsOneWidget);
+    await tap(t, dots);
+    final viewAll = key('exam-view-all');
+    expect(viewAll, findsOneWidget);
+    expect(find.text('查看全部考试'), findsOneWidget);
+    await tap(t, viewAll);
+    expect(cards, findsNothing);
+    expect(find.byType(ExamScreen), findsOneWidget);
+  });
 }

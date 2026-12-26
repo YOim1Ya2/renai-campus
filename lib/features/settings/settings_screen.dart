@@ -12,6 +12,7 @@ import '../../core/ui/taut_bouncing_scroll_physics.dart';
 import '../../core/ui/theme_shockwave_overlay.dart';
 import '../../core/ui/warm_grouped_card.dart';
 import '../../core/ui/warm_ios_switch.dart';
+import '../../core/ui/warm_scroll_edge_fade.dart';
 import '../../core/ui/warm_segmented_control.dart';
 import '../../theme/palette.dart';
 import 'timetable_slots_page.dart';
@@ -99,11 +100,6 @@ class SettingsScreen extends StatelessWidget {
         state.examMeta != null;
 
     final mediaPadding = MediaQuery.paddingOf(context);
-    final fadeColor = colors.surface;
-    final topFadeHeight = mediaPadding.top > 0 ? mediaPadding.top + 20.0 : 14.0;
-    final bottomFadeHeight = mediaPadding.bottom > 0
-        ? mediaPadding.bottom + 8.0
-        : 0.0;
 
     final rowTitleStyle = theme.textTheme.titleMedium?.copyWith(
       fontSize: 15.5,
@@ -127,9 +123,10 @@ class SettingsScreen extends StatelessWidget {
         ? Colors.white.withValues(alpha: 0.10)
         : (warm ? WarmPaper.hairline : Colors.transparent);
 
-    final page = Stack(
-      children: [
-        SingleChildScrollView(
+    final page = WarmScrollEdgeFade(
+      topKey: const ValueKey('settings-top-fade'),
+      bottomKey: const ValueKey('settings-bottom-fade'),
+      child: SingleChildScrollView(
           key: const PageStorageKey<String>('settings-scroll'),
           physics: const TautBouncingScrollPhysics(
             parent: AlwaysScrollableScrollPhysics(),
@@ -398,62 +395,7 @@ class SettingsScreen extends StatelessWidget {
             ),
           ),
         ),
-        Positioned(
-          top: 0,
-          left: 0,
-          right: 0,
-          height: topFadeHeight,
-          child: IgnorePointer(
-            child: DecoratedBox(
-              key: const ValueKey('settings-top-fade'),
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: mediaPadding.top > 0
-                      ? [
-                          fadeColor,
-                          fadeColor.withValues(alpha: 0.82),
-                          fadeColor.withValues(alpha: 0.0),
-                        ]
-                      : [
-                          fadeColor.withValues(alpha: 0.82),
-                          fadeColor.withValues(alpha: 0.0),
-                        ],
-                  stops: mediaPadding.top > 0
-                      ? [0.0, mediaPadding.top / topFadeHeight, 1.0]
-                      : const [0.0, 1.0],
-                ),
-              ),
-            ),
-          ),
-        ),
-        if (bottomFadeHeight > 0)
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            height: bottomFadeHeight,
-            child: IgnorePointer(
-              child: DecoratedBox(
-                key: const ValueKey('settings-bottom-fade'),
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      fadeColor.withValues(alpha: 0.0),
-                      fadeColor.withValues(alpha: 0.56),
-                      fadeColor.withValues(alpha: 0.88),
-                    ],
-                    stops: const [0.0, 0.45, 1.0],
-                  ),
-                ),
-              ),
-            ),
-          ),
-      ],
-    );
+      );
 
     return ColoredBox(color: colors.surface, child: page);
   }

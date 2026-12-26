@@ -530,4 +530,32 @@ void main() {
       expect(await state.saveCourses(original, original), isFalse);
     },
   );
+
+  testWidgets('add course editor keeps TextField focus across IME inset changes', (
+    t,
+  ) async {
+    await sync([row]);
+    await open(t);
+    await tap(t, key('course-menu'));
+    await tap(t, find.text('添加课程'));
+    final fieldFinder = key('field-课程名');
+    expect(fieldFinder, findsOneWidget);
+    final fieldElement = t.element(fieldFinder);
+    await t.tap(fieldFinder);
+    await t.pump();
+    final editable = t.state<EditableTextState>(
+      find.descendant(of: fieldFinder, matching: find.byType(EditableText)),
+    );
+    expect(editable.widget.focusNode.hasFocus, isTrue);
+
+    for (final bottom in [48.0, 180.0, 300.0, 0.0]) {
+      t.view.viewInsets = FakeViewPadding(bottom: bottom);
+      await t.pump();
+      expect(t.element(fieldFinder), same(fieldElement));
+      expect(editable.widget.focusNode.hasFocus, isTrue);
+    }
+    t.view.resetViewInsets();
+    await t.pumpAndSettle();
+    expect(t.takeException(), isNull);
+  });
 }

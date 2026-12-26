@@ -182,16 +182,13 @@ class _WaterCodeActionState extends State<_WaterCodeAction>
     }
     bool saving = false;
     String? error;
-    return showModalBottomSheet<_Choice>(
+    return showWarmGlassSheet<_Choice>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor: assistCard,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-      ),
+      barrierLabel: '关闭用水码辅助说明',
+      semanticLabel: disconnected ? '无障碍服务未连接' : '启用用水码辅助',
       builder: (_) => StatefulBuilder(
         builder: (sheet, update) {
+          final colors = Theme.of(sheet).colorScheme;
           void choose(_Choice choice) {
             if (!saving && ModalRoute.of(sheet)!.isCurrent) {
               Navigator.pop(sheet, choice);
@@ -225,58 +222,69 @@ class _WaterCodeActionState extends State<_WaterCodeAction>
 
           return PopScope(
             canPop: !saving,
-            child: SafeArea(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(24, 4, 24, 12),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    disconnected ? '无障碍服务未连接' : '启用用水码辅助',
+                    style: Theme.of(sheet).textTheme.titleLarge?.copyWith(
+                      color: colors.onSurface,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  if (disconnected)
                     Text(
-                      disconnected ? '无障碍服务未连接' : '启用用水码辅助',
-                      style: Theme.of(sheet).textTheme.titleLarge
-                          ?.copyWith(color: assistInk),
+                      '若持续未连接，可尝试关闭后重新开启无障碍服务。',
+                      style: TextStyle(color: colors.onSurfaceVariant),
+                    )
+                  else ...[
+                    Text(
+                      '服务会读取当前窗口控件，辅助进入用水码页面并尝试取码。若系统提示受限，可前往应用信息查看“允许受限设置”。',
+                      style: TextStyle(color: colors.onSurfaceVariant),
                     ),
-                    const SizedBox(height: 12),
-                    if (disconnected)
-                      const Text('若持续未连接，可尝试关闭后重新开启无障碍服务。')
-                    else ...[
-                      const Text(
-                        '服务会读取当前窗口控件，辅助进入用水码页面并尝试取码。若系统提示受限，可前往应用信息查看“允许受限设置”。',
-                      ),
-                      const SizedBox(height: 8),
-                      const Text('开启全局开屏跳过后，服务还会尝试跳过其他应用的开屏广告。'),
-                      if (enabled == null)
-                        const Text('无法读取偏好，可在「我的 → 设置 → 开屏跳过」查看。')
-                      else
-                        SwitchListTile(
-                          contentPadding: EdgeInsets.zero,
-                          title: const Text('全局开屏跳过'),
-                          value: enabled!,
-                          onChanged: saving ? null : toggle,
+                    const SizedBox(height: 8),
+                    Text(
+                      '开启全局开屏跳过后，服务还会尝试跳过其他应用的开屏广告。',
+                      style: TextStyle(color: colors.onSurfaceVariant),
+                    ),
+                    if (enabled == null)
+                      Text(
+                        '无法读取偏好，可在「我的 → 设置 → 开屏跳过」查看。',
+                        style: TextStyle(color: colors.onSurfaceVariant),
+                      )
+                    else
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(
+                          '全局开屏跳过',
+                          style: TextStyle(color: colors.onSurface),
                         ),
-                      if (error != null) Text(error!),
-                    ],
-                    const SizedBox(height: 20),
-                    FilledButton(
-                      onPressed: saving
-                          ? null
-                          : () => choose(_Choice.accessibility),
-                      child: Text(disconnected ? '查看无障碍设置' : '去开启无障碍'),
-                    ),
-                    if (!disconnected)
-                      OutlinedButton(
-                        onPressed: saving
-                            ? null
-                            : () => choose(_Choice.details),
-                        child: const Text('打开应用信息'),
+                        value: enabled!,
+                        onChanged: saving ? null : toggle,
                       ),
-                    TextButton(
-                      onPressed: saving ? null : () => choose(_Choice.direct),
-                      child: const Text('先直接打开易校园'),
-                    ),
+                    if (error != null)
+                      Text(error!, style: TextStyle(color: colors.error)),
                   ],
-                ),
+                  const SizedBox(height: 20),
+                  FilledButton(
+                    onPressed: saving
+                        ? null
+                        : () => choose(_Choice.accessibility),
+                    child: Text(disconnected ? '查看无障碍设置' : '去开启无障碍'),
+                  ),
+                  if (!disconnected)
+                    OutlinedButton(
+                      onPressed: saving ? null : () => choose(_Choice.details),
+                      child: const Text('打开应用信息'),
+                    ),
+                  TextButton(
+                    onPressed: saving ? null : () => choose(_Choice.direct),
+                    child: const Text('先直接打开易校园'),
+                  ),
+                ],
               ),
             ),
           );

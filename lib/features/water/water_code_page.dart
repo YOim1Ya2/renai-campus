@@ -9,19 +9,150 @@ import 'package:flutter/services.dart';
 
 import '../../core/platform/assist_bridge.dart';
 import '../../core/platform/external_app_launcher.dart';
+import '../../core/ui/warm_glass_sheet.dart';
 import 'water_code.dart';
 
 part 'water_code_entry_sheet.dart';
 part 'water_code_card.dart';
 
-const _paper = Color(0xfff7f5f0);
-const _card = Color(0xfffdfbf7);
-const _ink = Color(0xff1b1a18);
-const _sub = Color(0xff6e6a63);
-const _soft = Color(0xff9e988e);
-const _blue = Color(0xff2a7bf6);
-const _line = Color(0xffeae5dc);
-const _warning = Color(0xffd95338);
+class _WaterColors {
+  const _WaterColors({
+    required this.dark,
+    required this.paper,
+    required this.card,
+    required this.ink,
+    required this.sub,
+    required this.soft,
+    required this.line,
+    required this.groove,
+    required this.accent,
+    required this.primaryBg,
+    required this.primaryFg,
+    required this.primaryBorder,
+    required this.disabledBg,
+    required this.disabledFg,
+    required this.warning,
+    required this.footer,
+    required this.toastBg,
+    required this.toastFg,
+    required this.toastBorder,
+    required this.glassBg,
+    required this.glassBorder,
+    required this.glassShadow,
+  });
+
+  final bool dark;
+  final Color paper;
+  final Color card;
+  final Color ink;
+  final Color sub;
+  final Color soft;
+  final Color line;
+  final Color groove;
+  final Color accent;
+  final Color primaryBg;
+  final Color primaryFg;
+  final Color primaryBorder;
+  final Color disabledBg;
+  final Color disabledFg;
+  final Color warning;
+  final Color footer;
+  final Color toastBg;
+  final Color toastFg;
+  final Color toastBorder;
+  final Color glassBg;
+  final Color glassBorder;
+  final Color glassShadow;
+
+  factory _WaterColors.of(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
+    if (dark) {
+      const accent = Color(0xFF5B9BFF);
+      final paper = colors.surface.computeLuminance() < 0.08
+          ? colors.surface
+          : const Color(0xFF141413);
+      final card = colors.surfaceContainerLowest.computeLuminance() < 0.1
+          ? colors.surfaceContainerLowest
+          : const Color(0xFF1F1F1D);
+      final ink = colors.onSurface.computeLuminance() > 0.5
+          ? colors.onSurface
+          : const Color(0xFFF5F4EF);
+      final sub = colors.onSurfaceVariant.computeLuminance() > 0.2
+          ? colors.onSurfaceVariant
+          : const Color(0xFF9E9B94);
+      return _WaterColors(
+        dark: true,
+        paper: paper,
+        card: card,
+        ink: ink,
+        sub: sub,
+        soft: sub.withValues(alpha: 0.72),
+        line: const Color(0x1AFFFFFF),
+        groove: Colors.white.withValues(alpha: 0.08),
+        accent: accent,
+        primaryBg: const Color(0xFF23334B),
+        primaryFg: const Color(0xFF8AB8FF),
+        primaryBorder: const Color(0x595B9BFF),
+        disabledBg: accent.withValues(alpha: 0.10),
+        disabledFg: accent.withValues(alpha: 0.48),
+        warning: const Color(0xFFFF8F7A),
+        footer: sub.withValues(alpha: 0.70),
+        toastBg: const Color(0xFF2C2C29).withValues(alpha: 0.92),
+        toastFg: const Color(0xFFF5F4EF),
+        toastBorder: Colors.white.withValues(alpha: 0.22),
+        glassBg: const Color(0xFF242422).withValues(alpha: 0.82),
+        glassBorder: Colors.white.withValues(alpha: 0.14),
+        glassShadow: const Color(0x40000000),
+      );
+    }
+
+    // Light mode: warm paper fallback for standalone MaterialApp(home: WaterCodePage()).
+    final isBareDefault =
+        colors.surface == const Color(0xFFFEF7FF) ||
+        colors.surface == Colors.white;
+    final paper = isBareDefault ? const Color(0xFFF6F5F0) : colors.surface;
+    final card = isBareDefault
+        ? const Color(0xFFFCFBF8)
+        : colors.surfaceContainerLowest;
+    final ink = isBareDefault ? const Color(0xFF181816) : colors.onSurface;
+    final sub = isBareDefault
+        ? const Color(0xFF5E5B55)
+        : colors.onSurfaceVariant;
+    final soft = isBareDefault
+        ? const Color(0xFF8E8A82)
+        : colors.onSurfaceVariant.withValues(alpha: 0.74);
+    final line = isBareDefault
+        ? const Color(0xFFE5E2D9)
+        : colors.outlineVariant;
+    const accent = Color(0xFF356AC3);
+    return _WaterColors(
+      dark: false,
+      paper: paper,
+      card: card,
+      ink: ink,
+      sub: sub,
+      soft: soft,
+      line: line,
+      groove: const Color(0xFFEFECE5),
+      accent: accent,
+      primaryBg: accent,
+      primaryFg: const Color(0xFFFCFBF8),
+      primaryBorder: Colors.transparent,
+      disabledBg: accent.withValues(alpha: 0.12),
+      disabledFg: accent.withValues(alpha: 0.65),
+      warning: const Color(0xFFD95338),
+      footer: soft,
+      toastBg: const Color(0xFF1B1A18).withValues(alpha: 0.88),
+      toastFg: const Color(0xFFF7F5F0),
+      toastBorder: Colors.white.withValues(alpha: 0.18),
+      glassBg: card.withValues(alpha: 0.78),
+      glassBorder: Colors.white.withValues(alpha: 0.88),
+      glassShadow: const Color(0x14181816),
+    );
+  }
+}
 
 Future<bool> _launchCampus() async =>
     await const MethodChannelExternalAppLauncher().launchPackage(
@@ -53,51 +184,67 @@ Future<bool> openWaterCode(BuildContext context) async {
 }
 
 Widget _button(
+  BuildContext context,
   String label,
   VoidCallback? onTap, {
   bool secondary = false,
-}) => FilledButton(
-  onPressed: onTap,
-  style: FilledButton.styleFrom(
-    padding: const EdgeInsets.symmetric(horizontal: 10),
-    minimumSize: const Size(0, 52),
-    backgroundColor: secondary ? _card : _blue,
-    foregroundColor: secondary ? _ink : Colors.white,
-    disabledBackgroundColor: secondary ? _card : _blue.withValues(alpha: .14),
-    disabledForegroundColor: secondary ? _soft : _blue.withValues(alpha: .72),
-    side: secondary ? const BorderSide(color: _line) : BorderSide.none,
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(17)),
-    textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-  ),
-  child: FittedBox(fit: BoxFit.scaleDown, child: Text(label)),
-);
+}) {
+  final wc = _WaterColors.of(context);
+  final side = secondary
+      ? BorderSide(color: wc.line, width: wc.dark ? 0.8 : 0.9)
+      : (wc.primaryBorder == Colors.transparent
+            ? BorderSide.none
+            : BorderSide(color: wc.primaryBorder, width: 0.85));
+  return FilledButton(
+    onPressed: onTap,
+    style: FilledButton.styleFrom(
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      minimumSize: const Size(0, 52),
+      backgroundColor: secondary ? wc.card : wc.primaryBg,
+      foregroundColor: secondary ? wc.ink : wc.primaryFg,
+      disabledBackgroundColor: secondary ? wc.card : wc.disabledBg,
+      disabledForegroundColor: secondary ? wc.soft : wc.disabledFg,
+      side: side,
+      shape: RoundedSuperellipseBorder(borderRadius: BorderRadius.circular(17)),
+      textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+    ),
+    child: FittedBox(fit: BoxFit.scaleDown, child: Text(label)),
+  );
+}
 
-Widget _glass(Widget child, {bool dark = false}) {
+Widget _glass(
+  BuildContext context,
+  Widget child, {
+  bool dark = false,
+}) {
+  final wc = _WaterColors.of(context);
   final radius = BorderRadius.circular(20);
+  final isToast = dark;
+  final bg = isToast ? wc.toastBg : wc.glassBg;
+  final border = isToast ? wc.toastBorder : wc.glassBorder;
   return DecoratedBox(
-    decoration: BoxDecoration(
-      borderRadius: radius,
-      boxShadow: const [
+    decoration: ShapeDecoration(
+      shape: RoundedSuperellipseBorder(borderRadius: radius),
+      shadows: [
         BoxShadow(
-          color: Color(0x0e261d0e),
+          color: wc.glassShadow,
           blurRadius: 16,
-          offset: Offset(0, 4),
+          offset: const Offset(0, 4),
         ),
       ],
     ),
-    child: ClipRRect(
-      borderRadius: radius,
+    child: ClipPath(
+      clipper: ShapeBorderClipper(
+        shape: RoundedSuperellipseBorder(borderRadius: radius),
+      ),
       child: BackdropFilter(
         filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
         child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: dark
-                ? _ink.withValues(alpha: .85)
-                : _card.withValues(alpha: .72),
-            borderRadius: radius,
-            border: Border.all(
-              color: Colors.white.withValues(alpha: .8),
-              width: .8,
+          decoration: ShapeDecoration(
+            color: bg,
+            shape: RoundedSuperellipseBorder(
+              borderRadius: radius,
+              side: BorderSide(color: border, width: 0.8),
             ),
           ),
           child: child,
@@ -312,7 +459,8 @@ class _WaterCodePageState extends State<WaterCodePage>
     if (!await WaterCodeBridge.openRawWebView()) _notify('暂时无法打开原网页');
   }
 
-  Widget _actions() {
+  Widget _actions(BuildContext context) {
+    final wc = _WaterColors.of(context);
     final busy = _actionTimer != null;
     final seconds = _seconds;
     switch (_state.status) {
@@ -324,6 +472,7 @@ class _WaterCodePageState extends State<WaterCodePage>
             Expanded(
               flex: 125,
               child: _button(
+                context,
                 seconds > 0 ? '重新获取 ${seconds}s' : '重新获取',
                 busy || seconds > 0 ? null : () => _act('reacquire'),
               ),
@@ -332,6 +481,7 @@ class _WaterCodePageState extends State<WaterCodePage>
             Expanded(
               flex: 100,
               child: _button(
+                context,
                 '立即结束',
                 busy ? null : () => _act('end'),
                 secondary: true,
@@ -342,29 +492,34 @@ class _WaterCodePageState extends State<WaterCodePage>
       case WaterStatus.ready:
       case WaterStatus.ended:
         return _button(
+          context,
           seconds > 0 ? '获取用水码 ${seconds}s' : '获取用水码',
           busy || seconds > 0 ? null : () => _act('acquire'),
         );
       case WaterStatus.missingAuth:
-        return _button('更换链接', _edit);
+        return _button(context, '更换链接', _edit);
       case WaterStatus.needManual:
       case WaterStatus.error:
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _button('重试', () => _load(refresh: true)),
+            _button(context, '重试', () => _load(refresh: true)),
             const SizedBox(height: 12),
             Row(
               children: [
-                Expanded(child: _button('查看原网页', _raw, secondary: true)),
+                Expanded(
+                  child: _button(context, '查看原网页', _raw, secondary: true),
+                ),
                 const SizedBox(width: 12),
-                Expanded(child: _button('更换链接', _edit, secondary: true)),
+                Expanded(
+                  child: _button(context, '更换链接', _edit, secondary: true),
+                ),
               ],
             ),
             TextButton(
               onPressed: _copyDiagnostics,
               style: TextButton.styleFrom(
-                foregroundColor: _sub,
+                foregroundColor: wc.sub,
                 textStyle: const TextStyle(fontSize: 12),
               ),
               child: const Text('复制脱敏诊断'),
@@ -374,7 +529,8 @@ class _WaterCodePageState extends State<WaterCodePage>
     }
   }
 
-  Widget _capsule() {
+  Widget _capsule(BuildContext context) {
+    final wc = _WaterColors.of(context);
     Widget item(IconData icon, String label, VoidCallback onTap) => Semantics(
       button: true,
       label: label,
@@ -384,26 +540,28 @@ class _WaterCodePageState extends State<WaterCodePage>
         child: SizedBox(
           width: 46,
           height: 36,
-          child: Icon(icon, color: _ink, size: 22),
+          child: Icon(icon, color: wc.ink, size: 22),
         ),
       ),
     );
     return _glass(
+      context,
       Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           item(Icons.more_horiz, '更多', () => setState(() => _menu = !_menu)),
-          Container(width: .7, height: 16, color: _ink.withValues(alpha: .14)),
+          Container(width: .7, height: 16, color: wc.ink.withValues(alpha: .14)),
           item(Icons.close, '关闭', () => Navigator.pop(context)),
         ],
       ),
     );
   }
 
-  Widget _options() {
+  Widget _options(BuildContext context) {
+    final wc = _WaterColors.of(context);
     Widget option(String title, VoidCallback run) => TextButton(
       style: TextButton.styleFrom(
-        foregroundColor: _ink,
+        foregroundColor: wc.ink,
         alignment: Alignment.centerLeft,
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 13),
         textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
@@ -415,6 +573,7 @@ class _WaterCodePageState extends State<WaterCodePage>
       child: Text(title),
     );
     return _glass(
+      context,
       SizedBox(
         width: 164,
         child: SingleChildScrollView(
@@ -436,38 +595,45 @@ class _WaterCodePageState extends State<WaterCodePage>
     );
   }
 
-  Widget _layers(Widget foreground) => Stack(
-    fit: StackFit.expand,
-    children: [
-      Positioned.fill(
-        child: ExcludeSemantics(
-          child: IgnorePointer(
-            child: Opacity(
-              opacity: .01,
-              child: AndroidView(
-                viewType: 'renai_campus/water_background',
-                onPlatformViewCreated: (_) {
-                  if (mounted) _load();
-                },
+  Widget _layers(BuildContext context, Widget foreground) {
+    final wc = _WaterColors.of(context);
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Positioned.fill(
+          child: ExcludeSemantics(
+            child: IgnorePointer(
+              child: Opacity(
+                opacity: .01,
+                child: AndroidView(
+                  viewType: 'renai_campus/water_background',
+                  onPlatformViewCreated: (_) {
+                    if (mounted) _load();
+                  },
+                ),
               ),
             ),
           ),
         ),
-      ),
-      const Positioned.fill(child: ColoredBox(color: _paper)),
-      SafeArea(child: foreground),
-    ],
-  );
+        Positioned.fill(child: ColoredBox(color: wc.paper)),
+        SafeArea(child: foreground),
+      ],
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
+    final wc = _WaterColors.of(context);
+    final reduced = MediaQuery.disableAnimationsOf(context);
     final loading =
         _state.status == WaterStatus.loading || _actionTimer != null;
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.dark,
+      value: wc.dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
       child: Scaffold(
-        backgroundColor: _paper,
+        backgroundColor: wc.paper,
+        resizeToAvoidBottomInset: false,
         body: _layers(
+          context,
           PopScope(
             canPop: !_menu,
             onPopInvokedWithResult: (popped, _) {
@@ -503,16 +669,21 @@ class _WaterCodePageState extends State<WaterCodePage>
                                   children: [
                                     _WaterCard(state: _state, copy: _copy),
                                     const SizedBox(height: 20),
-                                    _actions(),
+                                    _actions(context),
                                   ],
                                 ),
-                                const Padding(
-                                  padding: EdgeInsets.fromLTRB(0, 42, 0, 26),
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    0,
+                                    42,
+                                    0,
+                                    26,
+                                  ),
                                   child: Text(
                                     '水机输入 6 位码后按 # 确认',
                                     textAlign: TextAlign.center,
                                     style: TextStyle(
-                                      color: Color(0xffa39d93),
+                                      color: wc.footer,
                                       fontSize: 12,
                                     ),
                                   ),
@@ -538,11 +709,11 @@ class _WaterCodePageState extends State<WaterCodePage>
                     bottom: 8,
                     child: Align(
                       alignment: Alignment.topRight,
-                      child: _options(),
+                      child: _options(context),
                     ),
                   ),
                 ],
-                Positioned(top: 16, right: 20, child: _capsule()),
+                Positioned(top: 16, right: 20, child: _capsule(context)),
                 if (_toast != null)
                   Positioned(
                     left: 0,
@@ -551,6 +722,7 @@ class _WaterCodePageState extends State<WaterCodePage>
                     child: IgnorePointer(
                       child: Center(
                         child: _glass(
+                          context,
                           Padding(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 20,
@@ -558,9 +730,9 @@ class _WaterCodePageState extends State<WaterCodePage>
                             ),
                             child: Text(
                               _toast!,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 14,
-                                color: Colors.white,
+                                color: wc.toastFg,
                               ),
                             ),
                           ),
@@ -574,11 +746,13 @@ class _WaterCodePageState extends State<WaterCodePage>
                   left: 0,
                   right: 0,
                   child: AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 220),
+                    duration: reduced
+                        ? Duration.zero
+                        : const Duration(milliseconds: 220),
                     child: loading
-                        ? const LinearProgressIndicator(
+                        ? LinearProgressIndicator(
                             minHeight: 2.5,
-                            color: _blue,
+                            color: wc.accent,
                             backgroundColor: Colors.transparent,
                           )
                         : const SizedBox.shrink(),

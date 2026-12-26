@@ -122,6 +122,7 @@ class WarmGlassSheet extends StatelessWidget {
     this.bottomStretch = 0.0,
     this.semanticLabel,
     this.applySafeBottom = true,
+    this.bottomPadding,
   });
 
   final Widget child;
@@ -136,16 +137,19 @@ class WarmGlassSheet extends StatelessWidget {
   final double bottomStretch;
   final String? semanticLabel;
   final bool applySafeBottom;
+  final double? bottomPadding;
 
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final bottomInset = applySafeBottom
-        ? math.max(
-            WarmGlassTokens.minBottomPadding,
-            MediaQuery.viewPaddingOf(context).bottom,
-          )
-        : 0.0;
+    final bottomInset =
+        bottomPadding ??
+        (applySafeBottom
+            ? math.max(
+                WarmGlassTokens.minBottomPadding,
+                MediaQuery.viewPaddingOf(context).bottom,
+              )
+            : 0.0);
     final stretch = bottomStretch > 0 ? bottomStretch : 0.0;
 
     final rawHeader = SizedBox(
@@ -196,8 +200,7 @@ class WarmGlassSheet extends StatelessWidget {
                 children: [
                   header,
                   Flexible(child: child),
-                  if (bottomInset + stretch > 0)
-                    SizedBox(height: bottomInset + stretch),
+                  SizedBox(height: bottomInset + stretch),
                 ],
               ),
             ),
@@ -368,14 +371,13 @@ class _WarmGlassSheetScaffoldState extends State<_WarmGlassSheetScaffold> {
   Widget build(BuildContext context) {
     final safeTop = MediaQuery.paddingOf(context).top;
     final reduced = MediaQuery.disableAnimationsOf(context);
-    final sheet = WarmGlassSheet(
-      semanticLabel: widget.semanticLabel,
-      child: widget.builder(context),
-    );
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      resizeToAvoidBottomInset: false,
-      body: Stack(
+    // Keep the sheet content structurally stable across IME inset changes so
+    // TextFields never unmount or lose focus, and isolate WarmGlassBackdrop
+    // from viewInsets rebuilds during keyboard animation.
+    final content = RepaintBoundary(child: Builder(builder: widget.builder));
+    return Material(
+      type: MaterialType.transparency,
+      child: Stack(
         children: [
           Positioned.fill(
             child: reduced
@@ -394,26 +396,61 @@ class _WarmGlassSheetScaffoldState extends State<_WarmGlassSheetScaffold> {
           Positioned(
             left: 0,
             right: 0,
-            bottom: 0,
             top: safeTop,
-            child: Align(
-              alignment: Alignment.bottomCenter,
-              child: reduced
-                  ? sheet
-                  : AnimatedBuilder(
-                      animation: _progress,
-                      child: sheet,
-                      builder: (_, child) => FractionalTranslation(
-                        translation: Offset(
-                          0,
-                          1.0 - _progress.value.clamp(0.0, 1.0),
-                        ),
-                        child: child,
-                      ),
-                    ),
+            bottom: 0,
+            child: _WarmGlassSheetInsetSlot(
+              reduced: reduced,
+              progress: _progress,
+              semanticLabel: widget.semanticLabel,
+              child: content,
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _WarmGlassSheetInsetSlot extends StatelessWidget {
+  const _WarmGlassSheetInsetSlot({
+    required this.reduced,
+    required this.progress,
+    required this.semanticLabel,
+    required this.child,
+  });
+
+  final bool reduced;
+  final Animation<double> progress;
+  final String? semanticLabel;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final viewInsetsBottom = MediaQuery.viewInsetsOf(context).bottom;
+    final sheet = WarmGlassSheet(
+      semanticLabel: semanticLabel,
+      bottomPadding: viewInsetsBottom > 0
+          ? WarmGlassTokens.minBottomPadding
+          : null,
+      child: child,
+    );
+    return Padding(
+      padding: EdgeInsets.only(bottom: viewInsetsBottom),
+      child: Align(
+        alignment: Alignment.bottomCenter,
+        child: reduced
+            ? sheet
+            : AnimatedBuilder(
+                animation: progress,
+                child: sheet,
+                builder: (_, built) => FractionalTranslation(
+                  translation: Offset(
+                    0,
+                    1.0 - progress.value.clamp(0.0, 1.0),
+                  ),
+                  child: built,
+                ),
+              ),
       ),
     );
   }

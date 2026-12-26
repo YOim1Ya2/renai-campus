@@ -10,6 +10,8 @@ import '../../core/ui/actions.dart';
 import '../../core/ui/assist_settings.dart';
 import '../../core/ui/portal_widgets.dart';
 import '../../core/ui/taut_bouncing_scroll_physics.dart';
+import '../../core/ui/warm_glass_sheet.dart';
+import '../../core/ui/warm_scroll_edge_fade.dart';
 import '../../data/tjrac_api.dart';
 import '../../data/tjrac_models.dart';
 import '../../theme/palette.dart';
@@ -110,15 +112,11 @@ class _TodayScreenState extends State<TodayScreen> {
     final colors = Theme.of(context).colorScheme;
 
     final mediaPadding = MediaQuery.paddingOf(context);
-    final fadeColor = colors.surface;
-    final topFadeHeight = mediaPadding.top > 0 ? mediaPadding.top + 20.0 : 14.0;
-    final bottomFadeHeight = mediaPadding.bottom > 0
-        ? mediaPadding.bottom + 8.0
-        : 0.0;
 
-    final page = Stack(
-      children: [
-        SingleChildScrollView(
+    final page = WarmScrollEdgeFade(
+      topKey: const ValueKey('today-top-fade'),
+      bottomKey: const ValueKey('today-bottom-fade'),
+      child: SingleChildScrollView(
           physics: const TautBouncingScrollPhysics(
             parent: AlwaysScrollableScrollPhysics(),
           ),
@@ -208,62 +206,7 @@ class _TodayScreenState extends State<TodayScreen> {
             ),
           ),
         ),
-        Positioned(
-          top: 0,
-          left: 0,
-          right: 0,
-          height: topFadeHeight,
-          child: IgnorePointer(
-            child: DecoratedBox(
-              key: const ValueKey('today-top-fade'),
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: mediaPadding.top > 0
-                      ? [
-                          fadeColor,
-                          fadeColor.withValues(alpha: 0.82),
-                          fadeColor.withValues(alpha: 0.0),
-                        ]
-                      : [
-                          fadeColor.withValues(alpha: 0.82),
-                          fadeColor.withValues(alpha: 0.0),
-                        ],
-                  stops: mediaPadding.top > 0
-                      ? [0.0, mediaPadding.top / topFadeHeight, 1.0]
-                      : const [0.0, 1.0],
-                ),
-              ),
-            ),
-          ),
-        ),
-        if (bottomFadeHeight > 0)
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            height: bottomFadeHeight,
-            child: IgnorePointer(
-              child: DecoratedBox(
-                key: const ValueKey('today-bottom-fade'),
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      fadeColor.withValues(alpha: 0.0),
-                      fadeColor.withValues(alpha: 0.56),
-                      fadeColor.withValues(alpha: 0.88),
-                    ],
-                    stops: const [0.0, 0.45, 1.0],
-                  ),
-                ),
-              ),
-            ),
-          ),
-      ],
-    );
+      );
     // The shared tab stack paints a warm background for every palette.
     return isWarmToday(context) ? page : ColoredBox(color: colors.surface, child: page);
   }

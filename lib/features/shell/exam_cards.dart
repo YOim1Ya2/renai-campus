@@ -29,12 +29,14 @@ class ExamCountdownFanOverlay extends StatefulWidget {
     required this.exams,
     required this.onDismiss,
     this.onBrowse,
+    this.onViewAll,
     this.dismissalKey,
     this.speedRate = 0.8,
   });
 
   final List<ExamFanCardItem> exams;
   final VoidCallback? onBrowse;
+  final VoidCallback? onViewAll;
   final String? dismissalKey;
   final VoidCallback onDismiss;
   final double speedRate; // 默认 0.8x 舒缓节奏（speedMult = 1.25）
@@ -218,6 +220,12 @@ class _ExamCountdownFanOverlayState extends State<ExamCountdownFanOverlay>
     if (mounted) dismiss();
   }
 
+  Future<void> _openAllExams() async {
+    final onViewAll = widget.onViewAll;
+    await _closeOverlay();
+    onViewAll?.call();
+  }
+
   void _onPointerDown(PointerDownEvent e) {
     if (_stage != _ReminderStage.fanned && _stage != _ReminderStage.focused) {
       return;
@@ -355,6 +363,19 @@ class _ExamCountdownFanOverlayState extends State<ExamCountdownFanOverlay>
             return a.compareTo(b);
           });
 
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final viewSize = MediaQuery.sizeOf(context);
+    final safeBottom = MediaQuery.paddingOf(context).bottom;
+    final showViewAllButton =
+        showFanStage && widget.onViewAll != null && viewSize.height >= 360;
+    final fanBottomEdge = (viewSize.height + 216.0) / 2;
+    final double viewAllTop = (fanBottomEdge + 40.0)
+        .clamp(
+          fanBottomEdge + 12.0,
+          math.max(fanBottomEdge + 12.0, viewSize.height - safeBottom - 62.0),
+        )
+        .toDouble();
+
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (popped, result) {
@@ -367,7 +388,7 @@ class _ExamCountdownFanOverlayState extends State<ExamCountdownFanOverlay>
           child: Stack(
             alignment: Alignment.center,
             children: [
-              // 柔和暗化毛玻璃遮罩（rgba(24,22,19,0.34) + blur(8px)）
+              // 柔和暗化毛玻璃遮罩
               Positioned.fill(
                 child: Semantics(
                   label: '关闭考前提醒',
@@ -383,14 +404,18 @@ class _ExamCountdownFanOverlayState extends State<ExamCountdownFanOverlay>
                           _backdropCtrl.value,
                         );
                         final double sigma = 8.0 * t;
+                        final scrim = ColoredBox(
+                          color: dark
+                              ? Color.fromRGBO(0, 0, 0, 0.56 * t)
+                              : Color.fromRGBO(24, 22, 19, 0.34 * t),
+                        );
+                        if (sigma <= 0.01 || _reduced) return scrim;
                         return BackdropFilter(
                           filter: ImageFilter.blur(
                             sigmaX: sigma,
                             sigmaY: sigma,
                           ),
-                          child: ColoredBox(
-                            color: Color.fromRGBO(24, 22, 19, 0.34 * t),
-                          ),
+                          child: scrim,
                         );
                       },
                     ),
@@ -398,7 +423,7 @@ class _ExamCountdownFanOverlayState extends State<ExamCountdownFanOverlay>
                 ),
               ),
 
-              // 阶段一：212×212 圆角方形液态玻璃点阵倒计时卡片（零多余提示小字）
+              // 阶段一：212×212 圆角方形液态玻璃点阵倒计时卡片
               IgnorePointer(
                 ignoring: !showDotCard,
                 child: Semantics(
@@ -491,6 +516,25 @@ class _ExamCountdownFanOverlayState extends State<ExamCountdownFanOverlay>
                   ),
                 ),
               ),
+
+              if (showViewAllButton)
+                Positioned(
+                  top: viewAllTop,
+                  left: 0,
+                  right: 0,
+                  child: Center(
+                    child: AnimatedOpacity(
+                      duration: _scaled(280),
+                      curve: _easeSoft,
+                      opacity: showFanStage ? 1.0 : 0.0,
+                      child: _ViewAllExamsPill(
+                        key: const ValueKey('exam-view-all'),
+                        dark: dark,
+                        onTap: _openAllExams,
+                      ),
+                    ),
+                  ),
+                ),
             ],
           ),
         ),
@@ -674,6 +718,7 @@ class _DotMatrixGlassCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
     final reduced = MediaQuery.disableAnimationsOf(context);
     final Duration transformDuration = reduced
         ? Duration.zero
@@ -686,6 +731,17 @@ class _DotMatrixGlassCard extends StatelessWidget {
     final double scale = visible
         ? (pressed ? 0.96 : 1.0)
         : (dissolving ? 0.88 : 0.92);
+
+    final inkColor = dark ? const Color(0xFFF5F4EF) : const Color(0xFF1B1A18);
+    final cardBg = dark
+        ? const Color(0xE01F1F1D)
+        : const Color.fromRGBO(253, 251, 247, 0.88);
+    final borderColor = dark
+        ? const Color(0x1AFFFFFF)
+        : const Color.fromRGBO(255, 255, 255, 0.92);
+    final rimColor = dark
+        ? const Color(0x28FFFFFF)
+        : const Color.fromRGBO(255, 255, 255, 0.96);
 
     return AnimatedOpacity(
       duration: opacityDuration,
@@ -710,19 +766,28 @@ class _DotMatrixGlassCard extends StatelessWidget {
               height: 212,
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(36),
-                boxShadow: const [
-                  BoxShadow(
-                    color: Color.fromRGBO(24, 22, 19, 0.22),
-                    blurRadius: 56,
-                    spreadRadius: -14,
-                    offset: Offset(0, 26),
-                  ),
-                  BoxShadow(
-                    color: Color.fromRGBO(24, 22, 19, 0.06),
-                    blurRadius: 16,
-                    offset: Offset(0, 6),
-                  ),
-                ],
+                boxShadow: dark
+                    ? const [
+                        BoxShadow(
+                          color: Color(0x52000000),
+                          blurRadius: 36,
+                          spreadRadius: -8,
+                          offset: Offset(0, 18),
+                        ),
+                      ]
+                    : const [
+                        BoxShadow(
+                          color: Color.fromRGBO(24, 22, 19, 0.22),
+                          blurRadius: 56,
+                          spreadRadius: -14,
+                          offset: Offset(0, 26),
+                        ),
+                        BoxShadow(
+                          color: Color.fromRGBO(24, 22, 19, 0.06),
+                          blurRadius: 16,
+                          offset: Offset(0, 6),
+                        ),
+                      ],
               ),
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(36),
@@ -731,10 +796,10 @@ class _DotMatrixGlassCard extends StatelessWidget {
                   child: Container(
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(36),
-                      color: const Color.fromRGBO(253, 251, 247, 0.88),
+                      color: cardBg,
                       border: Border.all(
-                        color: const Color.fromRGBO(255, 255, 255, 0.92),
-                        width: 1.0,
+                        color: borderColor,
+                        width: dark ? 0.8 : 1.0,
                       ),
                     ),
                     child: Stack(
@@ -745,13 +810,10 @@ class _DotMatrixGlassCard extends StatelessWidget {
                           top: 0,
                           left: 24,
                           right: 24,
-                          child: Container(
-                            height: 1.0,
-                            color: const Color.fromRGBO(255, 255, 255, 0.96),
-                          ),
+                          child: Container(height: 1.0, color: rimColor),
                         ),
 
-                        // 居中两位 5×7 点阵 + 底部「天」字
+                        // 居中两位 5×7 点阵 + 「天」字 + 极轻提示
                         Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
@@ -767,19 +829,31 @@ class _DotMatrixGlassCard extends StatelessWidget {
                                         .padLeft(2, '0'),
                                     progress: revealAnimation.value,
                                     speedMult: speedMult,
+                                    dark: dark,
                                   ),
                                 );
                               },
                             ),
                             const SizedBox(height: 14),
-                            const Text(
+                            Text(
                               '天',
                               style: TextStyle(
                                 fontSize: 15,
                                 fontWeight: FontWeight.w600,
-                                color: Color(0xFF1B1A18),
+                                color: inkColor,
                                 height: 1.0,
                                 letterSpacing: -0.2,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              '轻点查看',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w500,
+                                color: inkColor.withValues(alpha: 0.40),
+                                height: 1.1,
+                                letterSpacing: 0.2,
                               ),
                             ),
                           ],
@@ -807,17 +881,44 @@ class _DotMatrixGlassCard extends StatelessWidget {
                                     child: Container(
                                       width: 404,
                                       height: 404,
-                                      decoration: const BoxDecoration(
+                                      decoration: BoxDecoration(
                                         gradient: LinearGradient(
-                                          begin: Alignment(-1.0, -0.4),
-                                          end: Alignment(1.0, 0.4),
-                                          stops: [0.38, 0.48, 0.52, 0.62],
-                                          colors: [
-                                            Color.fromRGBO(255, 255, 255, 0.0),
-                                            Color.fromRGBO(255, 255, 255, 0.82),
-                                            Color.fromRGBO(255, 248, 236, 0.44),
-                                            Color.fromRGBO(255, 255, 255, 0.0),
-                                          ],
+                                          begin: const Alignment(-1.0, -0.4),
+                                          end: const Alignment(1.0, 0.4),
+                                          stops: const [0.38, 0.48, 0.52, 0.62],
+                                          colors: dark
+                                              ? const [
+                                                  Color(0x00FFFFFF),
+                                                  Color(0x28FFFFFF),
+                                                  Color(0x16FFF8EC),
+                                                  Color(0x00FFFFFF),
+                                                ]
+                                              : const [
+                                                  Color.fromRGBO(
+                                                    255,
+                                                    255,
+                                                    255,
+                                                    0.0,
+                                                  ),
+                                                  Color.fromRGBO(
+                                                    255,
+                                                    255,
+                                                    255,
+                                                    0.82,
+                                                  ),
+                                                  Color.fromRGBO(
+                                                    255,
+                                                    248,
+                                                    236,
+                                                    0.44,
+                                                  ),
+                                                  Color.fromRGBO(
+                                                    255,
+                                                    255,
+                                                    255,
+                                                    0.0,
+                                                  ),
+                                                ],
                                         ),
                                       ),
                                     ),
@@ -840,20 +941,109 @@ class _DotMatrixGlassCard extends StatelessWidget {
   }
 }
 
+class _ViewAllExamsPill extends StatelessWidget {
+  const _ViewAllExamsPill({
+    super.key,
+    required this.dark,
+    required this.onTap,
+  });
+
+  final bool dark;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final fill = dark
+        ? const Color(0xCC262624)
+        : const Color(0xD4FCFBF8);
+    final border = dark
+        ? const Color(0x26FFFFFF)
+        : const Color(0xE0FFFFFF);
+    final fg = dark ? const Color(0xFFF5F4EF) : const Color(0xFF181816);
+    return DecoratedBox(
+      decoration: ShapeDecoration(
+        shape: const StadiumBorder(),
+        shadows: dark
+            ? const [
+                BoxShadow(
+                  color: Color(0x3D000000),
+                  blurRadius: 16,
+                  offset: Offset(0, 6),
+                ),
+              ]
+            : const [
+                BoxShadow(
+                  color: Color(0x18181816),
+                  blurRadius: 18,
+                  offset: Offset(0, 6),
+                ),
+              ],
+      ),
+      child: ClipPath(
+        clipper: const ShapeBorderClipper(shape: StadiumBorder()),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              customBorder: const StadiumBorder(),
+              onTap: onTap,
+              child: DecoratedBox(
+                decoration: ShapeDecoration(
+                  color: fill,
+                  shape: StadiumBorder(
+                    side: BorderSide(color: border, width: 0.8),
+                  ),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 10,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        '查看全部考试',
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                          color: fg,
+                          letterSpacing: 0.1,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        size: 16,
+                        color: fg.withValues(alpha: 0.72),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _TwoDigitDotMatrixPainter extends CustomPainter {
   _TwoDigitDotMatrixPainter({
     required this.digits,
     required this.progress,
     required this.speedMult,
+    required this.dark,
   });
 
   final String digits;
   final double progress;
   final double speedMult;
+  final bool dark;
 
   static const Cubic _easeSmooth = Cubic(0.22, 1.0, 0.36, 1.0);
-  static const Color _unlitColor = Color(0xFFE6E2D8);
-  static const Color _litColor = Color(0xFF1B1A18);
 
   // dart format off
   static const Map<String, List<int>> _patterns = {
@@ -962,6 +1152,9 @@ class _TwoDigitDotMatrixPainter extends CustomPainter {
     final double currentMs = progress * totalMs;
     final double animDurationMs = 360.0 * speedMult;
 
+    final unlitColor = dark ? const Color(0x24FFFFFF) : const Color(0xFFE6E2D8);
+    final litColor = dark ? const Color(0xFFF5F4EF) : const Color(0xFF1B1A18);
+
     for (int d = 0; d < 2; d++) {
       final String ch = d < digits.length ? digits[d] : '0';
       final List<int> pattern = _patterns[ch] ?? _patterns['0']!;
@@ -988,7 +1181,7 @@ class _TwoDigitDotMatrixPainter extends CustomPainter {
         }
 
         final double radius = (dotSize / 2) * lerpDouble(0.82, 1.0, litT)!;
-        if (litT > 0.01) {
+        if (litT > 0.01 && !dark) {
           final Paint shadowPaint = Paint()
             ..color = Color.fromRGBO(27, 26, 24, 0.22 * litT)
             ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.5);
@@ -996,7 +1189,7 @@ class _TwoDigitDotMatrixPainter extends CustomPainter {
         }
 
         final Paint dotPaint = Paint()
-          ..color = Color.lerp(_unlitColor, _litColor, litT)!;
+          ..color = Color.lerp(unlitColor, litColor, litT)!;
         canvas.drawCircle(center, radius, dotPaint);
       }
     }
@@ -1006,7 +1199,8 @@ class _TwoDigitDotMatrixPainter extends CustomPainter {
   bool shouldRepaint(covariant _TwoDigitDotMatrixPainter oldDelegate) =>
       oldDelegate.progress != progress ||
       oldDelegate.digits != digits ||
-      oldDelegate.speedMult != speedMult;
+      oldDelegate.speedMult != speedMult ||
+      oldDelegate.dark != dark;
 }
 
 class _WarmPaperExamCard extends StatelessWidget {
@@ -1030,56 +1224,110 @@ class _WarmPaperExamCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
     final String idxStr = (index + 1).toString().padLeft(2, '0');
     final String totalStr = total.toString().padLeft(2, '0');
 
-    final Color borderColor = isFocused
-        ? const Color.fromRGBO(27, 26, 24, 0.18)
-        : isActive
-        ? const Color.fromRGBO(27, 26, 24, 0.14)
-        : const Color.fromRGBO(27, 26, 24, 0.09);
+    final Color cardBg = dark
+        ? const Color(0xFF1F1F1D)
+        : const Color(0xFFFDFBF7);
+    final Color inkColor = dark
+        ? const Color(0xFFF5F4EF)
+        : const Color(0xFF1B1A18);
+    final Color mutedColor = dark
+        ? const Color(0xFF9E9B94)
+        : const Color(0xFF9A948A);
+    final Color tagColor = dark
+        ? const Color(0xFFABA79F)
+        : const Color(0xFF8A847A);
+    final Color iconColor = dark
+        ? const Color(0xFFA7A39B)
+        : const Color(0xFF7A756C);
+    final Color dividerColor = dark
+        ? Colors.white.withValues(alpha: 0.08)
+        : const Color.fromRGBO(27, 26, 24, 0.07);
 
-    final List<BoxShadow> shadows = isFocused
-        ? const [
-            BoxShadow(
-              color: Color.fromRGBO(24, 22, 19, 0.26),
-              blurRadius: 54,
-              spreadRadius: -12,
-              offset: Offset(0, 28),
-            ),
-            BoxShadow(
-              color: Color.fromRGBO(24, 22, 19, 0.08),
-              blurRadius: 18,
-              offset: Offset(0, 8),
-            ),
-          ]
-        : isActive
-        ? const [
-            BoxShadow(
-              color: Color.fromRGBO(24, 22, 19, 0.21),
-              blurRadius: 44,
-              spreadRadius: -12,
-              offset: Offset(0, 22),
-            ),
-            BoxShadow(
-              color: Color.fromRGBO(24, 22, 19, 0.07),
-              blurRadius: 14,
-              offset: Offset(0, 6),
-            ),
-          ]
-        : const [
-            BoxShadow(
-              color: Color.fromRGBO(24, 22, 19, 0.14),
-              blurRadius: 32,
-              spreadRadius: -10,
-              offset: Offset(0, 14),
-            ),
-            BoxShadow(
-              color: Color.fromRGBO(24, 22, 19, 0.05),
-              blurRadius: 6,
-              offset: Offset(0, 2),
-            ),
-          ];
+    final bool urgent = exam.daysLeft <= 7;
+    final Color pillBg = urgent
+        ? (dark ? const Color(0xFF3A2418) : const Color(0xFFF9ECE6))
+        : (dark ? const Color(0xFF332A1E) : const Color(0xFFF5EFE4));
+    final Color pillFg = urgent
+        ? (dark ? const Color(0xFFFDBA74) : const Color(0xFFC2410C))
+        : (dark ? const Color(0xFFE5C494) : const Color(0xFF8C5E2A));
+
+    final Color borderColor = dark
+        ? (isFocused
+              ? const Color(0x3DFFFFFF)
+              : isActive
+              ? const Color(0x2BFFFFFF)
+              : const Color(0x1AFFFFFF))
+        : (isFocused
+              ? const Color.fromRGBO(27, 26, 24, 0.18)
+              : isActive
+              ? const Color.fromRGBO(27, 26, 24, 0.14)
+              : const Color.fromRGBO(27, 26, 24, 0.09));
+
+    final List<BoxShadow>? shadows = dark
+        ? (isFocused
+              ? const [
+                  BoxShadow(
+                    color: Color(0x52000000),
+                    blurRadius: 28,
+                    spreadRadius: -8,
+                    offset: Offset(0, 14),
+                  ),
+                ]
+              : isActive
+              ? const [
+                  BoxShadow(
+                    color: Color(0x40000000),
+                    blurRadius: 22,
+                    spreadRadius: -8,
+                    offset: Offset(0, 10),
+                  ),
+                ]
+              : null)
+        : (isFocused
+              ? const [
+                  BoxShadow(
+                    color: Color.fromRGBO(24, 22, 19, 0.26),
+                    blurRadius: 54,
+                    spreadRadius: -12,
+                    offset: Offset(0, 28),
+                  ),
+                  BoxShadow(
+                    color: Color.fromRGBO(24, 22, 19, 0.08),
+                    blurRadius: 18,
+                    offset: Offset(0, 8),
+                  ),
+                ]
+              : isActive
+              ? const [
+                  BoxShadow(
+                    color: Color.fromRGBO(24, 22, 19, 0.21),
+                    blurRadius: 44,
+                    spreadRadius: -12,
+                    offset: Offset(0, 22),
+                  ),
+                  BoxShadow(
+                    color: Color.fromRGBO(24, 22, 19, 0.07),
+                    blurRadius: 14,
+                    offset: Offset(0, 6),
+                  ),
+                ]
+              : const [
+                  BoxShadow(
+                    color: Color.fromRGBO(24, 22, 19, 0.14),
+                    blurRadius: 32,
+                    spreadRadius: -10,
+                    offset: Offset(0, 14),
+                  ),
+                  BoxShadow(
+                    color: Color.fromRGBO(24, 22, 19, 0.05),
+                    blurRadius: 6,
+                    offset: Offset(0, 2),
+                  ),
+                ]);
 
     return AnimatedContainer(
       duration: shadowDuration,
@@ -1087,11 +1335,13 @@ class _WarmPaperExamCard extends StatelessWidget {
       width: 264,
       height: 216,
       padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 20),
-      decoration: BoxDecoration(
-        color: const Color(0xFFFDFBF7),
-        borderRadius: BorderRadius.circular(26),
-        border: Border.all(color: borderColor, width: 1.0),
-        boxShadow: shadows,
+      decoration: ShapeDecoration(
+        color: cardBg,
+        shape: RoundedSuperellipseBorder(
+          borderRadius: BorderRadius.circular(26),
+          side: BorderSide(color: borderColor, width: dark ? 0.8 : 1.0),
+        ),
+        shadows: shadows,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1100,7 +1350,7 @@ class _WarmPaperExamCard extends StatelessWidget {
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // 顶部一行：浅暖灰胶囊倒计时 + 极简等宽序号
+              // 顶部一行：语义色胶囊倒计时 + 极简等宽序号
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
@@ -1110,28 +1360,29 @@ class _WarmPaperExamCard extends StatelessWidget {
                       vertical: 3,
                     ),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFEFECE5),
+                      color: pillBg,
                       borderRadius: BorderRadius.circular(999),
                     ),
                     child: Text(
                       exam.daysLabel,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: Color(0xFF1B1A18),
+                        fontWeight: FontWeight.w700,
+                        color: pillFg,
                         letterSpacing: -0.2,
                         height: 1.2,
+                        fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
                   ),
                   Text(
                     '$idxStr / $totalStr',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
-                      color: Color(0xFF9A948A),
+                      color: mutedColor,
                       letterSpacing: 0.6,
-                      fontFeatures: [FontFeature.tabularFigures()],
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
                 ],
@@ -1141,10 +1392,10 @@ class _WarmPaperExamCard extends StatelessWidget {
                 exam.title,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 20,
                   fontWeight: FontWeight.w700,
-                  color: Color(0xFF1B1A18),
+                  color: inkColor,
                   height: 1.25,
                   letterSpacing: -0.3,
                 ),
@@ -1155,10 +1406,10 @@ class _WarmPaperExamCard extends StatelessWidget {
                   exam.tag!.trim(),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w500,
-                    color: Color(0xFF8A847A),
+                    color: tagColor,
                   ),
                 ),
               ],
@@ -1168,33 +1419,26 @@ class _WarmPaperExamCard extends StatelessWidget {
           // 细分隔线 + 底部两行紧凑信息
           Container(
             padding: const EdgeInsets.only(top: 12),
-            decoration: const BoxDecoration(
+            decoration: BoxDecoration(
               border: Border(
-                top: BorderSide(
-                  color: Color.fromRGBO(27, 26, 24, 0.07),
-                  width: 1.0,
-                ),
+                top: BorderSide(color: dividerColor, width: 1.0),
               ),
             ),
             child: Column(
               children: [
                 Row(
                   children: [
-                    const Icon(
-                      Icons.schedule_rounded,
-                      size: 14,
-                      color: Color(0xFF7A756C),
-                    ),
+                    Icon(Icons.schedule_rounded, size: 14, color: iconColor),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
                         exam.timeText,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w500,
-                          color: Color(0xFF1B1A18),
+                          color: inkColor,
                           letterSpacing: -0.2,
                         ),
                       ),
@@ -1204,10 +1448,10 @@ class _WarmPaperExamCard extends StatelessWidget {
                 const SizedBox(height: 8),
                 Row(
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.location_on_outlined,
                       size: 14,
-                      color: Color(0xFF7A756C),
+                      color: iconColor,
                     ),
                     const SizedBox(width: 8),
                     Expanded(
@@ -1215,10 +1459,10 @@ class _WarmPaperExamCard extends StatelessWidget {
                         exam.locationText,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w500,
-                          color: Color(0xFF1B1A18),
+                          color: inkColor,
                           letterSpacing: -0.2,
                         ),
                       ),

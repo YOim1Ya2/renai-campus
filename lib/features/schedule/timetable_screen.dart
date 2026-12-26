@@ -13,6 +13,10 @@ import '../../core/ui/dot_matrix_loader.dart';
 import '../../core/ui/paper_haptics.dart';
 import '../../core/ui/paper_pressable.dart';
 import '../../core/ui/portal_widgets.dart';
+import '../../core/ui/semester_wheel_sheet.dart';
+import '../../core/ui/taut_bouncing_scroll_physics.dart';
+import '../../core/ui/warm_glass_sheet.dart';
+import '../../core/ui/warm_scroll_edge_fade.dart';
 import '../../theme/palette.dart';
 import 'week_grid_layout.dart';
 
@@ -135,43 +139,24 @@ class _TimetableScreenState extends State<TimetableScreen> {
               style: TextStyle(fontSize: 21, fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: 16),
-            DecoratedBox(
-              decoration: BoxDecoration(
-                color: tc.paper,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: tc.line),
-              ),
-              child: DropdownButtonHideUnderline(
-                child: DropdownButton<Semester>(
-                  key: const ValueKey('schedule-term'),
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                  dropdownColor: tc.card,
-                  menuMaxHeight: 416,
-                  borderRadius: BorderRadius.circular(14),
-                  isExpanded: true,
-                  value: term,
-                  style: TextStyle(fontSize: 14, color: tc.ink),
-                  items: [
-                    for (final item in terms)
-                      DropdownMenuItem(
-                        value: item,
-                        child: Text(
-                          item.label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                  ],
-                  onChanged: state.busy
-                      ? null
-                      : (next) {
-                          if (next != null && next != term) {
-                            Navigator.pop(sheet, (term: next, week: null));
-                          }
-                        },
-                ),
-              ),
+            SemesterSelectorBar(
+              key: const ValueKey('schedule-term'),
+              label: term.label,
+              busy: state.busy,
+              onTap: () async {
+                final selection = await showSemesterWheelSheet(
+                  context: sheet,
+                  choices: terms,
+                  initialSemester: term,
+                );
+                if (!sheet.mounted || selection?.semester == null) return;
+                final next = selection!.semester!;
+                if (next != term) {
+                  Navigator.pop(sheet, (term: next, week: null));
+                }
+              },
             ),
+            const SizedBox(height: 4),
             TextButton.icon(
               onPressed: state.busy
                   ? null
@@ -663,29 +648,13 @@ class _TimetableScreenState extends State<TimetableScreen> {
 
 Future<T?> _sheet<T>(BuildContext context, WidgetBuilder content) {
   final tc = _TtColors.of(context);
-  return showModalBottomSheet<T>(
+  return showWarmGlassSheet<T>(
     context: context,
-    backgroundColor: tc.card,
-    showDragHandle: true,
-    isScrollControlled: true,
-    useSafeArea: true,
-    shape: RoundedRectangleBorder(
-      side: BorderSide(color: tc.line),
-      borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-    ),
-    builder: (context) => SafeArea(
-      top: false,
-      child: SingleChildScrollView(
-        padding: EdgeInsets.fromLTRB(
-          20,
-          0,
-          20,
-          24 + MediaQuery.viewInsetsOf(context).bottom,
-        ),
-        child: DefaultTextStyle(
-          style: TextStyle(color: tc.ink, fontSize: 15, height: 1.4),
-          child: content(context),
-        ),
+    builder: (sheetContext) => SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+      child: DefaultTextStyle(
+        style: TextStyle(color: tc.ink, fontSize: 15, height: 1.4),
+        child: content(sheetContext),
       ),
     ),
   );

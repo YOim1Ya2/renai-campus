@@ -1,9 +1,15 @@
 part of 'home_shell.dart';
 
 class _ReminderHost extends StatefulWidget {
-  const _ReminderHost({super.key, required this.state, required this.child});
+  const _ReminderHost({
+    super.key,
+    required this.state,
+    required this.child,
+    this.onOpenExams,
+  });
   final AppState state;
   final Widget child;
+  final VoidCallback? onOpenExams;
 
   @override
   State<_ReminderHost> createState() => _ReminderHostState();
@@ -88,6 +94,7 @@ class _ReminderHostState extends State<_ReminderHost> {
             exams: [for (final item in reminder.items) _fanItem(item, now)],
             onDismiss: () => _dismiss(reminder.key),
             onBrowse: () => _browsing = true,
+            onViewAll: widget.onOpenExams,
           ),
       ],
     );
