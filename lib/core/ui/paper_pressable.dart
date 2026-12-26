@@ -6,17 +6,17 @@ enum PressWeight {
   heavy(
     scale: 0.980,
     pressDuration: Duration(milliseconds: 85),
-    releaseDuration: Duration(milliseconds: 180),
+    releaseDuration: Duration(milliseconds: 240),
   ),
   medium(
     scale: 0.965,
     pressDuration: Duration(milliseconds: 80),
-    releaseDuration: Duration(milliseconds: 160),
+    releaseDuration: Duration(milliseconds: 220),
   ),
   light(
     scale: 0.935,
     pressDuration: Duration(milliseconds: 70),
-    releaseDuration: Duration(milliseconds: 140),
+    releaseDuration: Duration(milliseconds: 190),
   );
 
   const PressWeight({
@@ -42,6 +42,8 @@ class PaperPressable extends StatefulWidget {
   });
 
   static const Curve curve = Cubic(0.22, 1.0, 0.36, 1.0);
+  // Subtle underdamped elastic release matching the dock's gentle settle.
+  static const Curve releaseCurve = Cubic(0.22, 1.30, 0.36, 1.0);
 
   final Widget child;
   final PressWeight weight;
@@ -122,7 +124,7 @@ class _PaperPressableState extends State<PaperPressable> {
               duration: active
                   ? widget.weight.pressDuration
                   : widget.weight.releaseDuration,
-              curve: PaperPressable.curve,
+              curve: active ? PaperPressable.curve : PaperPressable.releaseCurve,
               child: content,
             ),
     );

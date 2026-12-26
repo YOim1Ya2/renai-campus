@@ -158,20 +158,20 @@ class _TodayScreenState extends State<TodayScreen> {
                               ),
                             ],
                           ),
-                        SizedBox(height: state.hasSession ? 22 : 10),
+                        SizedBox(height: state.hasSession ? 28 : 14),
                         Text(
                           '校园功能',
                           style: Theme.of(context).textTheme.labelMedium
                               ?.copyWith(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: 0.8,
+                                fontSize: 14.5,
+                                fontWeight: FontWeight.w600,
+                                letterSpacing: 0.2,
                                 color: isWarmToday(context)
                                     ? WarmPaper.inkSecondary
                                     : colors.onSurfaceVariant,
                               ),
                         ),
-                        const SizedBox(height: 10),
+                        const SizedBox(height: 12),
                         _WaterCodeAction(
                           bridge: widget.assistBridge,
                           builder: (launch) => _CampusGrid(

@@ -2,6 +2,29 @@ part of 'today_screen.dart';
 
 String _twoDigits(int value) => value.toString().padLeft(2, '0');
 
+String _nextLessonHint(AppState state, DateTime now) {
+  const shortDays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+  for (var offset = 1; offset <= 14; offset++) {
+    final day = DateTime(now.year, now.month, now.day + offset);
+    final lessons = state.lessonsOn(day);
+    if (lessons == null || lessons.isEmpty) continue;
+    String? earliestStart;
+    for (final course in lessons) {
+      final range = state.timeRangeFor(course).split('-');
+      if (range.length != 2 || range.first.compareTo(range.last) >= 0) {
+        continue;
+      }
+      if (earliestStart == null || range.first.compareTo(earliestStart) < 0) {
+        earliestStart = range.first;
+      }
+    }
+    if (earliestStart != null) {
+      return '下节：${shortDays[day.weekday - 1]} $earliestStart';
+    }
+  }
+  return '全天自由安排';
+}
+
 Widget _lessonCard(
   AppState state,
   DateTime now,
@@ -10,9 +33,13 @@ Widget _lessonCard(
   final lessons = state.lessonsOn(now);
   void onTap() => open(TodayDestination.timetable);
   if (lessons == null || lessons.isEmpty) {
+    final empty = lessons != null && lessons.isEmpty;
     return _SummaryCard(
-      heading: const Text('下一节课'),
+      heading: const _LessonBadge('下一节课'),
       title: lessons == null ? '课表尚未同步' : '今天没有课程',
+      time: empty ? _nextLessonHint(state, now) : null,
+      timeLines: 1,
+      timeSubtle: empty,
       onTap: onTap,
     );
   }
@@ -35,13 +62,10 @@ Widget _lessonCard(
   }
   final ongoing = start != null && start.compareTo(clock) <= 0;
   return _SummaryCard(
-    heading: next == null
-        ? const Text('下一节课')
-        : _Badge(
-            ongoing ? '进行中' : '下一节课',
-            WarmPaper.lesson,
-            WarmPaper.lessonBackground,
-          ),
+    heading: _LessonBadge(
+      next == null ? '下一节课' : (ongoing ? '进行中' : '下一节课'),
+      active: next != null,
+    ),
     title: next?.name ?? (unknown ? '作息时间待确认' : '今日课程已结束'),
     time: next == null ? null : state.timeRangeFor(next),
     room: next?.room,
@@ -98,6 +122,31 @@ Widget _examCard(AppState state, DateTime now, VoidCallback onTap) {
   );
 }
 
+class _LessonBadge extends StatelessWidget {
+  const _LessonBadge(this.label, {this.active = false});
+  final String label;
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final dark = colors.brightness == Brightness.dark;
+    final warm = isWarmToday(context);
+    if (active) {
+      return _Badge(
+        label,
+        dark ? const Color(0xFF86EFAC) : WarmPaper.lesson,
+        dark ? const Color(0xFF1A3324) : WarmPaper.lessonBackground,
+      );
+    }
+    return _Badge(
+      label,
+      warm ? WarmPaper.inkSecondary : colors.onSurfaceVariant,
+      warm ? WarmPaper.groove : colors.surfaceContainerHighest,
+    );
+  }
+}
+
 class _ExamBadge extends StatelessWidget {
   const _ExamBadge([this.days]);
   final int? days;
@@ -105,24 +154,33 @@ class _ExamBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final dark = colors.brightness == Brightness.dark;
+    final warm = isWarmToday(context);
     final label = switch (days) {
-      0 => '今天考试',
-      1 => '明天考试',
-      final int d when d <= 7 => '还有 $d 天',
-      _ => '近期考试',
+      0 => '今天',
+      1 => '明天',
+      final int d => '$d 天后',
+      null => '近期考试',
     };
-    final soon = days != null && days! <= 7;
-    if (!isWarmToday(context)) {
+    if (days == null) {
       return _Badge(
         label,
-        soon ? colors.onPrimaryContainer : colors.onSurfaceVariant,
-        soon ? colors.primaryContainer : colors.surfaceContainerHighest,
+        warm ? WarmPaper.inkSecondary : colors.onSurfaceVariant,
+        warm ? WarmPaper.groove : colors.surfaceContainerHighest,
+      );
+    }
+    final urgent = days! <= 7;
+    if (urgent) {
+      return _Badge(
+        label,
+        dark ? const Color(0xFFFDBA74) : WarmPaper.exam,
+        dark ? const Color(0xFF3A2418) : WarmPaper.examBackground,
       );
     }
     return _Badge(
       label,
-      soon ? const Color(0xFFA8502A) : WarmPaper.inkSecondary,
-      soon ? const Color(0xFFF6EAE1) : WarmPaper.groove,
+      dark ? const Color(0xFFE5C494) : const Color(0xFF8C5E2A),
+      dark ? const Color(0xFF332A1E) : const Color(0xFFF5EFE4),
     );
   }
 }
@@ -174,7 +232,7 @@ class _Badge extends StatelessWidget {
       borderRadius: BorderRadius.circular(999),
     ),
     child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
       child: Text(
         label,
         style: Theme.of(context).textTheme.labelMedium?.copyWith(
@@ -182,6 +240,7 @@ class _Badge extends StatelessWidget {
           fontSize: 11,
           fontWeight: FontWeight.w700,
           height: 1.15,
+          fontFeatures: const [FontFeature.tabularFigures()],
         ),
       ),
     ),
@@ -194,6 +253,7 @@ class _SummaryCard extends StatelessWidget {
     required this.title,
     this.time,
     this.timeLines = 2,
+    this.timeSubtle = false,
     this.room,
     required this.onTap,
   });
@@ -202,6 +262,7 @@ class _SummaryCard extends StatelessWidget {
   final String title;
   final int timeLines;
   final String? time;
+  final bool timeSubtle;
   final String? room;
   final VoidCallback onTap;
 
@@ -301,7 +362,9 @@ class _SummaryCard extends StatelessWidget {
                         style: theme.textTheme.bodySmall!.copyWith(
                           color: timeColor,
                           fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
+                          fontWeight: timeSubtle
+                              ? FontWeight.w500
+                              : FontWeight.w600,
                           height: 1.25,
                           fontFeatures: const [FontFeature.tabularFigures()],
                         ),
@@ -336,9 +399,10 @@ class _CampusGrid extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final dark = colors.brightness == Brightness.dark;
     final warm = isWarmToday(context);
     final style = theme.textTheme.bodyMedium!.copyWith(
-      color: colors.onSurface,
+      color: warm ? WarmPaper.ink : colors.onSurface,
       fontSize: 15,
       fontWeight: FontWeight.w600,
     );
@@ -354,34 +418,37 @@ class _CampusGrid extends StatelessWidget {
             locale: Localizations.localeOf(context),
           )..layout();
           final textWidth = painter.width.ceilToDouble();
-          final available = width - 36 - textWidth;
+          final available = width - 24 - textWidth;
           painter.dispose();
-          final arrow = available >= 28 + 10 + 16;
-          final compact = available < 28 + 10;
+          final compact = available < 38 + 11;
           final iconColor = warm
               ? Color(foreground)
-              : colors.onPrimaryContainer;
-          final badge = Container(
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(
-              color: warm ? Color(background) : colors.primaryContainer,
-              borderRadius: BorderRadius.circular(11),
-              border: Border.all(
-                color: iconColor.withValues(alpha: 0.14),
-                width: 0.6,
+              : (dark ? colors.onSurface : colors.onPrimaryContainer);
+          final badge = SizedBox.square(
+            dimension: 38,
+            child: DecoratedBox(
+              decoration: ShapeDecoration(
+                color: warm
+                    ? Color(background)
+                    : (dark
+                          ? colors.onSurface.withValues(alpha: 0.10)
+                          : colors.primaryContainer),
+                // Strictly concentric with outer 22pt squircle at 12px padding (22 - 12 = 10).
+                shape: RoundedSuperellipseBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
               ),
-            ),
-            child: Icon(
-              icon,
-              size: 19,
-              color: iconColor,
+              child: Icon(
+                icon,
+                size: 19,
+                color: iconColor,
+              ),
             ),
           );
           final label = Text(title, style: style);
           final stack =
               width <
-              16 + 36 + 6 + 2 * MediaQuery.textScalerOf(context).scale(15);
+              16 + 38 + 6 + 2 * MediaQuery.textScalerOf(context).scale(15);
           return TodayCard(
             compact: true,
             tapKey: key,
@@ -389,8 +456,8 @@ class _CampusGrid extends StatelessWidget {
             onTap: onTap,
             child: Padding(
               padding: EdgeInsets.symmetric(
-                vertical: 14,
-                horizontal: compact ? 8 : 14,
+                vertical: 12,
+                horizontal: compact ? 8 : 12,
               ),
               child: stack
                   ? Column(
@@ -401,7 +468,7 @@ class _CampusGrid extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
                         badge,
-                        SizedBox(width: compact ? 6 : 10),
+                        SizedBox(width: compact ? 6 : 11),
                         Expanded(
                           child: available >= 16 + 6
                               ? label
@@ -415,16 +482,6 @@ class _CampusGrid extends StatelessWidget {
                                   ),
                                 ),
                         ),
-                        if (arrow)
-                          ExcludeSemantics(
-                            child: Icon(
-                              Icons.chevron_right_rounded,
-                              size: 16,
-                              color: warm
-                                  ? WarmPaper.inkMuted.withValues(alpha: 0.55)
-                                  : colors.onSurface.withValues(alpha: .26),
-                            ),
-                          ),
                       ],
                     ),
             ),

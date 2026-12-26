@@ -126,96 +126,90 @@ class _Shortcut extends StatelessWidget {
   Widget build(BuildContext context) {
     final warm = isWarmToday(context);
     final colors = Theme.of(context).colorScheme;
-    final foreground = primary
-        ? (today || warm ? WarmPaper.card : colors.onPrimary)
-        : (warm ? WarmPaper.ink : colors.onSurface);
-    final secondary = primary
-        ? (today || warm
-              ? const Color(0xFFD7D4CB)
-              : colors.onPrimary.withValues(alpha: 0.72))
-        : (warm ? WarmPaper.inkMuted : colors.onSurfaceVariant);
+    final dark = colors.brightness == Brightness.dark;
+    final ink = warm ? WarmPaper.ink : colors.onSurface;
+    final secondary = warm ? WarmPaper.inkMuted : colors.onSurfaceVariant;
+
+    final badgeFill = primary
+        ? (dark ? const Color(0xFFF5F5F5) : (warm ? WarmPaper.ink : colors.onSurface))
+        : (dark
+              ? Colors.white.withValues(alpha: 0.10)
+              : const Color(0xFFF4EEE2));
+    final badgeIconColor = primary
+        ? (dark ? WarmPaper.ink : (warm ? WarmPaper.card : colors.surface))
+        : (dark ? const Color(0xFFE6BE84) : const Color(0xFF9A6B2F));
+
+    final badge = SizedBox.square(
+      dimension: 38,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: badgeFill,
+          shape: BoxShape.circle,
+        ),
+        child: Center(
+          child: Icon(
+            icon,
+            size: primary ? 20 : 21,
+            color: badgeIconColor,
+          ),
+        ),
+      ),
+    );
+
     final content = Padding(
-      padding: EdgeInsets.symmetric(horizontal: 14, vertical: today ? 12 : 14),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (today && !primary)
-                CustomPaint(
-                  size: const Size.square(26),
-                  painter: _BoltOutline(foreground),
-                )
-              else
-                Icon(icon, size: 26, color: foreground),
+              badge,
               const Spacer(),
-              Icon(Icons.north_east_rounded, size: 16, color: secondary),
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Icon(
+                  Icons.north_east_rounded,
+                  size: 16,
+                  color: secondary,
+                ),
+              ),
             ],
           ),
-          SizedBox(height: today ? 6 : 10),
+          const SizedBox(height: 12),
           Text(
             title,
             style: TextStyle(
               fontSize: 15,
               height: 1.35,
               fontWeight: FontWeight.w600,
-              color: foreground,
+              color: ink,
             ),
           ),
         ],
       ),
     );
     if (today) return TodayCard(payment: primary, onTap: onTap, child: content);
-    final cardColor = primary
-        ? (warm ? WarmPaper.ink : colors.primary)
-        : (warm ? WarmPaper.card : colors.surfaceContainerLowest);
-    final border = warm ? WarmPaper.border : colors.outlineVariant;
+    final cardColor = warm ? WarmPaper.card : colors.surfaceContainerLowest;
+    final border = warm
+        ? WarmPaper.border
+        : (dark ? Colors.white.withValues(alpha: 0.08) : colors.outlineVariant);
     return PaperPressable(
       weight: PressWeight.medium,
-      borderRadius: BorderRadius.circular(18),
+      borderRadius: BorderRadius.circular(22),
       onTap: onTap,
       child: Material(
         color: cardColor,
-        shape: RoundedRectangleBorder(
-          side: primary
-              ? BorderSide.none
-              : BorderSide(color: border, width: 0.85),
-          borderRadius: BorderRadius.circular(18),
+        shape: RoundedSuperellipseBorder(
+          side: BorderSide(color: border, width: 0.85),
+          borderRadius: BorderRadius.circular(22),
         ),
         clipBehavior: Clip.antiAlias,
         child: content,
       ),
     );
   }
-}
-
-// The Material bolt_outlined glyph has a solid fill.
-class _BoltOutline extends CustomPainter {
-  const _BoltOutline(this.color);
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final path = Path()
-      ..moveTo(15, 3)
-      ..lineTo(5.5, 14)
-      ..lineTo(12, 14)
-      ..lineTo(10.5, 23)
-      ..lineTo(20.5, 11)
-      ..lineTo(14, 11)
-      ..close();
-    canvas.drawPath(
-      path,
-      Paint()
-        ..color = color
-        ..style = PaintingStyle.stroke
-        ..strokeJoin = StrokeJoin.round
-        ..strokeWidth = 1.8,
-    );
-  }
-
-  @override
-  bool shouldRepaint(_BoltOutline oldDelegate) => color != oldDelegate.color;
 }
 
 class _InstallSheet extends StatelessWidget {

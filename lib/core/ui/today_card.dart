@@ -29,13 +29,17 @@ class TodayCard extends StatefulWidget {
 }
 
 class _TodayCardState extends State<TodayCard> {
+  static const _radius = BorderRadius.all(Radius.circular(22));
+  static const _baseShape = RoundedSuperellipseBorder(borderRadius: _radius);
+
   bool _pressed = false;
 
   @override
   Widget build(BuildContext context) {
     final reduce = MediaQuery.disableAnimationsOf(context);
-    final paper = !widget.payment && isWarmToday(context);
-    const radius = BorderRadius.all(Radius.circular(18));
+    final colors = Theme.of(context).colorScheme;
+    final dark = colors.brightness == Brightness.dark;
+    final paper = isWarmToday(context);
     final tap = InkWell(
       key: widget.tapKey,
       splashFactory: NoSplash.splashFactory,
@@ -49,32 +53,43 @@ class _TodayCardState extends State<TodayCard> {
       },
       child: widget.child,
     );
-    Widget surface;
+
+    final side = paper
+        ? BorderSide(
+            color: widget.compact ? const Color(0x12181816) : WarmPaper.hairline,
+            width: widget.compact ? 0.8 : 0.9,
+          )
+        : (dark
+              ? BorderSide(
+                  color: Colors.white.withValues(alpha: 0.08),
+                  width: 0.8,
+                )
+              : BorderSide.none);
+    final shape = RoundedSuperellipseBorder(
+      borderRadius: _radius,
+      side: side,
+    );
+
+    final ShapeDecoration decoration;
     if (paper) {
-      final decoration = widget.compact
-          ? const BoxDecoration(
-              borderRadius: radius,
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [Color(0xFFFCFBF8), Color(0xFFF8F5EE)],
-              ),
-              boxShadow: [
+      decoration = ShapeDecoration(
+        shape: shape,
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: widget.compact
+              ? const [Color(0xFFFCFBF8), Color(0xFFF8F5EE)]
+              : const [Color(0xFFFFFEFC), Color(0xFFFAF7F0)],
+        ),
+        shadows: widget.compact
+            ? const [
                 BoxShadow(
                   color: Color(0x08181816),
                   blurRadius: 8,
                   offset: Offset(0, 2),
                 ),
-              ],
-            )
-          : const BoxDecoration(
-              borderRadius: radius,
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [Color(0xFFFFFEFC), Color(0xFFFAF7F0)],
-              ),
-              boxShadow: [
+              ]
+            : const [
                 BoxShadow(
                   color: Color(0x0B181816),
                   blurRadius: 14,
@@ -86,34 +101,37 @@ class _TodayCardState extends State<TodayCard> {
                   offset: Offset(0, 1),
                 ),
               ],
-            );
-      final side = widget.compact
-          ? const BorderSide(color: Color(0x12181816), width: 0.8)
-          : const BorderSide(color: WarmPaper.hairline, width: 0.9);
-      surface = DecoratedBox(
-        decoration: decoration,
-        child: Material(
-          type: MaterialType.transparency,
-          shape: RoundedRectangleBorder(borderRadius: radius, side: side),
-          clipBehavior: Clip.antiAlias,
-          child: tap,
-        ),
-      );
-    } else if (widget.payment) {
-      surface = Material(
-        color: AppPalette.warmPaper.light.ink,
-        borderRadius: radius,
-        clipBehavior: Clip.antiAlias,
-        child: tap,
       );
     } else {
-      surface = Card(clipBehavior: Clip.antiAlias, child: tap);
+      decoration = ShapeDecoration(
+        shape: shape,
+        color: colors.surfaceContainerLowest,
+        shadows: dark
+            ? null
+            : [
+                BoxShadow(
+                  color: colors.shadow.withValues(alpha: 0.08),
+                  blurRadius: widget.compact ? 8 : 12,
+                  offset: Offset(0, widget.compact ? 2 : 3),
+                ),
+              ],
+      );
     }
+
+    final surface = DecoratedBox(
+      decoration: decoration,
+      child: Material(
+        type: MaterialType.transparency,
+        shape: _baseShape,
+        clipBehavior: Clip.antiAlias,
+        child: tap,
+      ),
+    );
     if (reduce) return surface;
     return AnimatedScale(
       scale: _pressed ? .97 : 1,
-      duration: Duration(milliseconds: _pressed ? 85 : 170),
-      curve: PaperPressable.curve,
+      duration: Duration(milliseconds: _pressed ? 85 : 220),
+      curve: _pressed ? PaperPressable.curve : PaperPressable.releaseCurve,
       child: surface,
     );
   }

@@ -180,8 +180,8 @@ abstract final class AppTheme {
         margin: EdgeInsets.zero,
         color: colors.surfaceContainerLowest,
         surfaceTintColor: Colors.transparent,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(warm ? 18 : 22),
+        shape: RoundedSuperellipseBorder(
+          borderRadius: BorderRadius.circular(22),
           side: warm
               ? BorderSide(color: colors.outlineVariant, width: 0.85)
               : BorderSide.none,

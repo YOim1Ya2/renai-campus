@@ -281,7 +281,7 @@ void main() {
       await t.binding.handlePopRoute();
       await t.pumpAndSettle();
       expect(dots, findsNothing);
-      expect(find.text('明天考试'), findsOneWidget);
+      expect(find.text('明天'), findsOneWidget);
       await resume(t);
       expect(dots, findsNothing);
       await state.clearSession();
@@ -563,7 +563,7 @@ void main() {
     await cache(list(12).skip(8).toList());
     await render(t);
     expect(dots, findsNothing);
-    await tap(t, find.text('近期考试'));
+    await tap(t, find.text('9 天后'));
     await tap(t, dots);
     expect(cards, findsNWidgets(4));
     await t.binding.handlePopRoute();
@@ -582,7 +582,7 @@ void main() {
     await t.pumpAndSettle();
     final closed = prefs.getString(AppState.closedExamsKey);
     expect(closed, isNotNull);
-    await tap(t, find.text('明天考试'));
+    await tap(t, find.text('明天'));
     await tap(t, dots);
     expect(cards, findsNWidgets(2));
     await t.binding.handlePopRoute();
