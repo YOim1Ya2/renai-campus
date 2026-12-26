@@ -12,6 +12,7 @@ class TodayCard extends StatefulWidget {
     this.tapKey,
     this.payment = false,
     this.compact = false,
+    this.haptic = true,
     required this.onTap,
     required this.child,
   });
@@ -19,6 +20,7 @@ class TodayCard extends StatefulWidget {
   final Key? tapKey;
   final bool payment;
   final bool compact;
+  final bool haptic;
   final VoidCallback onTap;
   final Widget child;
 
@@ -39,7 +41,7 @@ class _TodayCardState extends State<TodayCard> {
       splashFactory: NoSplash.splashFactory,
       highlightColor: Colors.transparent,
       onTap: () {
-        PaperHaptics.tap();
+        if (widget.haptic) PaperHaptics.tap();
         widget.onTap();
       },
       onHighlightChanged: (value) {

@@ -346,7 +346,7 @@ class _CampusGrid extends StatelessWidget {
       builder: (context, bounds) {
         final width = (bounds.maxWidth - 12) / 2;
         Widget tile(Key key, String title, IconData icon, int background,
-            int foreground, VoidCallback onTap) {
+            int foreground, VoidCallback onTap, {bool haptic = true}) {
           final painter = TextPainter(
             text: TextSpan(text: title, style: style),
             textDirection: Directionality.of(context),
@@ -385,6 +385,7 @@ class _CampusGrid extends StatelessWidget {
           return TodayCard(
             compact: true,
             tapKey: key,
+            haptic: haptic,
             onTap: onTap,
             child: Padding(
               padding: EdgeInsets.symmetric(
@@ -453,6 +454,7 @@ class _CampusGrid extends StatelessWidget {
               right: tile(
                 const ValueKey('today-express'), '快递取件', Icons.inventory_2_outlined,
                 0xFFE9EEF3, 0xFF435B73, () => onOpen(TodayDestination.express),
+                haptic: false,
               ),
             ),
           ],

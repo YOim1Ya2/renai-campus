@@ -361,6 +361,14 @@ class SettingsScreen extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 20),
+          _section(context, '触感反馈'),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(8),
+              child: _HapticStrengthControl(state: state),
+            ),
+          ),
+          const SizedBox(height: 20),
           _section(context, '课表小组件'),
           Card(
             child: ListTile(
@@ -479,6 +487,109 @@ class SettingsScreen extends StatelessWidget {
               : theme.colorScheme.onSurfaceVariant,
         ),
       ),
+    );
+  }
+}
+
+class _HapticStrengthControl extends StatelessWidget {
+  const _HapticStrengthControl({required this.state});
+  final AppState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    final groove = dark ? const Color(0xFF343434) : WarmPaper.groove;
+    final capsule = dark ? const Color(0xFF1F1F1D) : WarmPaper.card;
+    final capsuleBorder = dark
+        ? Colors.white.withValues(alpha: 0.12)
+        : WarmPaper.border;
+    final activeInk = dark ? const Color(0xFFF5F5F5) : WarmPaper.ink;
+    final inactiveInk = dark ? const Color(0xFFB8B5AE) : WarmPaper.inkSecondary;
+
+    return ValueListenableBuilder<HapticStrength>(
+      valueListenable: PaperHaptics.strength,
+      builder: (context, current, _) {
+        final selectedIndex = HapticStrength.values.indexOf(current);
+        final fraction = HapticStrength.values.length > 1
+            ? -1.0 + 2.0 * selectedIndex / (HapticStrength.values.length - 1)
+            : 0.0;
+        final pill = DecoratedBox(
+          decoration: BoxDecoration(
+            color: capsule,
+            borderRadius: BorderRadius.circular(11),
+            border: Border.all(color: capsuleBorder, width: 0.8),
+            boxShadow: [
+              BoxShadow(
+                color: dark ? const Color(0x33000000) : const Color(0x12181816),
+                blurRadius: 6,
+                offset: const Offset(0, 1.5),
+              ),
+            ],
+          ),
+        );
+        return Container(
+          height: 40,
+          padding: const EdgeInsets.all(3),
+          decoration: BoxDecoration(
+            color: groove,
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Stack(
+            children: [
+              AnimatedAlign(
+                alignment: Alignment(fraction, 0),
+                duration: reduced
+                    ? Duration.zero
+                    : const Duration(milliseconds: 200),
+                curve: const Cubic(0.22, 1.0, 0.36, 1.0),
+                child: FractionallySizedBox(
+                  widthFactor: 1 / HapticStrength.values.length,
+                  heightFactor: 1,
+                  child: pill,
+                ),
+              ),
+              Row(
+                children: [
+                  for (final level in HapticStrength.values)
+                    Expanded(
+                      child: Semantics(
+                        button: true,
+                        selected: level == current,
+                        label: level.label,
+                        child: GestureDetector(
+                          key: ValueKey('haptic-${level.name}'),
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () {
+                            if (level == current) return;
+                            PaperHaptics.preview(level);
+                            state.setHapticStrength(level);
+                          },
+                          child: Center(
+                            child: Text(
+                              level.label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: level == current
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                                color: level == current
+                                    ? activeInk
+                                    : inactiveInk,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

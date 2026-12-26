@@ -1,5 +1,3 @@
-import 'dart:ui' show ImageFilter;
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart'
     show DeviceGestureSettings, DragStartBehavior;
@@ -9,6 +7,7 @@ import '../../core/platform/express_module_bridge.dart';
 import '../../core/ui/dot_matrix_loader.dart';
 import '../../core/ui/paper_haptics.dart';
 import '../../core/ui/paper_pressable.dart';
+import '../../core/ui/warm_glass_sheet.dart';
 import '../../theme/palette.dart';
 
 part 'express_panel.dart';
@@ -32,41 +31,26 @@ class ExpressDockState extends State<ExpressDock> {
   final _pending = ValueNotifier<_Destination?>(null);
   RawDialogRoute<void>? _panel;
 
-  double? _dockTop(NavigatorState navigator) {
-    final dock = context.findRenderObject();
-    final overlay = navigator.overlay?.context.findRenderObject();
-    if (dock is! RenderBox ||
-        !dock.attached ||
-        !dock.hasSize ||
-        dock.size.isEmpty ||
-        overlay is! RenderBox ||
-        !overlay.attached) {
-      return null;
-    }
-    final top = dock.localToGlobal(Offset.zero, ancestor: overlay).dy;
-    return top.isFinite ? top : null;
-  }
-
   Future<void> open() async {
     if (_panel != null || ModalRoute.isCurrentOf(context) == false) return;
     final navigator = Navigator.of(context);
-    final top = _dockTop(navigator);
-    if (top == null) return;
     final reduced = MediaQuery.disableAnimationsOf(context);
+    final sheetKey = GlobalKey();
     late final RawDialogRoute<void> route;
     route = _ExpressDialogRoute<void>(
       requestFocus: true,
       barrierLabel: '关闭取件工具',
-      barrierColor: _Glass.barrier,
-      transitionDuration: reduced ? Duration.zero : _Glass.enterDuration,
-      reverseDuration: reduced ? Duration.zero : _Glass.exitDuration,
+      barrierColor: Colors.transparent,
+      transitionDuration: reduced
+          ? Duration.zero
+          : WarmGlassTokens.enterDuration,
+      reverseDuration: reduced ? Duration.zero : WarmGlassTokens.exitDuration,
       transitionBuilder: (_, _, _, child) => child,
       pageBuilder: (_, animation, _) => _ExpressOverlay(
-        initialTop: top,
-        dockTop: () => mounted ? _dockTop(navigator) : null,
         animation: animation,
+        sheetKey: sheetKey,
         pending: _pending,
-        onSelect: (context, item) => _launch(context, route, item),
+        onSelect: (context, item) => _launch(context, route, sheetKey, item),
       ),
     );
     _panel = route;
@@ -81,6 +65,7 @@ class ExpressDockState extends State<ExpressDock> {
   Future<void> _launch(
     BuildContext panelContext,
     RawDialogRoute<void> route,
+    GlobalKey sheetKey,
     _Destination item,
   ) async {
     if (!mounted || _pending.value != null || !route.isCurrent) return;
@@ -106,14 +91,41 @@ class ExpressDockState extends State<ExpressDock> {
     if (launched) {
       route.navigator!.pop();
     } else {
+      final screenHeight = MediaQuery.sizeOf(panelContext).height;
+      final safeTop = MediaQuery.paddingOf(panelContext).top;
+      final sheetBox = sheetKey.currentContext?.findRenderObject();
+      var bottomMargin = 16.0;
+      if (sheetBox is RenderBox && sheetBox.hasSize) {
+        final sheetTop = sheetBox.localToGlobal(Offset.zero).dy;
+        final maxBottom = (screenHeight - safeTop - 72.0).clamp(
+          16.0,
+          screenHeight,
+        );
+        bottomMargin = (screenHeight - sheetTop + 12.0).clamp(16.0, maxBottom);
+      }
       ScaffoldMessenger.of(panelContext)
         ..removeCurrentSnackBar()
-        ..showSnackBar(const SnackBar(content: Text('快递模块暂不可用')));
+        ..showSnackBar(
+          SnackBar(
+            content: const Text('快递模块暂不可用'),
+            behavior: SnackBarBehavior.floating,
+            margin: EdgeInsets.fromLTRB(16, 0, 16, bottomMargin),
+          ),
+        );
     }
   }
 
   @override
   void dispose() {
+    final route = _panel;
+    _panel = null;
+    if (route != null && route.isActive) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (route.isActive && (route.navigator?.mounted ?? false)) {
+          route.navigator!.removeRoute(route);
+        }
+      });
+    }
     _pending.dispose();
     super.dispose();
   }
@@ -168,7 +180,6 @@ class _VerticalGestureState extends State<_VerticalGesture> {
       }
       widget.onOffset(_distance);
     } else {
-      _crossedDismiss = false;
       final offset = _distance < 0
           ? (_distance * 0.16).clamp(-14.0, 0.0)
           : _distance;
@@ -211,24 +222,4 @@ class _VerticalGestureState extends State<_VerticalGesture> {
       child: widget.child,
     ),
   );
-}
-
-class _Grip extends StatelessWidget {
-  const _Grip({required this.width});
-  final double width;
-
-  @override
-  Widget build(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    return Container(
-      width: width,
-      height: 4,
-      decoration: BoxDecoration(
-        color: dark
-            ? const Color(0x66F5F5F5)
-            : WarmPaper.inkMuted.withValues(alpha: 0.45),
-        borderRadius: BorderRadius.circular(4),
-      ),
-    );
-  }
 }

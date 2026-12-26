@@ -15,6 +15,7 @@ import 'models/course.dart';
 import 'models/schedule_data.dart';
 import 'semester.dart';
 import 'slots.dart';
+import 'ui/paper_haptics.dart';
 import 'widgets/widget_data.dart';
 
 class AppState extends ChangeNotifier {
@@ -37,6 +38,7 @@ class AppState extends ChangeNotifier {
   static const calibrationPrefix = 'tjrac.weekStart.v1.';
   static const slotsKey = 'tjrac.slots.v1';
   static const paletteKey = 'app.palette.v1';
+  static const hapticStrengthKey = 'app.hapticStrength.v1';
   static const _legacySecretKeys = ['academic_account', 'academic_password', 'jwgl_cookies'];
 
   final SharedPreferences prefs;
@@ -110,6 +112,7 @@ class AppState extends ChangeNotifier {
 
   List<ScheduleSlot> slots = defaultTimetableSlots;
   AppPalette palette = AppPalette.standard;
+  HapticStrength hapticStrength = HapticStrength.medium;
   bool busy = false;
 
   DateTime now() => _clock();
@@ -135,6 +138,10 @@ class AppState extends ChangeNotifier {
     }
     slots = parseSlots(prefs.getString(slotsKey));
     palette = AppPalette.lookup(prefs.getString(paletteKey)) ?? AppPalette.standard;
+    hapticStrength =
+        HapticStrength.lookup(prefs.getString(hapticStrengthKey)) ??
+        HapticStrength.medium;
+    PaperHaptics.setStrength(hapticStrength);
     _readScheduleCache();
     final gradesRaw = prefs.getString(gradeCacheKey);
     if (gradesRaw != null) {
@@ -560,6 +567,13 @@ class AppState extends ChangeNotifier {
   Future<void> setPalette(AppPalette value) async {
     palette = value;
     await prefs.setString(paletteKey, value.name);
+    notifyListeners();
+  }
+
+  Future<void> setHapticStrength(HapticStrength value) async {
+    hapticStrength = value;
+    PaperHaptics.setStrength(value);
+    await prefs.setString(hapticStrengthKey, value.name);
     notifyListeners();
   }
 
