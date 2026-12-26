@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:renai_campus/app.dart';
 import 'package:renai_campus/core/app_state.dart';
 import 'package:renai_campus/core/ui/warm_ios_switch.dart';
 import 'package:renai_campus/features/settings/settings_screen.dart';
@@ -206,6 +207,82 @@ void main() {
       expect(
         (lightTrack.decoration! as BoxDecoration).color,
         const Color(0xFF181816),
+      );
+    },
+  );
+
+  testWidgets(
+    'toggling dark mode or switching palettes keeps settings scroll position',
+    (t) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final state = _TestAppState(prefs, signedIn: true);
+      addTearDown(state.dispose);
+
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(390, 760);
+      addTearDown(t.view.reset);
+
+      await t.pumpWidget(RenaiApp(state: state));
+      await t.pumpAndSettle();
+
+      await t.tap(find.text('设置'));
+      await t.pumpAndSettle();
+
+      final scrollable = find
+          .descendant(
+            of: find.byType(SettingsScreen),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      await t.drag(scrollable, const Offset(0, -320));
+      await t.pumpAndSettle();
+
+      final scrollViewFinder = find.descendant(
+        of: find.byType(SettingsScreen),
+        matching: find.byType(SingleChildScrollView),
+      );
+      final originalScrollElement = t.element(scrollViewFinder);
+      final saved = t.state<ScrollableState>(scrollable).position.pixels;
+      expect(saved, greaterThan(150));
+
+      // Light warmPaper -> Dark warmPaper
+      await t.tap(find.byKey(const ValueKey('dark-mode-switch')));
+      await t.pumpAndSettle();
+      expect(state.darkModeEnabled, isTrue);
+      expect(t.element(scrollViewFinder), same(originalScrollElement));
+      expect(
+        t.state<ScrollableState>(scrollable).position.pixels,
+        closeTo(saved, 1.0),
+      );
+
+      // Dark warmPaper -> Dark sky
+      await t.tap(find.byKey(const ValueKey('palette-sky')));
+      await t.pumpAndSettle();
+      expect(state.palette, AppPalette.sky);
+      expect(t.element(scrollViewFinder), same(originalScrollElement));
+      expect(
+        t.state<ScrollableState>(scrollable).position.pixels,
+        closeTo(saved, 1.0),
+      );
+
+      // Dark sky -> Light sky -> Light warmPaper
+      await t.tap(find.byKey(const ValueKey('dark-mode-switch')));
+      await t.pumpAndSettle();
+      expect(state.darkModeEnabled, isFalse);
+      expect(t.element(scrollViewFinder), same(originalScrollElement));
+      expect(
+        t.state<ScrollableState>(scrollable).position.pixels,
+        closeTo(saved, 1.0),
+      );
+
+      await t.tap(find.byKey(const ValueKey('palette-warmPaper')));
+      await t.pumpAndSettle();
+      expect(state.palette, AppPalette.warmPaper);
+      expect(t.element(scrollViewFinder), same(originalScrollElement));
+      expect(
+        t.state<ScrollableState>(scrollable).position.pixels,
+        closeTo(saved, 1.0),
       );
     },
   );

@@ -131,6 +131,7 @@ class SettingsScreen extends StatelessWidget {
     final page = Stack(
       children: [
         SingleChildScrollView(
+          key: const PageStorageKey<String>('settings-scroll'),
           physics: const TautBouncingScrollPhysics(
             parent: AlwaysScrollableScrollPhysics(),
           ),
@@ -487,9 +488,7 @@ class SettingsScreen extends StatelessWidget {
       ],
     );
 
-    return isWarmToday(context)
-        ? page
-        : ColoredBox(color: colors.surface, child: page);
+    return ColoredBox(color: colors.surface, child: page);
   }
 
   Widget _section(BuildContext context, String title) {
