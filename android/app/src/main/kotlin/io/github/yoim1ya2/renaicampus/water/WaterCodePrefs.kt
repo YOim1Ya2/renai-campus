@@ -42,7 +42,8 @@ internal class WaterCodePrefs(context: Context) {
     }
 
     fun getUsableCachedEntryUrl(nowMs: Long = System.currentTimeMillis()): String? {
-        if (!isAuthExchangeUrl(getUrl())) return null
+        val primary = getUrl()
+        if (primary != null && !isAuthExchangeUrl(primary)) return null
         val cached = getCachedUwcEntryUrl() ?: return null
         val token = extractToken(cached) ?: return null
         val jwtExpMs = parseJwtExpMs(token)
@@ -57,9 +58,12 @@ internal class WaterCodePrefs(context: Context) {
         return if (remaining > 0L && remaining <= FALLBACK_CACHE_TTL_MS) cached else null
     }
 
+    fun getEffectiveEntryUrl(nowMs: Long = System.currentTimeMillis()): String? =
+        getUrl() ?: getUsableCachedEntryUrl(nowMs)
+
     fun describeCachedJwtState(nowMs: Long = System.currentTimeMillis()): String {
-        val primary = getUrl() ?: return "none"
-        if (!isAuthExchangeUrl(primary)) return "direct"
+        val primary = getUrl()
+        if (primary != null && !isAuthExchangeUrl(primary)) return "direct"
         val cached = getCachedUwcEntryUrl() ?: return "none"
         val token = extractToken(cached) ?: return "none"
         val jwtExpMs = parseJwtExpMs(token)
@@ -155,6 +159,30 @@ internal class WaterCodePrefs(context: Context) {
             val url = validatedUrl(raw) ?: return false
             val host = Uri.parse(url).host?.lowercase(Locale.ROOT) ?: return false
             return host == "open.xiaofubao.com"
+        }
+
+        fun isStrictAuthExchangeEntryUrl(raw: String?): Boolean {
+            val url = validatedUrl(raw) ?: return false
+            if (!isAuthExchangeUrl(url)) return false
+            val path = Uri.parse(url).path.orEmpty().lowercase(Locale.ROOT)
+            return path.contains("/getcodev2")
+        }
+
+        fun isTjracWaterHost(raw: String?): Boolean {
+            val url = validatedUrl(raw) ?: return false
+            val host = Uri.parse(url).host?.lowercase(Locale.ROOT) ?: return false
+            return host == "ykt.tjrac.edu.cn"
+        }
+
+        fun isUwcWebAppPath(raw: String?): Boolean {
+            val url = validatedUrl(raw) ?: return false
+            val path = Uri.parse(url).path.orEmpty().lowercase(Locale.ROOT)
+            return path == "/uwc_webapp" || path.startsWith("/uwc_webapp/")
+        }
+
+        fun isTjracPrimaryWaterEntryUrl(raw: String?): Boolean {
+            if (!isTjracWaterHost(raw)) return false
+            return isPrimaryWaterEntryUrl(raw)
         }
 
         fun isPrimaryWaterEntryUrl(raw: String?): Boolean {

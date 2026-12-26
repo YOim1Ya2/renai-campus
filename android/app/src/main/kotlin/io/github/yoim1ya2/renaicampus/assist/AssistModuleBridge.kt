@@ -1,6 +1,7 @@
 package io.github.yoim1ya2.renaicampus.assist
 
 import android.content.ActivityNotFoundException
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -13,6 +14,7 @@ import android.os.PowerManager
 import android.provider.Settings
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import io.github.yoim1ya2.renaicampus.water.WaterCodePrefs
 import java.text.Collator
 import java.util.Locale
 import java.util.concurrent.Executors
@@ -36,6 +38,7 @@ class AssistModuleBridge(context: Context) {
 
     private val appContext: Context = context.applicationContext
     private val prefs: CampusAssistPrefs = CampusAssistPrefs.getInstance(appContext)
+    private val waterPrefs: WaterCodePrefs = WaterCodePrefs(appContext)
     private val mainHandler = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "renai-campus-assist-apps").apply { isDaemon = true }
@@ -55,6 +58,10 @@ class AssistModuleBridge(context: Context) {
                 "getWaterCodeTaskStatus" -> handleTaskStatus(call, result)
                 "getLastWaterCodeTaskStatus" -> handleLastTaskStatus(result)
                 "cancelWaterCode" -> handleCancelWaterCode(call, result)
+                "startWaterLinkCapture" -> handleStartWaterLinkCapture(result)
+                "consumeCapturedWaterLink" -> handleConsumeCapturedWaterLink(call, result)
+                "getWaterLinkCaptureStatus" -> handleGetWaterLinkCaptureStatus(result)
+                "cancelWaterLinkCapture" -> handleCancelWaterLinkCapture(result)
                 else -> result.notImplemented()
             }
         } catch (_: Exception) {
@@ -470,6 +477,176 @@ class AssistModuleBridge(context: Context) {
                     state.expireIfDue()
                     false
                 }
+            }
+            result.success(cancelled)
+        }
+    }
+
+    // ---- 无障碍一键取链（免抓包轨） ----
+
+    private fun handleStartWaterLinkCapture(result: MethodChannel.Result) {
+        runOnMain {
+            if (!CampusAssistAccessibilityService.isEnabledInSettings(appContext)) {
+                result.success(statusOnly("accessibility_required"))
+                return@runOnMain
+            }
+            val service = CampusAssistAccessibilityService.connectedService()
+            if (service == null) {
+                result.success(statusOnly("service_disconnected"))
+                return@runOnMain
+            }
+            when (val resolution = resolveLaunchTarget()) {
+                TargetResolution.Unverified -> result.success(statusOnly("target_unverified"))
+                TargetResolution.NotInstalled -> result.success(statusOnly("app_not_installed"))
+                TargetResolution.LaunchFailed -> result.success(statusOnly("launch_failed"))
+                is TargetResolution.Ready -> {
+                    val captureSessionId = service.startLinkCapture(TARGET_PACKAGE)
+                    try {
+                        appContext.startActivity(
+                            resolution.launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                        )
+                    } catch (_: Exception) {
+                        service.abortLinkCaptureLaunchFailure(captureSessionId)
+                        result.success(statusOnly("launch_failed"))
+                        return@runOnMain
+                    }
+                    result.success(
+                        linkedMapOf<String, Any>(
+                            "status" to "started",
+                            "phase" to WaterLinkCaptureState.Phase.LAUNCHING_YXY.apiName,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    /**
+     * 前台读取剪贴板并严格分流写入：
+     * - open.xiaofubao.com/.../getCodeV2 → 主入口（saved_url）
+     * - http(s)://ykt.tjrac.edu.cn/uwc_webapp...（含 token=，排除二级用水码页）→ 独立一级缓存（严禁覆盖 saved_url）
+     * 任何分支都不返回、不记录完整 URL、query 参数或 JWT token。
+     */
+    private fun handleConsumeCapturedWaterLink(call: MethodCall, result: MethodChannel.Result) {
+        val args = call.arguments
+        if (args != null && args !is Map<*, *>) {
+            badArgs(result)
+            return
+        }
+        val onlyIfPending = (args as? Map<*, *>)?.get("onlyIfPending") as? Boolean ?: false
+        runOnMain {
+            val capture = CampusAssistRuntime.linkCaptureState
+            capture.expireIfDue()
+            val hasPending = capture.hasPendingClipboardRead()
+            val failure = if (!hasPending) capture.consumeLastFailure() else null
+            if (onlyIfPending && !hasPending) {
+                if (failure != null) {
+                    val (reason, phase) = failure
+                    result.success(
+                        linkedMapOf<String, Any?>(
+                            "status" to "capture_failed",
+                            "saved" to false,
+                            "reason" to (WaterLinkCaptureState.sanitizeReason(reason) ?: "UNKNOWN"),
+                            "phase" to phase?.apiName,
+                        ),
+                    )
+                } else {
+                    result.success(
+                        linkedMapOf<String, Any?>(
+                            "status" to "no_pending_task",
+                            "saved" to false,
+                        ),
+                    )
+                }
+                return@runOnMain
+            }
+
+            if (hasPending) {
+                capture.consumePendingClipboardRead()
+                capture.consumeLastFailure()
+            }
+
+            val raw = readClipboardText()
+            if (raw.isNullOrBlank()) {
+                result.success(
+                    linkedMapOf<String, Any?>(
+                        "status" to "clipboard_empty",
+                        "saved" to false,
+                    ),
+                )
+                return@runOnMain
+            }
+
+            result.success(classifyAndStoreClipboardLink(raw))
+        }
+    }
+
+    private fun readClipboardText(): String? {
+        return try {
+            val cm = appContext.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            val clip = cm?.primaryClip ?: return null
+            if (clip.itemCount <= 0) return null
+            clip.getItemAt(0)?.coerceToText(appContext)?.toString()?.trim()
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun classifyAndStoreClipboardLink(raw: String): Map<String, Any?> {
+        val nowMs = System.currentTimeMillis()
+        val validated = WaterCodePrefs.validatedUrl(raw)
+            ?: return linkedMapOf("status" to "invalid_url", "saved" to false)
+
+        if (WaterCodePrefs.isAuthExchangeUrl(validated)) {
+            if (!WaterCodePrefs.isStrictAuthExchangeEntryUrl(validated)) {
+                return linkedMapOf("status" to "invalid_primary_entry", "saved" to false)
+            }
+            val saved = waterPrefs.saveUrl(validated)
+            return linkedMapOf(
+                "status" to if (saved) "saved_primary_entry" else "save_failed",
+                "saved" to saved,
+                "target" to if (saved) "primary" else null,
+            )
+        }
+
+        if (WaterCodePrefs.isTjracWaterHost(validated) && WaterCodePrefs.isUwcWebAppPath(validated)) {
+            val token = WaterCodePrefs.extractToken(validated)
+                ?: return linkedMapOf("status" to "missing_token", "saved" to false)
+            if (!WaterCodePrefs.isTjracPrimaryWaterEntryUrl(validated)) {
+                return linkedMapOf("status" to "secondary_page_rejected", "saved" to false)
+            }
+            val jwtExpMs = WaterCodePrefs.parseJwtExpMs(token)
+            if (jwtExpMs != null && jwtExpMs <= nowMs) {
+                return linkedMapOf(
+                    "status" to "token_expired",
+                    "saved" to false,
+                    "jwtExpParsed" to true,
+                )
+            }
+            // 只写入独立一级缓存，严禁覆盖 open.xiaofubao.com 主入口。
+            val saved = waterPrefs.saveCachedUwcEntryUrl(validated, nowMs)
+            return linkedMapOf(
+                "status" to if (saved) "saved_uwc_cache" else "save_failed",
+                "saved" to saved,
+                "target" to if (saved) "uwc_cache" else null,
+                "jwtExpParsed" to (jwtExpMs != null),
+            )
+        }
+
+        return linkedMapOf("status" to "not_water_link", "saved" to false)
+    }
+
+    private fun handleGetWaterLinkCaptureStatus(result: MethodChannel.Result) {
+        runOnMain { result.success(CampusAssistRuntime.linkCaptureState.statusMap()) }
+    }
+
+    private fun handleCancelWaterLinkCapture(result: MethodChannel.Result) {
+        runOnMain {
+            val service = CampusAssistAccessibilityService.connectedService()
+            val cancelled = if (service != null) {
+                service.cancelLinkCapture()
+            } else {
+                CampusAssistRuntime.linkCaptureState.cancel()
             }
             result.success(cancelled)
         }

@@ -84,7 +84,7 @@ internal class WaterCodeModuleBridge(
     }
 
     private fun start(refresh: Boolean = false): Boolean {
-        val url = prefs.getUrl() ?: return false
+        val url = prefs.getEffectiveEntryUrl() ?: return false
         val container = host ?: return false
         requested = true
         if (suspended) return true
@@ -95,7 +95,7 @@ internal class WaterCodeModuleBridge(
     private fun handle(call: MethodCall, result: MethodChannel.Result) {
         try {
             val value: Any? = when (call.method) {
-                "getSavedUrl" -> prefs.getUrl()
+                "getSavedUrl" -> prefs.getEffectiveEntryUrl()
                 "saveUrl" -> prefs.saveUrl(call.argument<String>("url").orEmpty()).also {
                     if (it) engine.resetExchangeState()
                 }
@@ -120,7 +120,7 @@ internal class WaterCodeModuleBridge(
     }
 
     private fun openRaw(): Boolean {
-        if (prefs.getUrl() == null) return false
+        if (prefs.getEffectiveEntryUrl() == null) return false
         activity.startActivity(Intent(activity, WaterCodeRawWebViewActivity::class.java))
         return true
     }

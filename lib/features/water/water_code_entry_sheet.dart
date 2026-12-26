@@ -23,15 +23,127 @@ class WaterCodeEntrySheet extends StatefulWidget {
   State<WaterCodeEntrySheet> createState() => _WaterCodeEntrySheetState();
 }
 
-class _WaterCodeEntrySheetState extends State<WaterCodeEntrySheet> {
+class _WaterCodeEntrySheetState extends State<WaterCodeEntrySheet>
+    with WidgetsBindingObserver {
   final _controller = TextEditingController();
+  final _assist = const AssistBridge();
   bool _busy = false;
+  bool _waitingSettings = false;
+  bool _waitingCapture = false;
   String? _error;
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _controller.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    if (_waitingSettings) {
+      _waitingSettings = false;
+      _refreshAssistStatus();
+      return;
+    }
+    if (_waitingCapture) {
+      _waitingCapture = false;
+      _consumeCapturedLink();
+    }
+  }
+
+  Future<void> _refreshAssistStatus() async {
+    try {
+      final status = await _assist.getStatus();
+      if (!mounted) return;
+      if (status.accessibilityEnabled && status.serviceConnected) {
+        setState(() => _error = null);
+      } else {
+        setState(
+          () => _error = status.accessibilityEnabled
+              ? '无障碍服务未连接，请在设置中重新开启'
+              : '尚未开启无障碍服务',
+        );
+      }
+    } on AssistException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    }
+  }
+
+  Future<void> _consumeCapturedLink() async {
+    await Future<void>.delayed(const Duration(milliseconds: 180));
+    if (!mounted) return;
+    try {
+      final result = await _assist.consumeCapturedWaterLink(
+        onlyIfPending: true,
+      );
+      if (!mounted) return;
+      if (result.saved) {
+        Navigator.pop(context, _EntryResult.saved);
+        return;
+      }
+      final msg = waterLinkCaptureMessage(result);
+      if (msg != null) setState(() => _error = msg);
+    } on AssistException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    }
+  }
+
+  Future<void> _startCapture() async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final status = await _assist.getStatus();
+      if (!mounted) return;
+      if (!status.accessibilityEnabled || !status.serviceConnected) {
+        _waitingSettings = true;
+        final opened = await _assist.openAccessibilitySettings();
+        if (!mounted) return;
+        setState(() {
+          _busy = false;
+          _error = opened
+              ? (status.accessibilityEnabled
+                    ? '无障碍服务未连接，请在系统设置中重新开启'
+                    : '请开启无障碍服务后返回重试')
+              : '无法打开系统无障碍设置';
+        });
+        return;
+      }
+      final started = await _assist.startWaterLinkCapture();
+      if (!mounted) return;
+      if (started.status == 'started') {
+        _waitingCapture = true;
+        setState(() => _busy = false);
+        return;
+      }
+      if (started.status == 'accessibility_required' ||
+          started.status == 'service_disconnected') {
+        _waitingSettings = true;
+        await _assist.openAccessibilitySettings();
+      }
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = waterLinkStartErrorMessage(started.status);
+      });
+    } on AssistException catch (e) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = e.message;
+        });
+      }
+    }
   }
 
   Future<void> _paste() async {
@@ -157,6 +269,12 @@ class _WaterCodeEntrySheetState extends State<WaterCodeEntrySheet> {
                 setState(() => _error = '暂时无法打开易校园');
               }
             }, secondary: true),
+            const SizedBox(height: 12),
+            _button(
+              '无障碍一键获取',
+              _busy ? null : _startCapture,
+              secondary: true,
+            ),
             if (widget.editing)
               TextButton(
                 onPressed: _busy ? null : () => _submit(clear: true),

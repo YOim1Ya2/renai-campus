@@ -465,3 +465,308 @@ class WaterCodeTaskState(private val clock: () -> Long) {
         return result
     }
 }
+
+/**
+ * 「无障碍一键取链（水码免抓包轨）」单任务状态机。
+ *
+ * 与现有 [WaterCodeTaskState] 和全局开屏跳过共存，不持有 Android View/节点/定时器；
+ * 绝不保存完整 URL、query、JWT token 或页面文本，仅保存阶段名与脱敏失败原因码。
+ */
+class WaterLinkCaptureState(private val clock: () -> Long) {
+
+    companion object {
+        const val TOTAL_TIMEOUT_MS = 20_000L
+        const val SPLASH_MAX_WAIT_MS = 3_000L
+        const val SPLASH_POST_CLICK_DELAY_MS = 300L
+        const val SPLASH_GESTURE_FALLBACK_DELAY_MS = 600L
+        const val SPLASH_GESTURE_THROTTLE_MS = 1_000L
+        const val POLL_INTERVAL_MS = 150L
+        const val WATER_HOME_SETTLE_MS = 500L
+        const val RETURN_DELAY_MS = 200L
+        const val RETURN_VERIFY_POLL_MS = 300L
+        const val RETURN_BACK_TRIGGER_DELAY_MS = 450L
+        const val RETURN_BACK_INTERVAL_MS = 280L
+        const val RETURN_MAX_BACK_ATTEMPTS = 4
+        const val RETURN_MAX_DURATION_MS = 3_000L
+        const val MIN_ACTION_INTERVAL_MS = 250L
+        const val RETRY_INTERVAL_MS = 900L
+        const val MAX_STEP_ATTEMPTS = 3
+
+        private val ALLOWED_FAILURE_REASONS: Set<String> = setOf(
+            "timeout",
+            "timeout_at_launch",
+            "timeout_at_splash",
+            "timeout_at_water_entry",
+            "timeout_at_water_home",
+            "timeout_at_more_menu",
+            "timeout_at_copy_link",
+            "timeout_at_return",
+            "user_left_app",
+            "keyguard",
+            "service_disconnected",
+            "cancelled",
+            "launch_failed",
+            "sensitive_page",
+        )
+
+        fun sanitizeReason(reason: String?): String? {
+            if (reason.isNullOrBlank()) return null
+            return if (reason in ALLOWED_FAILURE_REASONS) reason else "UNKNOWN"
+        }
+
+        fun timeoutReasonFor(phase: Phase): String = when (phase) {
+            Phase.LAUNCHING_YXY -> "timeout_at_launch"
+            Phase.SKIPPING_SPLASH -> "timeout_at_splash"
+            Phase.FINDING_WATER_ENTRY -> "timeout_at_water_entry"
+            Phase.WAITING_WATER_HOME -> "timeout_at_water_home"
+            Phase.OPENING_MORE_MENU -> "timeout_at_more_menu"
+            Phase.CLICKING_COPY_LINK -> "timeout_at_copy_link"
+            Phase.RETURNING_TO_APP -> "timeout_at_return"
+            Phase.IDLE -> "timeout"
+        }
+    }
+
+    enum class Phase(val apiName: String) {
+        IDLE("IDLE"),
+        LAUNCHING_YXY("LAUNCHING_YXY"),
+        SKIPPING_SPLASH("SKIPPING_SPLASH"),
+        FINDING_WATER_ENTRY("FINDING_WATER_ENTRY"),
+        WAITING_WATER_HOME("WAITING_WATER_HOME"),
+        OPENING_MORE_MENU("OPENING_MORE_MENU"),
+        CLICKING_COPY_LINK("CLICKING_COPY_LINK"),
+        RETURNING_TO_APP("RETURNING_TO_APP"),
+    }
+
+    data class Snapshot(
+        val sessionId: Long,
+        val targetPackage: String,
+        val phase: Phase,
+        val startedAtMs: Long,
+        val deadlineAtMs: Long,
+        val phaseEnteredAtMs: Long,
+        val enteredTargetApp: Boolean,
+        val lastActionAtMs: Long?,
+        val attempts: Map<Phase, Int>,
+        val pendingClipboardRead: Boolean,
+        val lastFailureReason: String?,
+        val lastFailurePhase: Phase?,
+        val lastStatus: String,
+    )
+
+    private var sessionCounter = 0L
+    private var sessionId = 0L
+    private var targetPackage = ""
+    private var phase: Phase = Phase.IDLE
+    private var startedAtMs = 0L
+    private var deadlineAtMs = 0L
+    private var phaseEnteredAtMs = 0L
+    private var enteredTargetApp = false
+    private var lastActionAtMs: Long? = null
+    private var previousActionAtMs: Long? = null
+    private val attempts = EnumMap<Phase, Int>(Phase::class.java)
+    private var pendingClipboardRead = false
+    private var lastFailureReason: String? = null
+    private var lastFailurePhase: Phase? = null
+    private var lastStatus = "idle"
+
+    fun isActive(): Boolean = phase != Phase.IDLE
+
+    fun currentPhase(): Phase = phase
+
+    fun activeSessionId(): Long = if (isActive()) sessionId else 0L
+
+    fun hasPendingClipboardRead(): Boolean = pendingClipboardRead
+
+    fun snapshot(): Snapshot = Snapshot(
+        sessionId = sessionId,
+        targetPackage = targetPackage,
+        phase = phase,
+        startedAtMs = startedAtMs,
+        deadlineAtMs = deadlineAtMs,
+        phaseEnteredAtMs = phaseEnteredAtMs,
+        enteredTargetApp = enteredTargetApp,
+        lastActionAtMs = lastActionAtMs,
+        attempts = attempts.toMap(),
+        pendingClipboardRead = pendingClipboardRead,
+        lastFailureReason = lastFailureReason,
+        lastFailurePhase = lastFailurePhase,
+        lastStatus = lastStatus,
+    )
+
+    fun start(
+        targetPackage: String,
+        timeoutMs: Long = TOTAL_TIMEOUT_MS,
+    ): Snapshot {
+        val now = clock()
+        sessionCounter += 1L
+        sessionId = sessionCounter
+        this.targetPackage = targetPackage
+        phase = Phase.LAUNCHING_YXY
+        startedAtMs = now
+        deadlineAtMs = now + if (timeoutMs > 0L) timeoutMs else TOTAL_TIMEOUT_MS
+        phaseEnteredAtMs = now
+        enteredTargetApp = false
+        lastActionAtMs = null
+        previousActionAtMs = null
+        attempts.clear()
+        pendingClipboardRead = false
+        lastFailureReason = null
+        lastFailurePhase = null
+        lastStatus = "running"
+        return snapshot()
+    }
+
+    fun markEnteredTarget(forSessionId: Long = sessionId): Boolean {
+        if (!isMatchingActive(forSessionId)) return false
+        if (expireIfDue()) return false
+        if (!enteredTargetApp) {
+            enteredTargetApp = true
+            if (phase == Phase.LAUNCHING_YXY) {
+                phase = Phase.SKIPPING_SPLASH
+                phaseEnteredAtMs = clock()
+            }
+        }
+        return true
+    }
+
+    fun advance(next: Phase, forSessionId: Long = sessionId): Boolean {
+        if (!isMatchingActive(forSessionId)) return false
+        if (expireIfDue()) return false
+        if (next == Phase.IDLE || next.ordinal <= phase.ordinal) return false
+        phase = next
+        phaseEnteredAtMs = clock()
+        return true
+    }
+
+    fun phaseElapsedMs(): Long = if (isActive()) (clock() - phaseEnteredAtMs).coerceAtLeast(0L) else 0L
+
+    fun canSubmitAction(forPhase: Phase, forSessionId: Long = sessionId): Boolean {
+        if (!isMatchingActive(forSessionId) || phase != forPhase) return false
+        val now = clock()
+        if (now >= deadlineAtMs) return false
+        val used = attempts[forPhase] ?: 0
+        if (used >= MAX_STEP_ATTEMPTS) return false
+        val prev = lastActionAtMs ?: return true
+        val minWait = if (used == 0) MIN_ACTION_INTERVAL_MS else RETRY_INTERVAL_MS
+        return now >= prev + minWait
+    }
+
+    fun recordAction(forPhase: Phase, forSessionId: Long = sessionId): Boolean {
+        if (!canSubmitAction(forPhase, forSessionId)) return false
+        val now = clock()
+        previousActionAtMs = lastActionAtMs
+        lastActionAtMs = now
+        attempts[forPhase] = (attempts[forPhase] ?: 0) + 1
+        return true
+    }
+
+    fun rollbackAction(forPhase: Phase, forSessionId: Long = sessionId) {
+        if (!isMatchingActive(forSessionId)) return
+        val used = attempts[forPhase] ?: 0
+        if (used <= 1) attempts.remove(forPhase) else attempts[forPhase] = used - 1
+        lastActionAtMs = previousActionAtMs
+        previousActionAtMs = null
+    }
+
+    fun markReturningToApp(forSessionId: Long = sessionId): Boolean {
+        if (!isMatchingActive(forSessionId)) return false
+        if (expireIfDue()) return false
+        phase = Phase.RETURNING_TO_APP
+        phaseEnteredAtMs = clock()
+        pendingClipboardRead = true
+        lastFailureReason = null
+        lastFailurePhase = null
+        lastStatus = "returning"
+        return true
+    }
+
+    /** 切回前台 intent 已发出，复位为 IDLE 并保留待读取剪贴板标记。 */
+    fun finishReturnComplete(forSessionId: Long = sessionId): Boolean {
+        if (sessionId != forSessionId) return false
+        if (phase != Phase.RETURNING_TO_APP) return false
+        phase = Phase.IDLE
+        targetPackage = ""
+        pendingClipboardRead = true
+        lastFailureReason = null
+        lastFailurePhase = null
+        lastStatus = "awaiting_clipboard"
+        return true
+    }
+
+    fun consumePendingClipboardRead(): Boolean {
+        val pending = pendingClipboardRead
+        pendingClipboardRead = false
+        return pending
+    }
+
+    fun consumeLastFailure(): Pair<String, Phase?>? {
+        val reason = lastFailureReason ?: return null
+        val failedPhase = lastFailurePhase
+        lastFailureReason = null
+        lastFailurePhase = null
+        if (!isActive() && lastStatus == "failed") lastStatus = "idle"
+        return reason to failedPhase
+    }
+
+    fun expireIfDue(): Boolean {
+        if (!isActive()) return false
+        if (clock() < deadlineAtMs) return false
+        val failedAt = phase
+        phase = Phase.IDLE
+        targetPackage = ""
+        pendingClipboardRead = false
+        lastFailurePhase = failedAt
+        lastFailureReason = timeoutReasonFor(failedAt)
+        lastStatus = "failed"
+        return true
+    }
+
+    fun fail(reason: String, forSessionId: Long = sessionId): Boolean {
+        if (!isMatchingActive(forSessionId)) return false
+        val failedAt = phase
+        val safe = sanitizeReason(reason) ?: "UNKNOWN"
+        phase = Phase.IDLE
+        targetPackage = ""
+        pendingClipboardRead = false
+        lastFailurePhase = failedAt
+        lastFailureReason = safe
+        lastStatus = if (safe == "cancelled") "cancelled" else "failed"
+        return true
+    }
+
+    fun cancel(forSessionId: Long = sessionId): Boolean {
+        if (!isActive()) return false
+        if (forSessionId != 0L && sessionId != forSessionId) return false
+        return fail("cancelled", sessionId)
+    }
+
+    fun reset() {
+        phase = Phase.IDLE
+        targetPackage = ""
+        startedAtMs = 0L
+        deadlineAtMs = 0L
+        phaseEnteredAtMs = 0L
+        enteredTargetApp = false
+        lastActionAtMs = null
+        previousActionAtMs = null
+        attempts.clear()
+        pendingClipboardRead = false
+        lastFailureReason = null
+        lastFailurePhase = null
+        lastStatus = "idle"
+    }
+
+    fun statusMap(): Map<String, Any?> {
+        expireIfDue()
+        return linkedMapOf(
+            "phase" to phase.apiName,
+            "status" to lastStatus,
+            "pendingClipboardRead" to pendingClipboardRead,
+            "lastFailureReason" to sanitizeReason(lastFailureReason),
+            "lastFailurePhase" to lastFailurePhase?.apiName,
+        )
+    }
+
+    private fun isMatchingActive(forSessionId: Long): Boolean =
+        phase != Phase.IDLE && forSessionId != 0L && sessionId == forSessionId
+}

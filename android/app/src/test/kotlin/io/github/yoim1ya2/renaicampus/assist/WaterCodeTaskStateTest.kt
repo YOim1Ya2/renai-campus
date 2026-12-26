@@ -380,4 +380,61 @@ class WaterCodeTaskStateTest {
         assertEquals("NONE", state.query(taskId)["step"])
         assertNull(state.latestResult())
     }
+
+    @Test
+    fun linkCaptureFullHappyPathPreservesPendingClipboardFlag() {
+        val capture = WaterLinkCaptureState { clock.now }
+        assertEquals(WaterLinkCaptureState.Phase.IDLE, capture.currentPhase())
+        val snap = capture.start("cn.com.yunma.school.app")
+        assertEquals(WaterLinkCaptureState.Phase.LAUNCHING_YXY, snap.phase)
+        assertTrue(capture.markEnteredTarget(snap.sessionId))
+        assertEquals(WaterLinkCaptureState.Phase.SKIPPING_SPLASH, capture.currentPhase())
+        assertTrue(capture.advance(WaterLinkCaptureState.Phase.FINDING_WATER_ENTRY, snap.sessionId))
+        assertTrue(capture.recordAction(WaterLinkCaptureState.Phase.FINDING_WATER_ENTRY, snap.sessionId))
+        assertTrue(capture.advance(WaterLinkCaptureState.Phase.WAITING_WATER_HOME, snap.sessionId))
+        assertTrue(capture.advance(WaterLinkCaptureState.Phase.OPENING_MORE_MENU, snap.sessionId))
+        assertTrue(capture.advance(WaterLinkCaptureState.Phase.CLICKING_COPY_LINK, snap.sessionId))
+        assertTrue(capture.markReturningToApp(snap.sessionId))
+        assertTrue(capture.hasPendingClipboardRead())
+        assertTrue(capture.finishReturnComplete(snap.sessionId))
+        assertEquals(WaterLinkCaptureState.Phase.IDLE, capture.currentPhase())
+        assertTrue(capture.hasPendingClipboardRead())
+        assertTrue(capture.consumePendingClipboardRead())
+        assertFalse(capture.consumePendingClipboardRead())
+    }
+
+    @Test
+    fun linkCaptureTimeoutRecordsSanitizedPhaseReason() {
+        val capture = WaterLinkCaptureState { clock.now }
+        val snap = capture.start("cn.com.yunma.school.app")
+        assertEquals(20_000L, snap.deadlineAtMs - snap.startedAtMs)
+        assertTrue(capture.markEnteredTarget(snap.sessionId))
+        assertTrue(capture.advance(WaterLinkCaptureState.Phase.CLICKING_COPY_LINK, snap.sessionId))
+        clock.advance(19_999L)
+        assertFalse(capture.expireIfDue())
+        clock.advance(1L)
+        assertTrue(capture.expireIfDue())
+        assertEquals(WaterLinkCaptureState.Phase.IDLE, capture.currentPhase())
+        assertFalse(capture.hasPendingClipboardRead())
+        val failure = capture.consumeLastFailure()
+        assertNotNull(failure)
+        assertEquals("timeout_at_copy_link", failure?.first)
+        assertEquals(WaterLinkCaptureState.Phase.CLICKING_COPY_LINK, failure?.second)
+        assertNull(capture.consumeLastFailure())
+    }
+
+    @Test
+    fun linkCaptureUserLeftAppAndThrottlingWork() {
+        val capture = WaterLinkCaptureState { clock.now }
+        val snap = capture.start("cn.com.yunma.school.app")
+        assertTrue(capture.markEnteredTarget(snap.sessionId))
+        assertTrue(capture.advance(WaterLinkCaptureState.Phase.FINDING_WATER_ENTRY, snap.sessionId))
+        assertTrue(capture.recordAction(WaterLinkCaptureState.Phase.FINDING_WATER_ENTRY, snap.sessionId))
+        assertFalse(capture.canSubmitAction(WaterLinkCaptureState.Phase.FINDING_WATER_ENTRY, snap.sessionId))
+        clock.advance(WaterLinkCaptureState.RETRY_INTERVAL_MS)
+        assertTrue(capture.canSubmitAction(WaterLinkCaptureState.Phase.FINDING_WATER_ENTRY, snap.sessionId))
+        assertTrue(capture.fail("user_left_app", snap.sessionId))
+        assertEquals(WaterLinkCaptureState.Phase.IDLE, capture.currentPhase())
+        assertEquals("user_left_app", capture.consumeLastFailure()?.first)
+    }
 }

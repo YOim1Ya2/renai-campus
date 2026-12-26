@@ -1,5 +1,57 @@
 import 'package:flutter/services.dart';
 
+import '../../core/platform/assist_bridge.dart';
+
+String? waterLinkCaptureMessage(WaterLinkCaptureResult result) {
+  switch (result.status) {
+    case 'saved_uwc_cache':
+      return '已缓存水控一级入口，可直接获取用水码';
+    case 'saved_primary_entry':
+      return '已更新水控主入口链接';
+    case 'token_expired':
+      return '剪贴板中的水控链接已过期，未覆盖现有链接';
+    case 'secondary_page_rejected':
+      return '检测到二级用水码页，请在水控一级页复制链接';
+    case 'missing_token':
+      return '链接缺少凭证参数，未写入';
+    case 'invalid_primary_entry':
+      return '入口链接不完整，未覆盖现有链接';
+    case 'clipboard_empty':
+    case 'not_water_link':
+    case 'invalid_url':
+      return '未在剪贴板检测到有效水控链接';
+    case 'save_failed':
+      return '保存失败，请重试';
+    case 'capture_failed':
+      return switch (result.reason) {
+        'timeout_at_launch' => '取链超时（启动易校园）',
+        'timeout_at_splash' => '取链超时（等待开屏）',
+        'timeout_at_water_entry' => '取链超时（未找到统一水控）',
+        'timeout_at_water_home' => '取链超时（等待水控页）',
+        'timeout_at_more_menu' => '取链超时（未找到更多菜单）',
+        'timeout_at_copy_link' => '取链超时（未找到复制链接）',
+        'user_left_app' => '已离开易校园，取链已取消',
+        'keyguard' => '屏幕已锁定，取链已取消',
+        'service_disconnected' => '无障碍服务已断开',
+        'sensitive_page' => '检测到登录或验证页，请先手动完成',
+        'launch_failed' => '暂时无法打开易校园',
+        _ => '一键取链未完成，请重试',
+      };
+    case 'no_pending_task':
+      return null;
+    default:
+      return '未获取到有效水控链接';
+  }
+}
+
+String waterLinkStartErrorMessage(String status) => switch (status) {
+  'app_not_installed' => '未检测到易校园',
+  'target_unverified' => '暂时无法确认易校园应用',
+  'service_disconnected' => '无障碍服务未连接，请在设置中重新开启',
+  'accessibility_required' => '请先开启无障碍服务',
+  _ => '暂时无法启动一键取链',
+};
+
 bool isWaterUrl(String? raw) {
   final text = raw?.trim() ?? '';
   if (RegExp(r'[\s\\\x00-\x1f\x7f]').hasMatch(text)) return false;

@@ -28,6 +28,7 @@ import java.util.Locale
  */
 internal object CampusAssistRuntime {
     val taskState: WaterCodeTaskState = WaterCodeTaskState { SystemClock.elapsedRealtime() }
+    val linkCaptureState: WaterLinkCaptureState = WaterLinkCaptureState { SystemClock.elapsedRealtime() }
 }
 
 /**
@@ -95,11 +96,20 @@ private const val BYPASS_PENDING_TTL_MS = 18_000L
 private const val RETRY_STABLE_PAGE_MS = 300L
 private const val MISSING_TARGET_CONFIRM_MS = 2_000L
 private const val TAP_DURATION_MS = 50L
+private const val TAG_WATER_ASSIST = "RenaiWaterAssist"
 private const val HOME_STEP_TITLE = "统一水控"
+private val SPLASH_SKIP_ID_HINTS = listOf("tt_splash_skip", "ksad_splash_skip", "skip", "gdt_")
+private val SPLASH_SKIP_ID_EXCLUDES = listOf("container", "layout", "bg", "logo", "image_bg", "poster", "video", "root")
+private val MORE_GLYPHS = setOf("...", "…", "⋯", "⋮", "•••", "···")
+private val MORE_WORDS = listOf("更多", "菜单", "选项", "操作", "more", "menu", "overflow")
+private val MORE_RESOURCE_HINTS = listOf(
+    "more", "menu", "option", "overflow", "action_more", "btn_right", "iv_right",
+    "tv_right", "title_right", "right_btn", "right_img", "right_icon", "nav_right", "toolbar_more",
+)
 
 private enum class SensitiveKind { LOGIN, PAYMENT, AUTHORIZATION }
 
-private enum class GesturePurpose { AD, HOME, WATER }
+private enum class GesturePurpose { AD, HOME, WATER, LINK_CAPTURE }
 
 private enum class SkipResourceKind { STRONG, WEAK, NONE }
 
@@ -475,6 +485,7 @@ class CampusAssistAccessibilityService : AccessibilityService() {
     }
 
     private val state: WaterCodeTaskState get() = CampusAssistRuntime.taskState
+    private val linkCapture: WaterLinkCaptureState get() = CampusAssistRuntime.linkCaptureState
     private val prefs: CampusAssistPrefs get() = CampusAssistPrefs.getInstance(applicationContext)
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -530,6 +541,25 @@ class CampusAssistAccessibilityService : AccessibilityService() {
     private var gestureInFlightPurpose: GesturePurpose? = null
     private var gestureInFlightSinceMs = 0L
 
+    // ---- 一键取链状态机运行态（不落盘，不保存 URL/token/页面文本） ----
+    private var captureTimeoutRunnable: Runnable? = null
+    private var captureReturnRunnable: Runnable? = null
+    private var captureReturnVerifyRunnable: Runnable? = null
+    private var captureReturnIntentSentAtMs = 0L
+    private var captureReturnBackAttempts = 0
+    private var captureReturnLastBackAtMs = 0L
+    private var captureWaterHomeConfirmedAtMs = 0L
+    private var capturePendingGesturePhase: WaterLinkCaptureState.Phase? = null
+    private var capturePendingGestureSessionId = 0L
+    private var captureSplashClicks = 0
+    private var captureLastSplashNodeClickAtMs = 0L
+    private var captureLastSplashGestureAtMs = 0L
+    private var captureLastSplashGestureX = -1
+    private var captureLastSplashGestureY = -1
+    private var captureLastLoggedPhase: WaterLinkCaptureState.Phase? = null
+    private var captureLastSplashNodeClickX = -1
+    private var captureLastSplashNodeClickY = -1
+
     private var stablePageKey: String? = null
     private var stablePageSinceMs = 0L
     private var missingTargetKey: String? = null
@@ -551,6 +581,13 @@ class CampusAssistAccessibilityService : AccessibilityService() {
             )
             if (result != null) onTaskEnded(result)
         }
+        if (linkCapture.isActive()) {
+            val prevPhase = linkCapture.currentPhase()
+            if (linkCapture.fail("service_disconnected")) {
+                logCapture("end status=service_disconnected at=${prevPhase.apiName}")
+            }
+        }
+        clearCaptureRuntime()
         clearTimeout()
         cancelScheduledEvaluate()
         stopGlobalAdWindow("service_connected")
@@ -610,6 +647,13 @@ class CampusAssistAccessibilityService : AccessibilityService() {
             )
             if (result != null) onTaskEnded(result)
         }
+        if (linkCapture.isActive()) {
+            val prevPhase = linkCapture.currentPhase()
+            if (linkCapture.fail("service_disconnected")) {
+                logCapture("end status=service_disconnected at=${prevPhase.apiName}")
+            }
+        }
+        clearCaptureRuntime()
         clearTimeout()
         cancelScheduledEvaluate()
         stopGlobalAdWindow("service_destroyed")
@@ -629,8 +673,8 @@ class CampusAssistAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (!initialized || event == null) return
-        // 没有用水码任务且全局跳广告关闭：不读取根节点、不扫描、不调度任何复查。
-        if (state.activeSnapshot() == null && !prefs.isAdSkipEnabled()) return
+        // 没有用水码任务、没有一键取链任务且全局跳广告关闭：不读取根节点、不扫描、不调度任何复查。
+        if (state.activeSnapshot() == null && !linkCapture.isActive() && !prefs.isAdSkipEnabled()) return
         val type = event.eventType
         if (type != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
             type != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
@@ -641,6 +685,13 @@ class CampusAssistAccessibilityService : AccessibilityService() {
         if (isDeviceLocked()) {
             val active = state.activeSnapshot()
             if (active != null) finishTask(active.taskId, WaterCodeTaskState.Status.CANCELLED, "keyguard")
+            if (linkCapture.isActive()) {
+                val prevPhase = linkCapture.currentPhase()
+                if (linkCapture.fail("keyguard")) {
+                    logCapture("end status=keyguard at=${prevPhase.apiName}")
+                }
+                clearCaptureRuntime()
+            }
             // 锁屏结束当前前台会话（包含待复查广告与计数状态）；解锁后必须重新确认进入前台。
             endForegroundSessionOnLock()
             return
@@ -684,6 +735,7 @@ class CampusAssistAccessibilityService : AccessibilityService() {
             resetAdSessionState()
             handleBypassOnForeground(packageName, now)
             handleTaskOnForeground(packageName, now)
+            handleLinkCaptureOnForeground(packageName)
             scheduleEvaluate(0L)
             return
         }
@@ -697,6 +749,7 @@ class CampusAssistAccessibilityService : AccessibilityService() {
         resetAdSessionState()
         handleBypassOnForeground(packageName, now)
         handleTaskOnForeground(packageName, now)
+        handleLinkCaptureOnForeground(packageName)
         maybeStartGlobalAdWindow(packageName, now)
         scheduleEvaluate(0L)
     }
@@ -802,6 +855,43 @@ class CampusAssistAccessibilityService : AccessibilityService() {
 
     // ---- 桥接层调用的任务管理（主线程） ----
 
+    private fun handleLinkCaptureOnForeground(packageName: String) {
+        if (!linkCapture.isActive()) return
+        val snap = linkCapture.snapshot()
+        if (snap.phase == WaterLinkCaptureState.Phase.RETURNING_TO_APP) {
+            if (packageName == applicationContext.packageName) {
+                linkCapture.finishReturnComplete(snap.sessionId)
+                logCapture("return_verified=true")
+                logCapture("phase RETURNING_TO_APP -> IDLE")
+                clearCaptureRuntime()
+                globalSuppressedSessionId = sessionId
+                return
+            }
+            // 两段式切回进行中（可能正在回退），不提前按 user_left_app 终止。
+            return
+        }
+        if (packageName == snap.targetPackage) {
+            val prev = snap.phase
+            if (linkCapture.markEnteredTarget(snap.sessionId)) {
+                logCapturePhaseIfChanged(prev)
+            }
+            return
+        }
+        if (!snap.enteredTargetApp) {
+            if (!isPreTargetTransitionPackage(packageName)) {
+                linkCapture.fail("user_left_app", snap.sessionId)
+                logCapture("end status=user_left_app at=${snap.phase.apiName}")
+                clearCaptureRuntime()
+                globalSuppressedSessionId = sessionId
+            }
+            return
+        }
+        linkCapture.fail("user_left_app", snap.sessionId)
+        logCapture("end status=user_left_app at=${snap.phase.apiName}")
+        clearCaptureRuntime()
+        globalSuppressedSessionId = sessionId
+    }
+
     /** 新的启动请求到达：旧任务、旧定时器、旧手势回调和旧结果资格全部撤销。 */
     fun invalidateForNewRequest() {
         clearTimeout()
@@ -810,11 +900,157 @@ class CampusAssistAccessibilityService : AccessibilityService() {
         invalidateGesture()
         clearBypass()
         state.reset()
+        cancelLinkCaptureInternal()
         lastHandledResultTaskId = null
         resetPageTransient()
         // 旧任务拥有的广告待复查状态失效；会话级已消耗次数与计数不回退。
         if (adPending != null) adPending = null
         clearHomeState()
+    }
+
+    /** 一键取链：撤销旧任务后启动取链单任务状态机并安排总超时。 */
+    fun startLinkCapture(targetPackage: String): Long {
+        invalidateForNewRequest()
+        val now = SystemClock.elapsedRealtime()
+        if (!baselineEstablished) {
+            baselineEstablished = true
+            currentForegroundPkg = applicationContext.packageName
+            foregroundChangedAtMs = 0L
+            sessionId = 0L
+        } else if (currentForegroundPkg != applicationContext.packageName) {
+            switchForeground(applicationContext.packageName, now)
+        }
+        val snap = linkCapture.start(
+            targetPackage = targetPackage,
+            timeoutMs = WaterLinkCaptureState.TOTAL_TIMEOUT_MS,
+        )
+        captureWaterHomeConfirmedAtMs = 0L
+        capturePendingGesturePhase = null
+        capturePendingGestureSessionId = 0L
+        captureSplashClicks = 0
+        captureLastSplashNodeClickAtMs = 0L
+        captureLastSplashGestureAtMs = 0L
+        captureLastSplashGestureX = -1
+        captureLastSplashGestureY = -1
+        captureLastSplashNodeClickX = -1
+        captureLastSplashNodeClickY = -1
+        captureLastLoggedPhase = snap.phase
+        logCapture("start session=${snap.sessionId} timeout=${WaterLinkCaptureState.TOTAL_TIMEOUT_MS}ms poll=${WaterLinkCaptureState.POLL_INTERVAL_MS}ms")
+        scheduleCaptureTimeout(snap.sessionId)
+        scheduleEvaluate(WaterLinkCaptureState.POLL_INTERVAL_MS)
+        return snap.sessionId
+    }
+
+    fun abortLinkCaptureLaunchFailure(captureSessionId: Long) {
+        if (linkCapture.activeSessionId() == captureSessionId) {
+            val prev = linkCapture.currentPhase()
+            linkCapture.fail("launch_failed", captureSessionId)
+            logCapture("end status=launch_failed at=${prev.apiName}")
+            clearCaptureRuntime()
+        }
+    }
+
+    fun cancelLinkCapture(): Boolean {
+        val prev = linkCapture.currentPhase()
+        val cancelled = linkCapture.cancel()
+        if (cancelled) logCapture("end status=cancelled at=${prev.apiName}")
+        clearCaptureRuntime()
+        return cancelled
+    }
+
+    private fun cancelLinkCaptureInternal() {
+        if (linkCapture.isActive()) {
+            val prev = linkCapture.currentPhase()
+            if (linkCapture.cancel()) {
+                logCapture("end status=cancelled at=${prev.apiName}")
+            }
+        }
+        clearCaptureRuntime()
+    }
+
+    private fun clearCaptureRuntime() {
+        clearCaptureTimeout()
+        clearCaptureReturn()
+        clearCaptureReturnVerify()
+        captureReturnIntentSentAtMs = 0L
+        captureReturnBackAttempts = 0
+        captureReturnLastBackAtMs = 0L
+        captureWaterHomeConfirmedAtMs = 0L
+        capturePendingGesturePhase = null
+        capturePendingGestureSessionId = 0L
+        captureSplashClicks = 0
+        captureLastSplashNodeClickAtMs = 0L
+        captureLastSplashGestureAtMs = 0L
+        captureLastSplashGestureX = -1
+        captureLastSplashGestureY = -1
+        captureLastSplashNodeClickX = -1
+        captureLastSplashNodeClickY = -1
+        captureLastLoggedPhase = null
+    }
+
+    private fun clearCaptureReturnVerify() {
+        captureReturnVerifyRunnable?.let(mainHandler::removeCallbacks)
+        captureReturnVerifyRunnable = null
+    }
+
+    private fun logCapture(message: String) {
+        Log.d(TAG_WATER_ASSIST, message)
+    }
+
+    private fun logCapturePhaseIfChanged(previous: WaterLinkCaptureState.Phase? = null) {
+        val current = linkCapture.currentPhase()
+        if (captureLastLoggedPhase != current) {
+            val from = previous?.apiName ?: captureLastLoggedPhase?.apiName ?: "NONE"
+            captureLastLoggedPhase = current
+            logCapture("phase $from -> ${current.apiName}")
+        }
+    }
+
+    private fun clearCaptureTimeout() {
+        captureTimeoutRunnable?.let(mainHandler::removeCallbacks)
+        captureTimeoutRunnable = null
+    }
+
+    private fun clearCaptureReturn() {
+        captureReturnRunnable?.let(mainHandler::removeCallbacks)
+        captureReturnRunnable = null
+    }
+
+    private fun scheduleCaptureTimeout(captureSessionId: Long) {
+        clearCaptureTimeout()
+        val snap = linkCapture.snapshot()
+        if (snap.phase == WaterLinkCaptureState.Phase.IDLE || snap.sessionId != captureSessionId) return
+        val delay = (snap.deadlineAtMs - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+        val runnable = object : Runnable {
+            override fun run() {
+                captureTimeoutRunnable = null
+                if (!initialized) return
+                if (linkCapture.activeSessionId() != captureSessionId) return
+                // 若已经进入切回阶段（剪贴板已复制），保留待读取标记交由 3 秒切回兜底收束。
+                if (linkCapture.currentPhase() == WaterLinkCaptureState.Phase.RETURNING_TO_APP) {
+                    return
+                }
+                if (linkCapture.expireIfDue()) {
+                    val failedAt = linkCapture.snapshot().lastFailurePhase?.apiName ?: "UNKNOWN"
+                    val reason = linkCapture.snapshot().lastFailureReason ?: "timeout"
+                    logCapture("end status=$reason at=$failedAt")
+                    clearCaptureRuntime()
+                    cancelScheduledEvaluate()
+                    globalSuppressedSessionId = sessionId
+                    return
+                }
+                val still = linkCapture.snapshot()
+                if (still.phase != WaterLinkCaptureState.Phase.IDLE && still.sessionId == captureSessionId) {
+                    val remaining = still.deadlineAtMs - SystemClock.elapsedRealtime()
+                    if (remaining > 0L) {
+                        captureTimeoutRunnable = this
+                        mainHandler.postDelayed(this, remaining + 1L)
+                    }
+                }
+            }
+        }
+        captureTimeoutRunnable = runnable
+        mainHandler.postDelayed(runnable, delay)
     }
 
     /** 辅助模式：先挂起任务再拉起；总时限从此次 arm 起算。 */
@@ -985,6 +1221,20 @@ class CampusAssistAccessibilityService : AccessibilityService() {
         val now = SystemClock.elapsedRealtime()
         val expired = state.expireIfDue()
         if (expired != null) onTaskEnded(expired)
+        if (linkCapture.expireIfDue()) {
+            val failSnap = linkCapture.snapshot()
+            logCapture("end status=${failSnap.lastFailureReason ?: "timeout"} at=${failSnap.lastFailurePhase?.apiName ?: "UNKNOWN"}")
+            clearCaptureRuntime()
+            globalSuppressedSessionId = sessionId
+        }
+        if (linkCapture.isActive()) {
+            stopGlobalAdWindow("yield_to_link_capture")
+            evaluateLinkCapture()
+            if (linkCapture.isActive()) {
+                scheduleEvaluate(WaterLinkCaptureState.POLL_INTERVAL_MS)
+                return
+            }
+        }
         if (state.activeSnapshot() != null) {
             stopGlobalAdWindow("yield_to_water_task")
             evaluateTask()
@@ -1028,6 +1278,877 @@ class CampusAssistAccessibilityService : AccessibilityService() {
         if (state.activeTaskId() == taskId) return
         val result = state.latestResult() ?: return
         if (result.taskId == taskId) onTaskEnded(result)
+    }
+
+    // ---- 无障碍一键取链状态机 ----
+
+    private class SplashSkipMatch(
+        val scan: WindowScan,
+        val index: Int,
+        val matchMode: String,
+        val score: Int,
+    )
+
+    private fun evaluateLinkCapture() {
+        val snap = linkCapture.snapshot()
+        if (snap.phase == WaterLinkCaptureState.Phase.IDLE) return
+        if (linkCapture.expireIfDue()) {
+            val failSnap = linkCapture.snapshot()
+            logCapture("end status=${failSnap.lastFailureReason ?: "timeout"} at=${failSnap.lastFailurePhase?.apiName ?: "UNKNOWN"}")
+            clearCaptureRuntime()
+            globalSuppressedSessionId = sessionId
+            return
+        }
+        if (isDeviceLocked()) {
+            linkCapture.fail("keyguard", snap.sessionId)
+            logCapture("end status=keyguard at=${snap.phase.apiName}")
+            clearCaptureRuntime()
+            endForegroundSessionOnLock()
+            return
+        }
+        if (snap.phase == WaterLinkCaptureState.Phase.RETURNING_TO_APP) {
+            return
+        }
+
+        // 同时遍历 windows（排除系统状态栏/导航栏/输入法）与 rootInActiveWindow，避免独立广告弹窗漏扫。
+        val scans = collectLinkCaptureWindows(snap.targetPackage)
+        if (scans.isEmpty()) {
+            val rootPkg = readRootPackage()
+            if (rootPkg != null && isSensitiveSystemPackage(rootPkg)) {
+                linkCapture.fail("sensitive_page", snap.sessionId)
+                logCapture("end status=sensitive_page at=${snap.phase.apiName}")
+                clearCaptureRuntime()
+                globalSuppressedSessionId = sessionId
+            }
+            return
+        }
+
+        try {
+            val now = SystemClock.elapsedRealtime()
+            if (currentForegroundPkg != snap.targetPackage) {
+                switchForeground(snap.targetPackage, now)
+            }
+            val current = linkCapture.snapshot()
+            if (current.phase == WaterLinkCaptureState.Phase.IDLE || current.sessionId != snap.sessionId) return
+            if (!current.enteredTargetApp) {
+                val prev = current.phase
+                if (linkCapture.markEnteredTarget(current.sessionId)) {
+                    logCapturePhaseIfChanged(prev)
+                } else {
+                    return
+                }
+            }
+
+            val active = linkCapture.snapshot()
+            if (active.phase == WaterLinkCaptureState.Phase.IDLE || active.sessionId != snap.sessionId) return
+            val top = scans.first()
+
+            when (active.phase) {
+                WaterLinkCaptureState.Phase.LAUNCHING_YXY,
+                WaterLinkCaptureState.Phase.SKIPPING_SPLASH,
+                WaterLinkCaptureState.Phase.FINDING_WATER_ENTRY,
+                -> {
+                    // 非阻塞并行推进：
+                    // 优先级 1：直接扫描是否已出现水控一级页或「统一水控」入口，一旦找到直接跳过开屏阶段并点击。
+                    val waterHomeScan = scans.firstOrNull { isLikelyWaterHomePage(it, active.targetPackage) }
+                    if (waterHomeScan != null) {
+                        val prev = active.phase
+                        captureWaterHomeConfirmedAtMs = now
+                        linkCapture.advance(WaterLinkCaptureState.Phase.WAITING_WATER_HOME, active.sessionId)
+                        logCapturePhaseIfChanged(prev)
+                        logCapture("water_home_detected win=${waterHomeScan.windowId}")
+                        return
+                    }
+
+                    val entryHit = findWaterEntryInScans(scans, active.targetPackage)
+                    if (entryHit != null) {
+                        if (active.phase.ordinal < WaterLinkCaptureState.Phase.FINDING_WATER_ENTRY.ordinal) {
+                            val prev = active.phase
+                            linkCapture.advance(WaterLinkCaptureState.Phase.FINDING_WATER_ENTRY, active.sessionId)
+                            logCapturePhaseIfChanged(prev)
+                        }
+                        val refreshed = linkCapture.snapshot()
+                        handleCaptureFindingWaterEntry(entryHit.first, entryHit.second, refreshed)
+                        return
+                    }
+
+                    // 优先级 2：尚未出现首页时尝试执行一次开屏跳过（仅作为加速手段，失败绝不判定任务失败）。
+                    val skipMatch = findSplashSkipCandidateInScans(scans, active.targetPackage)
+                    if (skipMatch != null) {
+                        val clickedSplash = tryClickSplashSkip(skipMatch, active.targetPackage, now)
+                        if (clickedSplash) {
+                            // 跳广告点击成功后等待 300ms 立即重新扫描「统一水控」，不额外干等 2 秒。
+                            scheduleEvaluate(WaterLinkCaptureState.SPLASH_POST_CLICK_DELAY_MS)
+                        }
+                        return
+                    }
+
+                    // 无开屏跳过节点且在找入口阶段：仅在已识别首页结构时做敏感页检查，避免开屏文案误判。
+                    if (active.phase == WaterLinkCaptureState.Phase.FINDING_WATER_ENTRY) {
+                        val homeInfo = analyzeHomeStructure(top)
+                        if (homeInfo.structureRecognized && detectSensitivePage(top, true) != null) {
+                            linkCapture.fail("sensitive_page", active.sessionId)
+                            logCapture("end status=sensitive_page at=${active.phase.apiName}")
+                            clearCaptureRuntime()
+                            globalSuppressedSessionId = sessionId
+                        }
+                    } else if (linkCapture.phaseElapsedMs() >= WaterLinkCaptureState.SPLASH_MAX_WAIT_MS) {
+                        val prev = active.phase
+                        linkCapture.advance(WaterLinkCaptureState.Phase.FINDING_WATER_ENTRY, active.sessionId)
+                        logCapturePhaseIfChanged(prev)
+                    }
+                }
+                WaterLinkCaptureState.Phase.WAITING_WATER_HOME -> {
+                    handleCaptureWaitingWaterHome(scans, active)
+                }
+                WaterLinkCaptureState.Phase.OPENING_MORE_MENU -> {
+                    handleCaptureOpeningMoreMenu(scans, top, active)
+                }
+                WaterLinkCaptureState.Phase.CLICKING_COPY_LINK -> {
+                    handleCaptureClickingCopyLink(scans, top, active)
+                }
+                WaterLinkCaptureState.Phase.RETURNING_TO_APP,
+                WaterLinkCaptureState.Phase.IDLE,
+                -> {}
+            }
+        } catch (_: Exception) {
+            // 失效节点或窗口切换：等待下一轮 300ms 轮询重扫，不崩溃不卡死。
+        } finally {
+            for (s in scans) s.release()
+        }
+    }
+
+    /** 收集目标包所有可见非系统/非输入法窗口（合并 windows 与 rootInActiveWindow，按层级降序去重）。 */
+    private fun collectLinkCaptureWindows(targetPackage: String): List<WindowScan> {
+        val result = ArrayList<WindowScan>()
+        val seenIds = HashSet<Int>()
+        val geometry = ArrayList<WindowGeometry>()
+        val rawWindows = try {
+            windows
+        } catch (_: Exception) {
+            null
+        }
+        val activeRoot = safeRootNode()
+        val activeRootWindowId = if (activeRoot != null) {
+            try { activeRoot.windowId } catch (_: Exception) { -1 }
+        } else {
+            -1
+        }
+        var activeRootAttached = false
+
+        val kept = ArrayList<Pair<AccessibilityWindowInfo, WindowGeometry>>()
+        if (!rawWindows.isNullOrEmpty()) {
+            for (w in rawWindows) {
+                val id = try { w.id } catch (_: Exception) { -1 }
+                if (id < 0 || !seenIds.add(id)) {
+                    recycleWindowSafe(w)
+                    continue
+                }
+                val type = try { w.type } catch (_: Exception) { AccessibilityWindowInfo.TYPE_APPLICATION }
+                if (type == AccessibilityWindowInfo.TYPE_INPUT_METHOD ||
+                    type == AccessibilityWindowInfo.TYPE_SYSTEM ||
+                    type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY
+                ) {
+                    recycleWindowSafe(w)
+                    continue
+                }
+                val rect = Rect()
+                try { w.getBoundsInScreen(rect) } catch (_: Exception) { rect.setEmpty() }
+                if (rect.width() <= 0 || rect.height() <= 0) {
+                    recycleWindowSafe(w)
+                    continue
+                }
+                val layer = try { w.layer } catch (_: Exception) { 0 }
+                val displayId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    try { w.displayId } catch (_: Exception) { 0 }
+                } else {
+                    0
+                }
+                val geom = WindowGeometry(id, layer, type, displayId, Rect(rect), true)
+                geometry.add(geom)
+                kept.add(w to geom)
+            }
+        }
+
+        val ordered = kept.sortedByDescending { it.second.layer }
+        for ((w, geom) in ordered) {
+            try {
+                val isActive = geom.id == activeRootWindowId && activeRoot != null
+                val wroot: AccessibilityNodeInfo? = if (isActive) {
+                    activeRoot
+                } else {
+                    try { w.root } catch (_: Exception) { null }
+                }
+                if (wroot == null) continue
+                val pkg = try { wroot.packageName?.toString().orEmpty() } catch (_: Exception) { "" }
+                if (pkg != targetPackage) {
+                    if (!isActive) recycleNodeSafe(wroot)
+                    continue
+                }
+                val scan = scanWindow(wroot, geom, geometry)
+                result.add(scan)
+                if (isActive) activeRootAttached = true
+            } finally {
+                recycleWindowSafe(w)
+            }
+        }
+
+        // 兜底：若 windows 未包含 rootInActiveWindow，仍单独扫描 rootInActiveWindow。
+        if (!activeRootAttached && activeRoot != null) {
+            val pkg = try { activeRoot.packageName?.toString().orEmpty() } catch (_: Exception) { "" }
+            if (pkg == targetPackage) {
+                val rect = Rect()
+                try { activeRoot.getBoundsInScreen(rect) } catch (_: Exception) { rect.setEmpty() }
+                if (rect.width() > 0 && rect.height() > 0) {
+                    val geom = WindowGeometry(
+                        id = if (activeRootWindowId >= 0) activeRootWindowId else -1,
+                        layer = 0,
+                        type = AccessibilityWindowInfo.TYPE_APPLICATION,
+                        displayId = 0,
+                        bounds = rect,
+                        visible = true,
+                    )
+                    result.add(scanWindow(activeRoot, geom, if (geometry.isEmpty()) listOf(geom) else geometry))
+                    activeRootAttached = true
+                }
+            }
+        }
+        if (!activeRootAttached && activeRoot != null) {
+            recycleNodeSafe(activeRoot)
+        }
+        return result
+    }
+
+    private fun findWaterEntryInScans(scans: List<WindowScan>, targetPackage: String): Pair<WindowScan, Int>? {
+        for (scan in scans) {
+            findWaterEntryCandidate(scan, targetPackage)?.let { return scan to it }
+        }
+        return null
+    }
+
+    /**
+     * 放宽版开屏跳过节点识别：
+     * - 遍历所有可见目标包窗口（含广告独立弹窗）；
+     * - 尺寸合理（非全屏大图）且位于右上角或右下角区域；
+     * - text / contentDescription 包含「跳过」或忽略大小写包含「skip」，或 viewId 含 skip/tt_splash_skip/ksad_splash_skip/gdt_。
+     */
+    private fun findSplashSkipCandidateInScans(scans: List<WindowScan>, targetPackage: String): SplashSkipMatch? {
+        var best: SplashSkipMatch? = null
+        for (scan in scans) {
+            val w = scan.windowBounds
+            if (w.width() <= 0 || w.height() <= 0) continue
+            val rightStartX = w.left + (w.width() * 50) / 100
+            val topLimitY = w.top + (w.height() * 25) / 100
+            val bottomStartY = w.top + (w.height() * 75) / 100
+
+            for (index in scan.nodes.indices) {
+                val n = scan.nodes[index]
+                if (!n.visible || !n.enabled || n.editable || n.password) continue
+                if (n.pkg != targetPackage) continue
+                val b = n.bounds
+                if (b.width() <= 0 || b.height() <= 0) continue
+                // 排除全屏大图或大容器
+                if (b.width().toLong() * 100L > w.width().toLong() * 55L) continue
+                if (b.height().toLong() * 100L > w.height().toLong() * 18L) continue
+                // 位于屏幕右上角或右下角区域
+                if (b.centerX() < rightStartX) continue
+                if (b.centerY() > topLimitY && b.centerY() < bottomStartY) continue
+
+                val textNorm = normalizeLabel(n.text).lowercase(Locale.ROOT)
+                val descNorm = normalizeLabel(n.description).lowercase(Locale.ROOT)
+                val resName = resourceNamePart(n.viewId)
+
+                var mode: String? = null
+                var score = 0
+                if (textNorm.isNotEmpty() && textNorm.length <= 16 &&
+                    (textNorm.contains("跳过") || textNorm.contains("skip"))
+                ) {
+                    mode = "text"
+                    score = if (textNorm.contains("跳过")) 120 else 110
+                } else if (descNorm.isNotEmpty() && descNorm.length <= 16 &&
+                    (descNorm.contains("跳过") || descNorm.contains("skip"))
+                ) {
+                    mode = "desc"
+                    score = if (descNorm.contains("跳过")) 115 else 105
+                } else if (resName.isNotEmpty()) {
+                    val strongId = resName.contains("tt_splash_skip") ||
+                        resName.contains("ksad_splash_skip") ||
+                        resName.contains("skip")
+                    val isGdtHint = resName.contains("gdt_") &&
+                        SPLASH_SKIP_ID_EXCLUDES.none { resName.contains(it) } &&
+                        !resName.contains("logo") &&
+                        b.width() <= (w.width() * 32) / 100 &&
+                        b.height() <= (w.height() * 10) / 100
+                    if (strongId) {
+                        mode = "id"
+                        score = 95
+                    } else if (isGdtHint && n.clickable) {
+                        mode = "id_gdt"
+                        score = 60
+                    }
+                }
+                if (mode == null) continue
+                if (n.clickable) score += 15
+                if (b.centerY() <= topLimitY) score += 5
+                if (best == null || score > best.score) {
+                    best = SplashSkipMatch(scan, index, mode, score)
+                }
+            }
+        }
+        return best
+    }
+
+    /**
+     * 执行一次开屏跳过（仅加速手段，绝不因失败结束任务）：
+     * 1. 先尝试 ACTION_CLICK；不可点则向上最多找 3 层可点击父节点。
+     * 2. 若仍不可点、ACTION_CLICK 返回 false、或点击后 600ms 仍在广告页，则直接 dispatchGesture 点中心坐标。
+     * 3. 同一位置 1 秒内不重复手势点击。
+     */
+    private fun tryClickSplashSkip(match: SplashSkipMatch, targetPackage: String, now: Long): Boolean {
+        val scan = match.scan
+        val target = scan.nodes.getOrNull(match.index) ?: return false
+        val rawBounds = target.bounds
+        if (rawBounds.width() <= 0 || rawBounds.height() <= 0) return false
+        val cx = rawBounds.centerX()
+        val cy = rawBounds.centerY()
+        val boundsStr = "${rawBounds.left},${rawBounds.top},${rawBounds.right},${rawBounds.bottom}"
+
+        val clickableAncestor = if (target.clickable) {
+            match.index
+        } else {
+            findAnyClickableAncestor(scan, match.index, targetPackage, maxHops = 3)
+        }
+        val clickableBounds = clickableAncestor?.let { scan.nodes[it].bounds } ?: rawBounds
+
+        val nearLastNodeClick = captureLastSplashNodeClickX >= 0 &&
+            kotlin.math.abs(cx - captureLastSplashNodeClickX) <= 48 &&
+            kotlin.math.abs(cy - captureLastSplashNodeClickY) <= 48
+        val waitedForGestureFallback = captureLastSplashNodeClickAtMs > 0L &&
+            now >= captureLastSplashNodeClickAtMs + WaterLinkCaptureState.SPLASH_GESTURE_FALLBACK_DELAY_MS &&
+            nearLastNodeClick
+
+        val actionKind = when {
+            waitedForGestureFallback -> "gesture_fallback"
+            clickableAncestor == match.index -> "node_click"
+            clickableAncestor != null -> "parent_click"
+            else -> "gesture_direct"
+        }
+
+        if (actionKind == "node_click" || actionKind == "parent_click") {
+            // 若刚刚尝试过 ACTION_CLICK 还在 600ms 观察期内，等待一下再决定是否手势兜底。
+            if (captureLastSplashNodeClickAtMs > 0L &&
+                nearLastNodeClick &&
+                now < captureLastSplashNodeClickAtMs + WaterLinkCaptureState.SPLASH_GESTURE_FALLBACK_DELAY_MS
+            ) {
+                return false
+            }
+            val nodeToClick = scan.nodes[clickableAncestor!!].node
+            val ok = tryNodeClick(nodeToClick)
+            logCapture("splash_hit mode=${match.matchMode} action=$actionKind bounds=$boundsStr ok=$ok")
+            if (ok) {
+                captureLastSplashNodeClickAtMs = now
+                captureLastSplashNodeClickX = cx
+                captureLastSplashNodeClickY = cy
+                captureSplashClicks += 1
+                return true
+            }
+            // ACTION_CLICK 明确失败，立刻落入下面的 dispatchGesture 兜底。
+        }
+
+        // 手势节流：同一位置 1 秒内不重复手势点击。
+        val samePos = captureLastSplashGestureX >= 0 &&
+            kotlin.math.abs(cx - captureLastSplashGestureX) <= 48 &&
+            kotlin.math.abs(cy - captureLastSplashGestureY) <= 48
+        if (samePos && now < captureLastSplashGestureAtMs + WaterLinkCaptureState.SPLASH_GESTURE_THROTTLE_MS) {
+            return false
+        }
+        if (gestureInFlightToken != 0L) return false
+
+        val gestureBounds = Rect(
+            if (clickableBounds.width() > 0 && clickableBounds.height() > 0) clickableBounds else rawBounds,
+        )
+        val ok = dispatchGestureAt(gestureBounds, GesturePurpose.LINK_CAPTURE, null, sessionId)
+        captureLastSplashGestureAtMs = now
+        captureLastSplashGestureX = cx
+        captureLastSplashGestureY = cy
+        if (ok) captureSplashClicks += 1
+        logCapture(
+            "splash_gesture mode=${match.matchMode} reason=$actionKind center=($cx,$cy) bounds=$boundsStr ok=$ok",
+        )
+        return ok
+    }
+
+    private fun handleCaptureFindingWaterEntry(top: WindowScan, targetIndex: Int, snap: WaterLinkCaptureState.Snapshot) {
+        if (gestureInFlightToken != 0L) return
+        if (!linkCapture.canSubmitAction(WaterLinkCaptureState.Phase.FINDING_WATER_ENTRY, snap.sessionId)) return
+
+        val clickableIndex = resolveClickableTargetIndex(top, targetIndex, snap.targetPackage)
+            ?: findAnyClickableAncestor(top, targetIndex, snap.targetPackage, maxHops = 4)
+        val rawBounds = top.nodes[targetIndex].bounds
+        val safe = safeTargetBounds(top, clickableIndex ?: targetIndex)
+            ?: safeTargetBounds(top, targetIndex)
+            ?: Rect(rawBounds).takeIf { it.width() > 0 && it.height() > 0 }
+            ?: return
+        val usedBefore = snap.attempts[WaterLinkCaptureState.Phase.FINDING_WATER_ENTRY] ?: 0
+        if (!linkCapture.recordAction(WaterLinkCaptureState.Phase.FINDING_WATER_ENTRY, snap.sessionId)) return
+
+        val boundsStr = "${safe.left},${safe.top},${safe.right},${safe.bottom}"
+        capturePendingGesturePhase = WaterLinkCaptureState.Phase.FINDING_WATER_ENTRY
+        capturePendingGestureSessionId = snap.sessionId
+        val dispatched = if (usedBefore == 0 && clickableIndex != null) {
+            val clicked = tryNodeClick(top.nodes[clickableIndex].node)
+            logCapture("water_entry_hit action=node_click clickable=true bounds=$boundsStr ok=$clicked")
+            if (clicked) {
+                capturePendingGesturePhase = null
+                capturePendingGestureSessionId = 0L
+                true
+            } else {
+                val g = dispatchGestureAt(safe, GesturePurpose.LINK_CAPTURE, null, sessionId)
+                logCapture("water_entry_hit action=gesture_fallback bounds=$boundsStr ok=$g")
+                g
+            }
+        } else {
+            val g = dispatchGestureAt(safe, GesturePurpose.LINK_CAPTURE, null, sessionId)
+            logCapture("water_entry_hit action=gesture bounds=$boundsStr ok=$g")
+            g
+        }
+        if (!dispatched) {
+            capturePendingGesturePhase = null
+            capturePendingGestureSessionId = 0L
+            linkCapture.rollbackAction(WaterLinkCaptureState.Phase.FINDING_WATER_ENTRY, snap.sessionId)
+        }
+    }
+
+    private fun handleCaptureWaitingWaterHome(scans: List<WindowScan>, snap: WaterLinkCaptureState.Snapshot) {
+        val now = SystemClock.elapsedRealtime()
+        val hasWaterFeature = scans.any { isLikelyWaterHomePage(it, snap.targetPackage) }
+        val hasMoreButton = scans.any { findMoreMenuButton(it, snap.targetPackage) != null }
+        if (hasWaterFeature || hasMoreButton) {
+            if (captureWaterHomeConfirmedAtMs == 0L) {
+                captureWaterHomeConfirmedAtMs = now
+                logCapture("water_home_confirmed water=$hasWaterFeature more=$hasMoreButton")
+            }
+            // 只要右上角更多按钮已出现且可点，或等待满 500ms，立即进入 OPENING_MORE_MENU。
+            if (hasMoreButton || now - captureWaterHomeConfirmedAtMs >= WaterLinkCaptureState.WATER_HOME_SETTLE_MS) {
+                val prev = snap.phase
+                linkCapture.advance(WaterLinkCaptureState.Phase.OPENING_MORE_MENU, snap.sessionId)
+                logCapturePhaseIfChanged(prev)
+                if (hasMoreButton) {
+                    val refreshed = linkCapture.snapshot()
+                    handleCaptureOpeningMoreMenu(scans, scans.first(), refreshed)
+                }
+            }
+        }
+    }
+
+    private fun handleCaptureOpeningMoreMenu(
+        scans: List<WindowScan>,
+        top: WindowScan,
+        snap: WaterLinkCaptureState.Snapshot,
+    ) {
+        // 若菜单已经展开，直接进入点击「复制链接」。
+        if (findCopyLinkInScans(scans, snap.targetPackage) != null) {
+            val prev = snap.phase
+            linkCapture.advance(WaterLinkCaptureState.Phase.CLICKING_COPY_LINK, snap.sessionId)
+            logCapturePhaseIfChanged(prev)
+            return
+        }
+        var targetScan = top
+        var moreIndex = findMoreMenuButton(top, snap.targetPackage)
+        if (moreIndex == null) {
+            for (win in scans) {
+                if (win === top) continue
+                val idx = findMoreMenuButton(win, snap.targetPackage)
+                if (idx != null) {
+                    targetScan = win
+                    moreIndex = idx
+                    break
+                }
+            }
+        }
+        val idx = moreIndex ?: return
+        if (gestureInFlightToken != 0L) return
+        if (!linkCapture.canSubmitAction(WaterLinkCaptureState.Phase.OPENING_MORE_MENU, snap.sessionId)) return
+
+        val clickableIndex = resolveClickableTargetIndex(targetScan, idx, snap.targetPackage)
+            ?: findAnyClickableAncestor(targetScan, idx, snap.targetPackage, maxHops = 3)
+        val safe = safeTargetBounds(targetScan, clickableIndex ?: idx)
+            ?: safeTargetBounds(targetScan, idx)
+            ?: Rect(targetScan.nodes[idx].bounds).takeIf { it.width() > 0 && it.height() > 0 }
+            ?: return
+        val usedBefore = snap.attempts[WaterLinkCaptureState.Phase.OPENING_MORE_MENU] ?: 0
+        if (!linkCapture.recordAction(WaterLinkCaptureState.Phase.OPENING_MORE_MENU, snap.sessionId)) return
+
+        val boundsStr = "${safe.left},${safe.top},${safe.right},${safe.bottom}"
+        capturePendingGesturePhase = WaterLinkCaptureState.Phase.OPENING_MORE_MENU
+        capturePendingGestureSessionId = snap.sessionId
+        val dispatched = if (usedBefore == 0 && clickableIndex != null) {
+            val clicked = tryNodeClick(targetScan.nodes[clickableIndex].node)
+            logCapture("more_menu_hit action=node_click bounds=$boundsStr ok=$clicked")
+            if (clicked) {
+                capturePendingGesturePhase = null
+                capturePendingGestureSessionId = 0L
+                true
+            } else {
+                val g = dispatchGestureAt(safe, GesturePurpose.LINK_CAPTURE, null, sessionId)
+                logCapture("more_menu_hit action=gesture_fallback bounds=$boundsStr ok=$g")
+                g
+            }
+        } else {
+            val g = dispatchGestureAt(safe, GesturePurpose.LINK_CAPTURE, null, sessionId)
+            logCapture("more_menu_hit action=gesture bounds=$boundsStr ok=$g")
+            g
+        }
+        if (!dispatched) {
+            capturePendingGesturePhase = null
+            capturePendingGestureSessionId = 0L
+            linkCapture.rollbackAction(WaterLinkCaptureState.Phase.OPENING_MORE_MENU, snap.sessionId)
+        }
+    }
+
+    private fun handleCaptureClickingCopyLink(
+        scans: List<WindowScan>,
+        top: WindowScan,
+        snap: WaterLinkCaptureState.Snapshot,
+    ) {
+        val hit = findCopyLinkInScans(scans, snap.targetPackage) ?: return
+        val (targetScan, targetIndex) = hit
+        if (gestureInFlightToken != 0L) return
+        if (!linkCapture.canSubmitAction(WaterLinkCaptureState.Phase.CLICKING_COPY_LINK, snap.sessionId)) return
+
+        val clickableIndex = resolveClickableTargetIndex(targetScan, targetIndex, snap.targetPackage)
+            ?: findAnyClickableAncestor(targetScan, targetIndex, snap.targetPackage, maxHops = 4)
+        val safe = safeTargetBounds(targetScan, clickableIndex ?: targetIndex)
+            ?: safeTargetBounds(targetScan, targetIndex)
+            ?: Rect(targetScan.nodes[targetIndex].bounds).takeIf { it.width() > 0 && it.height() > 0 }
+            ?: return
+        if (!linkCapture.recordAction(WaterLinkCaptureState.Phase.CLICKING_COPY_LINK, snap.sessionId)) return
+
+        val boundsStr = "${safe.left},${safe.top},${safe.right},${safe.bottom}"
+        if (clickableIndex != null) {
+            val clicked = tryNodeClick(targetScan.nodes[clickableIndex].node)
+            logCapture("copy_link_hit action=node_click bounds=$boundsStr ok=$clicked")
+            if (clicked) {
+                beginReturnToApp(snap.sessionId)
+                return
+            }
+        }
+        capturePendingGesturePhase = WaterLinkCaptureState.Phase.CLICKING_COPY_LINK
+        capturePendingGestureSessionId = snap.sessionId
+        val dispatched = dispatchGestureAt(safe, GesturePurpose.LINK_CAPTURE, null, sessionId)
+        logCapture("copy_link_hit action=gesture bounds=$boundsStr ok=$dispatched")
+        if (!dispatched) {
+            capturePendingGesturePhase = null
+            capturePendingGestureSessionId = 0L
+            linkCapture.rollbackAction(WaterLinkCaptureState.Phase.CLICKING_COPY_LINK, snap.sessionId)
+        }
+    }
+
+    private fun findCopyLinkInScans(scans: List<WindowScan>, expectedPackage: String): Pair<WindowScan, Int>? {
+        for (win in scans) {
+            findCopyLinkInWindow(win, expectedPackage)?.let { return win to it }
+        }
+        return null
+    }
+
+    private fun beginReturnToApp(captureSessionId: Long) {
+        val prev = linkCapture.currentPhase()
+        capturePendingGesturePhase = null
+        capturePendingGestureSessionId = 0L
+        if (!linkCapture.markReturningToApp(captureSessionId)) return
+        logCapturePhaseIfChanged(prev)
+        logCapture("returning_to_app delay=${WaterLinkCaptureState.RETURN_DELAY_MS}ms")
+        clearCaptureReturn()
+        clearCaptureReturnVerify()
+        val runnable = Runnable {
+            captureReturnRunnable = null
+            if (!initialized) return@Runnable
+            if (linkCapture.activeSessionId() != captureSessionId) return@Runnable
+            if (linkCapture.currentPhase() != WaterLinkCaptureState.Phase.RETURNING_TO_APP) return@Runnable
+            // 第一段：显式拉起 MainActivity，并保持 RETURNING_TO_APP 等待前台校验。
+            bringAppToFront()
+            captureReturnIntentSentAtMs = SystemClock.elapsedRealtime()
+            captureReturnBackAttempts = 0
+            captureReturnLastBackAtMs = 0L
+            scheduleReturnVerify(captureSessionId, WaterLinkCaptureState.RETURN_VERIFY_POLL_MS)
+        }
+        captureReturnRunnable = runnable
+        mainHandler.postDelayed(runnable, WaterLinkCaptureState.RETURN_DELAY_MS)
+    }
+
+    private fun scheduleReturnVerify(captureSessionId: Long, delayMs: Long) {
+        clearCaptureReturnVerify()
+        val verify = Runnable {
+            captureReturnVerifyRunnable = null
+            if (!initialized) return@Runnable
+            if (linkCapture.activeSessionId() != captureSessionId) return@Runnable
+            if (linkCapture.currentPhase() != WaterLinkCaptureState.Phase.RETURNING_TO_APP) return@Runnable
+
+            val fgPkg = readRootPackage()
+            if (fgPkg == applicationContext.packageName) {
+                logCapture("return_verified=true")
+                linkCapture.finishReturnComplete(captureSessionId)
+                logCapture("phase RETURNING_TO_APP -> IDLE")
+                clearCaptureRuntime()
+                globalSuppressedSessionId = sessionId
+                return@Runnable
+            }
+
+            val elapsed = (SystemClock.elapsedRealtime() - captureReturnIntentSentAtMs).coerceAtLeast(0L)
+            if (elapsed >= WaterLinkCaptureState.RETURN_MAX_DURATION_MS) {
+                logCapture("return_verified=false reason=return_max_duration")
+                linkCapture.finishReturnComplete(captureSessionId)
+                logCapture("phase RETURNING_TO_APP -> IDLE")
+                clearCaptureRuntime()
+                globalSuppressedSessionId = sessionId
+                return@Runnable
+            }
+
+            // 第二段：若 450ms 后前台仍未切回，自动执行 GLOBAL_ACTION_BACK（间隔 280ms，最多 4 次）。
+            val now = SystemClock.elapsedRealtime()
+            var nextDelay = WaterLinkCaptureState.RETURN_VERIFY_POLL_MS
+            if (elapsed >= WaterLinkCaptureState.RETURN_BACK_TRIGGER_DELAY_MS &&
+                captureReturnBackAttempts < WaterLinkCaptureState.RETURN_MAX_BACK_ATTEMPTS
+            ) {
+                val canBack = captureReturnLastBackAtMs == 0L ||
+                    now >= captureReturnLastBackAtMs + WaterLinkCaptureState.RETURN_BACK_INTERVAL_MS
+                if (canBack) {
+                    captureReturnBackAttempts += 1
+                    captureReturnLastBackAtMs = now
+                    val ok = try {
+                        performGlobalAction(GLOBAL_ACTION_BACK)
+                    } catch (_: Exception) {
+                        false
+                    }
+                    logCapture("return_fallback=global_back attempt=$captureReturnBackAttempts ok=$ok")
+                    nextDelay = WaterLinkCaptureState.RETURN_BACK_INTERVAL_MS
+                } else {
+                    nextDelay = (captureReturnLastBackAtMs + WaterLinkCaptureState.RETURN_BACK_INTERVAL_MS - now)
+                        .coerceIn(50L, WaterLinkCaptureState.RETURN_VERIFY_POLL_MS)
+                }
+            }
+            val remaining = (WaterLinkCaptureState.RETURN_MAX_DURATION_MS - elapsed).coerceAtLeast(50L)
+            scheduleReturnVerify(captureSessionId, minOf(nextDelay, remaining))
+        }
+        captureReturnVerifyRunnable = verify
+        mainHandler.postDelayed(verify, delayMs.coerceAtLeast(0L))
+    }
+
+    private fun bringAppToFront() {
+        try {
+            val pkg = applicationContext.packageName
+            val explicit = Intent(Intent.ACTION_MAIN).apply {
+                addCategory(Intent.CATEGORY_LAUNCHER)
+                component = ComponentName(pkg, "$pkg.MainActivity")
+                addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP,
+                )
+            }
+            logCapture("return_strategy=explicit_intent")
+            startActivity(explicit)
+        } catch (_: Exception) {
+            try {
+                val fallback = packageManager.getLaunchIntentForPackage(applicationContext.packageName)
+                if (fallback != null) {
+                    fallback.addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK or
+                            Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
+                            Intent.FLAG_ACTIVITY_SINGLE_TOP,
+                    )
+                    logCapture("return_strategy=launch_intent_fallback")
+                    startActivity(fallback)
+                }
+            } catch (_: Exception) {
+                logCapture("return_strategy=failed")
+            }
+        }
+    }
+
+    /** 查找文本或描述包含「统一水控」的节点；优先精确匹配与合理尺寸。 */
+    private fun findWaterEntryCandidate(scan: WindowScan, expectedPackage: String): Int? {
+        var bestIndex: Int? = null
+        var bestScore = Int.MIN_VALUE
+        for (index in scan.nodes.indices) {
+            val n = scan.nodes[index]
+            if (!n.visible || !n.enabled || n.editable || n.password) continue
+            if (n.pkg != expectedPackage) continue
+            if (isInBottomNavigation(scan, index)) continue
+            if (isInsideModalContainer(scan, index)) continue
+            if (!isReasonableEntryBounds(n.bounds, scan.windowBounds)) continue
+            if (safeTargetBounds(scan, index) == null) continue
+            val textNorm = normalizeLabel(n.text)
+            val descNorm = normalizeLabel(n.description)
+            val exact = textNorm == HOME_STEP_TITLE || descNorm == HOME_STEP_TITLE
+            val contains = textNorm.contains(HOME_STEP_TITLE) || descNorm.contains(HOME_STEP_TITLE)
+            if (!exact && !contains) continue
+            var score = if (exact) 100 else 50
+            if (n.clickable) score += 20
+            if (score > bestScore) {
+                bestScore = score
+                bestIndex = index
+            }
+        }
+        return bestIndex
+    }
+
+    /** 判断是否已进入水控一级页（非易校园首页）。 */
+    private fun isLikelyWaterHomePage(scan: WindowScan, expectedPackage: String): Boolean {
+        val homeInfo = analyzeHomeStructure(scan)
+        if (homeInfo.structureRecognized) return false
+        val w = scan.windowBounds
+        if (w.height() <= 0) return false
+        var waterTitleInTopBar = false
+        var waterContentSeen = false
+        var webViewSeen = false
+        for (n in scan.nodes) {
+            if (!n.visible || n.pkg != expectedPackage) continue
+            if (n.className.contains("WebView", ignoreCase = true)) webViewSeen = true
+            val labels = listOf(n.text, n.description).map(::normalizeLabel).filter { it.isNotEmpty() }
+            for (label in labels) {
+                val inTopBar = (n.bounds.centerY() - w.top).toLong() * 100L <= w.height().toLong() * 20L
+                if (inTopBar && (label.contains("统一水控") || label.contains("生活用水") || label.contains("水控"))) {
+                    waterTitleInTopBar = true
+                }
+                if (label == "生活用水" || label == "用水码" || label == "预约码" ||
+                    label == "我的用水码" || label.contains("澡堂") || label.contains("饮水") ||
+                    label.contains("洗澡") || label.contains("水控")
+                ) {
+                    waterContentSeen = true
+                }
+            }
+        }
+        if (waterTitleInTopBar && waterContentSeen) return true
+        if (waterTitleInTopBar && webViewSeen) return true
+        if (waterContentSeen && webViewSeen) return true
+        return false
+    }
+
+    /** 在顶部右侧查找「更多 / ... / 菜单」按钮（文案 → resource-id → 右上角几何兜底）。 */
+    private fun findMoreMenuButton(scan: WindowScan, expectedPackage: String): Int? {
+        val w = scan.windowBounds
+        if (w.width() <= 0 || w.height() <= 0) return null
+        val topLimitY = w.top + (w.height() * 18) / 100
+        val rightStartX = w.left + (w.width() * 55) / 100
+        val strictRightStartX = w.left + (w.width() * 65) / 100
+
+        var semanticBest: Int? = null
+        var semanticScore = Int.MIN_VALUE
+        val fallbackCandidates = ArrayList<Int>()
+
+        for (index in scan.nodes.indices) {
+            val n = scan.nodes[index]
+            if (!n.visible || !n.enabled || n.editable || n.password) continue
+            if (n.pkg != expectedPackage) continue
+            val b = n.bounds
+            if (b.width() <= 0 || b.height() <= 0) continue
+            if (b.centerY() > topLimitY) continue
+            if (b.centerX() < rightStartX) continue
+            if (b.width().toLong() * 100L > w.width().toLong() * 25L) continue
+            if (b.height().toLong() * 100L > w.height().toLong() * 12L) continue
+            if (safeTargetBounds(scan, index) == null) continue
+
+            val textNorm = normalizeLabel(n.text).lowercase(Locale.ROOT)
+            val descNorm = normalizeLabel(n.description).lowercase(Locale.ROOT)
+            val resName = resourceNamePart(n.viewId)
+            val combined = "$textNorm|$descNorm"
+            if (isCloseOrBackLabel(textNorm) || isCloseOrBackLabel(descNorm) ||
+                resName.contains("close") || resName.contains("back")
+            ) {
+                continue
+            }
+
+            var score = 0
+            val exactMoreGlyph = textNorm in MORE_GLYPHS || descNorm in MORE_GLYPHS
+            val semanticWord = MORE_WORDS.any { combined.contains(it) }
+            val semanticRes = MORE_RESOURCE_HINTS.any { resName.contains(it) }
+            if (exactMoreGlyph || semanticWord) score += 100
+            if (semanticRes) score += 70
+            if (n.clickable) score += 15
+            if (score >= 70 && score > semanticScore) {
+                semanticScore = score
+                semanticBest = index
+            } else if (b.centerX() >= strictRightStartX &&
+                b.width() in 24..220 && b.height() in 24..220 &&
+                (n.clickable || n.className.contains("Image", ignoreCase = true) ||
+                    n.className.contains("Button", ignoreCase = true))
+            ) {
+                fallbackCandidates.add(index)
+            }
+        }
+        if (semanticBest != null) return semanticBest
+        if (fallbackCandidates.isEmpty()) return null
+        // 胶囊栏常见 [ ... | × ] 布局：同一行若有多个右上角小按钮，优先右侧倒数第二个（避开最右关闭键）。
+        val distinct = fallbackCandidates
+            .distinctBy { scan.nodes[it].bounds.centerX() }
+            .sortedBy { scan.nodes[it].bounds.centerX() }
+        return if (distinct.size >= 2) distinct[distinct.size - 2] else distinct.first()
+    }
+
+    private fun isCloseOrBackLabel(label: String): Boolean {
+        if (label.isEmpty()) return false
+        return label in setOf("关闭", "返回", "close", "back", "×", "✕", "x", "关闭页面") ||
+            label.contains("关闭") || label.contains("返回")
+    }
+
+    private fun findCopyLinkCandidateInScan(
+        serviceScan: ServiceScan,
+        top: WindowScan,
+        expectedPackage: String,
+    ): Pair<WindowScan, Int>? {
+        findCopyLinkInWindow(top, expectedPackage)?.let { return top to it }
+        for (win in serviceScan.windows) {
+            if (win === top) continue
+            findCopyLinkInWindow(win, expectedPackage)?.let { return win to it }
+        }
+        return null
+    }
+
+    private fun findCopyLinkInWindow(scan: WindowScan, expectedPackage: String): Int? {
+        var hasLinkContext = false
+        var exactCopyIndex: Int? = null
+        for (index in scan.nodes.indices) {
+            val n = scan.nodes[index]
+            if (!n.visible || !n.enabled || n.editable || n.password) continue
+            if (n.pkg != expectedPackage) continue
+            val textNorm = normalizeLabel(n.text).lowercase(Locale.ROOT)
+            val descNorm = normalizeLabel(n.description).lowercase(Locale.ROOT)
+            if (textNorm.contains("复制链接") || descNorm.contains("复制链接") ||
+                textNorm.contains("copylink") || descNorm.contains("copylink")
+            ) {
+                return index
+            }
+            if (textNorm.contains("链接") || descNorm.contains("链接")) {
+                hasLinkContext = true
+            }
+            if (exactCopyIndex == null && (textNorm == "复制" || descNorm == "复制")) {
+                exactCopyIndex = index
+            }
+        }
+        return if (hasLinkContext) exactCopyIndex else null
+    }
+
+    private fun findAnyClickableAncestor(
+        scan: WindowScan,
+        startIndex: Int,
+        expectedPackage: String,
+        maxHops: Int,
+    ): Int? {
+        var current = startIndex
+        var hops = 0
+        while (current in scan.nodes.indices && hops <= maxHops) {
+            val n = scan.nodes[current]
+            if (n.clickable && n.pkg == expectedPackage && n.visible && n.enabled &&
+                !n.editable && !n.password &&
+                isReasonableEntryBounds(n.bounds, scan.windowBounds)
+            ) {
+                return current
+            }
+            current = n.parentIndex
+            hops++
+        }
+        return null
     }
 
     // ---- 用水码专项流程 ----
@@ -1665,6 +2786,16 @@ class CampusAssistAccessibilityService : AccessibilityService() {
         return foregroundChangedAtMs + GLOBAL_SCAN_WINDOW_MS
     }
 
+    private fun isBypassActive(packageName: String, now: Long): Boolean {
+        val bypass = bypassPackage ?: return false
+        if (bypass != packageName) return false
+        if (!bypassEnteredTarget && now - bypassStartedAtMs > BYPASS_PENDING_TTL_MS) {
+            clearBypass()
+            return false
+        }
+        return true
+    }
+
     private fun logAdSkip(message: String) {
         Log.i(TAG_AD_SKIP, message)
     }
@@ -1689,8 +2820,8 @@ class CampusAssistAccessibilityService : AccessibilityService() {
 
     private fun maybeStartGlobalAdWindow(packageName: String, now: Long) {
         if (!initialized || !prefs.isAdSkipEnabled()) return
-        // 自动用水码任务运行期间，全局开屏跳过主动让行。
-        if (state.activeSnapshot() != null) return
+        // 一键取链或自动用水码任务运行期间，全局开屏跳过主动让行。
+        if (state.activeSnapshot() != null || linkCapture.isActive()) return
         if (!baselineEstablished || sessionId <= 0L) return
         if (sessionId == globalSuppressedSessionId) return
         if (isDeviceLocked()) return
@@ -1748,7 +2879,7 @@ class CampusAssistAccessibilityService : AccessibilityService() {
                 globalPollRunnable = null
                 if (!initialized || !globalWindowActive) return
                 val tickNow = SystemClock.elapsedRealtime()
-                if (state.activeSnapshot() != null) {
+                if (state.activeSnapshot() != null || linkCapture.isActive()) {
                     stopGlobalAdWindow("yield_to_task")
                     return
                 }
@@ -1791,20 +2922,10 @@ class CampusAssistAccessibilityService : AccessibilityService() {
         mainHandler.postDelayed(runnable, GLOBAL_POLL_MS)
     }
 
-    private fun isBypassActive(packageName: String, now: Long): Boolean {
-        val bypass = bypassPackage ?: return false
-        if (bypass != packageName) return false
-        if (!bypassEnteredTarget && now - bypassStartedAtMs > BYPASS_PENDING_TTL_MS) {
-            clearBypass()
-            return false
-        }
-        return true
-    }
-
     private fun evaluateGlobal(now: Long) {
         if (!initialized || !prefs.isAdSkipEnabled()) return
-        // 自动用水码任务运行态：主动让行，不抢事件、不干扰状态机。
-        if (state.activeSnapshot() != null) {
+        // 一键取链或自动用水码任务运行态：主动让行，不抢事件、不干扰状态机。
+        if (state.activeSnapshot() != null || linkCapture.isActive()) {
             stopGlobalAdWindow("yield_to_task")
             return
         }
@@ -1833,6 +2954,7 @@ class CampusAssistAccessibilityService : AccessibilityService() {
             stopGlobalAdWindow("bypass")
             return
         }
+        // 已有待验证/在途手势的跳过动作：等待 250ms 验证或回调，避免连点。
         if (globalPendingSkip != null) return
         if (now >= globalWindowEndMs) {
             logAdSkip("window_timeout pkg=$packageName elapsedMs=${now - globalWindowStartedAtMs}")
@@ -1886,6 +3008,7 @@ class CampusAssistAccessibilityService : AccessibilityService() {
                 clickedAtMs = nowAction,
             )
 
+            // 一级点击：自身或向上最多 3 层可点击父节点（父节点同样受面积 <= 1/4 约束）。
             val clickable = findGlobalClickableTarget(
                 scan = top,
                 startIndex = match.index,
@@ -1906,6 +3029,7 @@ class CampusAssistAccessibilityService : AccessibilityService() {
                 }
             }
 
+            // 二级兜底：无可用可点击节点或 ACTION_CLICK 返回 false，立即降级为手势中心短按（50ms）。
             val safeBounds = safeGestureBoundsForGlobal(b, top.windowBounds, screenW, screenH)
             if (safeBounds == null) {
                 globalFailedTargetKeys.add(targetKey)
@@ -2096,7 +3220,7 @@ class CampusAssistAccessibilityService : AccessibilityService() {
     private fun verifyGlobalPendingSkip(pending: GlobalSkipPending) {
         if (!initialized || !globalWindowActive) return
         if (globalPendingSkip !== pending) return
-        if (state.activeSnapshot() != null) {
+        if (state.activeSnapshot() != null || linkCapture.isActive()) {
             stopGlobalAdWindow("yield_to_task")
             return
         }
@@ -2932,6 +4056,24 @@ class CampusAssistAccessibilityService : AccessibilityService() {
                 scheduleEvaluate(0L)
             }
             GesturePurpose.WATER -> scheduleEvaluate(0L)
+            GesturePurpose.LINK_CAPTURE -> {
+                val pendingPhase = capturePendingGesturePhase
+                val pendingSession = capturePendingGestureSessionId
+                capturePendingGesturePhase = null
+                capturePendingGestureSessionId = 0L
+                if (pendingSession != 0L && linkCapture.activeSessionId() == pendingSession) {
+                    if (pendingPhase == WaterLinkCaptureState.Phase.CLICKING_COPY_LINK) {
+                        if (completed) {
+                            beginReturnToApp(pendingSession)
+                        } else {
+                            linkCapture.rollbackAction(pendingPhase, pendingSession)
+                        }
+                    } else if (!completed && pendingPhase != null) {
+                        linkCapture.rollbackAction(pendingPhase, pendingSession)
+                    }
+                }
+                scheduleEvaluate(0L)
+            }
             null -> {}
         }
     }
