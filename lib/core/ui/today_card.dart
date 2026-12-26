@@ -60,8 +60,8 @@ class _TodayCardState extends State<TodayCard> {
             width: widget.compact ? 0.8 : 0.9,
           )
         : (dark
-              ? BorderSide(
-                  color: Colors.white.withValues(alpha: 0.08),
+              ? const BorderSide(
+                  color: Color(0x1AFFFFFF),
                   width: 0.8,
                 )
               : BorderSide.none);

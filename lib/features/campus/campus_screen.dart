@@ -16,6 +16,7 @@ class CampusScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final dark = colors.brightness == Brightness.dark;
     final warm = isWarmToday(context);
     final sectionStyle = theme.textTheme.labelMedium?.copyWith(
       fontSize: 13,
@@ -35,7 +36,7 @@ class CampusScreen extends StatelessWidget {
     }) => PaperPressable(
       key: key,
       weight: PressWeight.heavy,
-      borderRadius: BorderRadius.circular(18),
+      borderRadius: BorderRadius.circular(22),
       onTap: onTap,
       child: Card(
         clipBehavior: Clip.antiAlias,
@@ -47,10 +48,12 @@ class CampusScreen extends StatelessWidget {
             decoration: BoxDecoration(
               color: badgeBg,
               borderRadius: BorderRadius.circular(11),
-              border: Border.all(
-                color: badgeFg.withValues(alpha: 0.14),
-                width: 0.6,
-              ),
+              border: dark
+                  ? null
+                  : Border.all(
+                      color: badgeFg.withValues(alpha: 0.14),
+                      width: 0.6,
+                    ),
             ),
             child: Icon(icon, size: 19, color: badgeFg),
           ),
@@ -82,6 +85,9 @@ class CampusScreen extends StatelessWidget {
     return SafeArea(
       bottom: false,
       child: ListView(
+        physics: const BouncingScrollPhysics(
+          parent: AlwaysScrollableScrollPhysics(),
+        ),
         padding: EdgeInsets.fromLTRB(
           20,
           16,
@@ -98,8 +104,12 @@ class CampusScreen extends StatelessWidget {
             icon: Icons.assessment_outlined,
             title: '成绩查询',
             subtitle: state.gradeMeta?.termLabel ?? state.defaultSemester.label,
-            badgeBg: warm ? const Color(0xFFF2ECE1) : colors.primaryContainer,
-            badgeFg: warm ? const Color(0xFF7A5C38) : colors.onPrimaryContainer,
+            badgeBg: warm
+                ? const Color(0xFFF2ECE1)
+                : (dark ? const Color(0xFF30281F) : colors.primaryContainer),
+            badgeFg: warm
+                ? const Color(0xFF7A5C38)
+                : (dark ? const Color(0xFFDFBA88) : colors.onPrimaryContainer),
             onTap: () => Navigator.push(
               context,
               MaterialPageRoute<void>(builder: (_) => GradesScreen(state: state)),
@@ -113,8 +123,10 @@ class CampusScreen extends StatelessWidget {
             subtitle: state.examMeta?.termLabel ?? state.defaultSemester.label,
             badgeBg: warm
                 ? WarmPaper.examBackground
-                : colors.primaryContainer,
-            badgeFg: warm ? WarmPaper.exam : colors.onPrimaryContainer,
+                : (dark ? const Color(0xFF3A2418) : colors.primaryContainer),
+            badgeFg: warm
+                ? WarmPaper.exam
+                : (dark ? const Color(0xFFFDBA74) : colors.onPrimaryContainer),
             onTap: () => Navigator.push(
               context,
               MaterialPageRoute<void>(builder: (_) => ExamScreen(state: state)),

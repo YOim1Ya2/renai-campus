@@ -150,6 +150,7 @@ class _HomeShellState extends State<HomeShell> {
         valueListenable: _index,
         builder: (context, index, _) => FadeIndexedStack(
           index: index,
+          backgroundColor: Theme.of(context).colorScheme.surface,
           children: [
             TodayScreen(
               state: state,

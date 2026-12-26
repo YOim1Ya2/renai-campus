@@ -102,6 +102,9 @@ class _TodayScreenState extends State<TodayScreen> {
     final page = Stack(
       children: [
         SingleChildScrollView(
+          physics: const BouncingScrollPhysics(
+            parent: AlwaysScrollableScrollPhysics(),
+          ),
           padding: EdgeInsets.only(
             top: mediaPadding.top,
             bottom: mediaPadding.bottom,

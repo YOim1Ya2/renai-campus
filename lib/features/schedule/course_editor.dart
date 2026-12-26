@@ -83,7 +83,7 @@ class _CourseEditorState extends State<_CourseEditor> {
           decoration: InputDecoration(
             labelText: label,
             filled: true,
-            fillColor: _paper,
+            fillColor: _TtColors.of(context).paper,
             border: OutlineInputBorder(
               borderRadius: BorderRadius.circular(12),
               borderSide: BorderSide.none,
@@ -102,13 +102,16 @@ class _CourseEditorState extends State<_CourseEditor> {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: const TextStyle(fontSize: 12, color: _muted)),
+        Text(
+          label,
+          style: TextStyle(fontSize: 12, color: _TtColors.of(context).muted),
+        ),
         DropdownButton<int>(
           key: ValueKey('select-$label'),
           value: value,
           isExpanded: true,
           menuMaxHeight: 300,
-          dropdownColor: _card,
+          dropdownColor: _TtColors.of(context).card,
           items: [
             for (final v in choices)
               DropdownMenuItem(
@@ -188,7 +191,10 @@ class _CourseEditorState extends State<_CourseEditor> {
         if (!widget.single)
           _field('指定周次（可选，如 1,3,6）', explicit, (v) => explicit = v),
         const SizedBox(height: 14),
-        const Text('课程颜色', style: TextStyle(color: _muted, fontSize: 12)),
+        Text(
+          '课程颜色',
+          style: TextStyle(color: _TtColors.of(context).muted, fontSize: 12),
+        ),
         Wrap(
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [

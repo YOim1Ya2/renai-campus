@@ -7,6 +7,7 @@ import '../../core/ui/actions.dart';
 import '../../core/ui/dot_matrix_loader.dart';
 import '../../core/ui/paper_haptics.dart';
 import '../../core/ui/portal_widgets.dart';
+import '../../core/ui/theme_shockwave_overlay.dart';
 import '../../core/platform/assist_bridge.dart';
 import '../../core/ui/assist_settings.dart';
 import '../campus/campus_screen.dart';
@@ -173,6 +174,9 @@ class SettingsScreen extends StatelessWidget {
     return SafeArea(
       bottom: false,
       child: ListView(
+        physics: const BouncingScrollPhysics(
+          parent: AlwaysScrollableScrollPhysics(),
+        ),
         padding: EdgeInsets.fromLTRB(
           20,
           16,
@@ -339,25 +343,87 @@ class SettingsScreen extends StatelessWidget {
           const SizedBox(height: 20),
           _section(context, '应用主题'),
           Card(
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final p in AppPalette.values)
-                    ChoiceChip(
-                      key: ValueKey('palette-${p.name}'),
-                      selected: state.palette == p,
-                      label: Text(p.label),
-                      avatar: CircleAvatar(backgroundColor: p.light.accent),
-                      onSelected: (_) {
-                        PaperHaptics.tick();
-                        state.setPalette(p);
-                      },
-                    ),
-                ],
-              ),
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Builder(
+                  builder: (switchContext) => SwitchListTile(
+                    key: const ValueKey('dark-mode-switch'),
+                    title: const Text('深色模式'),
+                    value: state.darkModeEnabled,
+                    onChanged: (value) {
+                      final box =
+                          switchContext.findRenderObject() as RenderBox?;
+                      final origin = box != null && box.hasSize
+                          ? box.localToGlobal(
+                              Offset(
+                                box.size.width - 36,
+                                box.size.height / 2,
+                              ),
+                            )
+                          : Offset.zero;
+                      final host = ThemeShockwaveHost.maybeOf(switchContext);
+                      if (host != null) {
+                        host.trigger(
+                          origin,
+                          () => state.setDarkMode(value),
+                          toDark: value,
+                        );
+                      } else {
+                        PaperHaptics.confirm();
+                        state.setDarkMode(value);
+                      }
+                    },
+                  ),
+                ),
+                Divider(height: 1, thickness: 0.5, color: hairline),
+                Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final p in AppPalette.values)
+                        Builder(
+                          builder: (chipContext) => ChoiceChip(
+                            key: ValueKey('palette-${p.name}'),
+                            selected: state.palette == p,
+                            label: Text(p.label),
+                            avatar: CircleAvatar(
+                              backgroundColor: state.darkModeEnabled
+                                  ? p.dark.accent
+                                  : p.light.accent,
+                            ),
+                            onSelected: (_) {
+                              if (state.palette == p) return;
+                              final box =
+                                  chipContext.findRenderObject() as RenderBox?;
+                              final origin = box != null && box.hasSize
+                                  ? box.localToGlobal(
+                                      box.size.center(Offset.zero),
+                                    )
+                                  : Offset.zero;
+                              final host = ThemeShockwaveHost.maybeOf(
+                                chipContext,
+                              );
+                              if (host != null) {
+                                host.trigger(
+                                  origin,
+                                  () => state.setPalette(p),
+                                  toDark: state.darkModeEnabled,
+                                );
+                              } else {
+                                PaperHaptics.confirm();
+                                state.setPalette(p);
+                              }
+                            },
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
             ),
           ),
           const SizedBox(height: 20),

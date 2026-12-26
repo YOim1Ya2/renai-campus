@@ -6,12 +6,14 @@ class FadeIndexedStack extends StatefulWidget {
     super.key,
     required this.index,
     required this.children,
+    this.backgroundColor,
     this.duration = const Duration(milliseconds: 160),
     this.curve = const Cubic(0.22, 1.0, 0.36, 1.0),
   }) : assert(index >= 0);
 
   final int index;
   final List<Widget> children;
+  final Color? backgroundColor;
   final Duration duration;
   final Curve curve;
 
@@ -75,7 +77,7 @@ class _FadeIndexedStackState extends State<FadeIndexedStack>
   Widget build(BuildContext context) {
     assert(widget.index < widget.children.length);
     return ColoredBox(
-      color: const Color(0xFFF6F5F0),
+      color: widget.backgroundColor ?? const Color(0xFFF6F5F0),
       child: Stack(
         fit: StackFit.expand,
         children: [

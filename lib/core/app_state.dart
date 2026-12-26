@@ -38,6 +38,7 @@ class AppState extends ChangeNotifier {
   static const calibrationPrefix = 'tjrac.weekStart.v1.';
   static const slotsKey = 'tjrac.slots.v1';
   static const paletteKey = 'app.palette.v1';
+  static const darkModeKey = 'app.darkMode.v1';
   static const hapticStrengthKey = 'app.hapticStrength.v1';
   static const _legacySecretKeys = ['academic_account', 'academic_password', 'jwgl_cookies'];
 
@@ -112,6 +113,7 @@ class AppState extends ChangeNotifier {
 
   List<ScheduleSlot> slots = defaultTimetableSlots;
   AppPalette palette = AppPalette.standard;
+  bool darkModeEnabled = false;
   HapticStrength hapticStrength = HapticStrength.medium;
   bool busy = false;
 
@@ -138,6 +140,7 @@ class AppState extends ChangeNotifier {
     }
     slots = parseSlots(prefs.getString(slotsKey));
     palette = AppPalette.lookup(prefs.getString(paletteKey)) ?? AppPalette.standard;
+    darkModeEnabled = prefs.get(darkModeKey) == true;
     hapticStrength =
         HapticStrength.lookup(prefs.getString(hapticStrengthKey)) ??
         HapticStrength.medium;
@@ -567,6 +570,13 @@ class AppState extends ChangeNotifier {
   Future<void> setPalette(AppPalette value) async {
     palette = value;
     await prefs.setString(paletteKey, value.name);
+    notifyListeners();
+  }
+
+  Future<void> setDarkMode(bool value) async {
+    if (darkModeEnabled == value) return;
+    darkModeEnabled = value;
+    await prefs.setBool(darkModeKey, value);
     notifyListeners();
   }
 

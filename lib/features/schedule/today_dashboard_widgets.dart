@@ -410,7 +410,8 @@ class _CampusGrid extends StatelessWidget {
       builder: (context, bounds) {
         final width = (bounds.maxWidth - 12) / 2;
         Widget tile(Key key, String title, IconData icon, int background,
-            int foreground, VoidCallback onTap, {bool haptic = true}) {
+            int foreground, int darkBackground, int darkForeground,
+            VoidCallback onTap, {bool haptic = true}) {
           final painter = TextPainter(
             text: TextSpan(text: title, style: style),
             textDirection: Directionality.of(context),
@@ -423,16 +424,14 @@ class _CampusGrid extends StatelessWidget {
           final compact = available < 38 + 11;
           final iconColor = warm
               ? Color(foreground)
-              : (dark ? colors.onSurface : colors.onPrimaryContainer);
+              : (dark ? Color(darkForeground) : colors.onPrimaryContainer);
           final badge = SizedBox.square(
             dimension: 38,
             child: DecoratedBox(
               decoration: ShapeDecoration(
                 color: warm
                     ? Color(background)
-                    : (dark
-                          ? colors.onSurface.withValues(alpha: 0.10)
-                          : colors.primaryContainer),
+                    : (dark ? Color(darkBackground) : colors.primaryContainer),
                 // Strictly concentric with outer 22pt squircle at 12px padding (22 - 12 = 10).
                 shape: RoundedSuperellipseBorder(
                   borderRadius: BorderRadius.circular(10),
@@ -494,11 +493,13 @@ class _CampusGrid extends StatelessWidget {
               allowStack: false,
               left: tile(
                 const ValueKey('today-timetable'), '完整课表', Icons.calendar_today_outlined,
-                0xFFE8F0EC, 0xFF2F5D50, () => onOpen(TodayDestination.timetable),
+                0xFFE8F0EC, 0xFF2F5D50, 0xFF1E2E28, 0xFF86D0B2,
+                () => onOpen(TodayDestination.timetable),
               ),
               right: tile(
                 const ValueKey('today-grades'), '成绩查询', Icons.assessment_outlined,
-                0xFFF2ECE1, 0xFF7A5C38, () => onOpen(TodayDestination.grades),
+                0xFFF2ECE1, 0xFF7A5C38, 0xFF30281F, 0xFFDFBA88,
+                () => onOpen(TodayDestination.grades),
               ),
             ),
             const SizedBox(height: 12),
@@ -506,11 +507,13 @@ class _CampusGrid extends StatelessWidget {
               allowStack: false,
               left: tile(
                 const ValueKey('today-water-code'), '用水码', Icons.water_drop_outlined,
-                0xFFF4E9E1, 0xFF9E5535, onWaterCode,
+                0xFFF4E9E1, 0xFF9E5535, 0xFF33231D, 0xFFE9A587,
+                onWaterCode,
               ),
               right: tile(
                 const ValueKey('today-express'), '快递取件', Icons.inventory_2_outlined,
-                0xFFE9EEF3, 0xFF435B73, () => onOpen(TodayDestination.express),
+                0xFFE9EEF3, 0xFF435B73, 0xFF1E2733, 0xFF95B8DE,
+                () => onOpen(TodayDestination.express),
                 haptic: false,
               ),
             ),

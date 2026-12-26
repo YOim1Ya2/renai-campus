@@ -55,11 +55,12 @@ class _WeekHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tc = _TtColors.of(context);
     final monday = dates?.first;
     return Container(
       height: monday == null ? 36 : 54,
-      decoration: const BoxDecoration(
-        border: Border(bottom: BorderSide(width: 0.5, color: _line)),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(width: 0.5, color: tc.line)),
       ),
       child: MediaQuery.withClampedTextScaling(
         maxScaleFactor: 1.15,
@@ -74,28 +75,28 @@ class _WeekHeader extends StatelessWidget {
                       children: [
                         Text(
                           '${monday.month}',
-                          style: const TextStyle(
-                            color: _ink,
+                          style: TextStyle(
+                            color: tc.ink,
                             fontSize: 15,
                             fontWeight: FontWeight.w700,
                             fontFeatures: _figures,
                           ),
                         ),
-                        const Text(
+                        Text(
                           '月',
-                          style: TextStyle(color: _muted, fontSize: 10),
+                          style: TextStyle(color: tc.muted, fontSize: 10),
                         ),
                       ],
                     ),
             ),
-            for (var i = 0; i < 7; i++) Expanded(child: _day(i, dates?[i])),
+            for (var i = 0; i < 7; i++) Expanded(child: _day(tc, i, dates?[i])),
           ],
         ),
       ),
     );
   }
 
-  Widget _day(int i, DateTime? date) {
+  Widget _day(_TtColors tc, int i, DateTime? date) {
     final today = date == null
         ? isCurrentWeek && now.weekday == i + 1
         : DateUtils.isSameDay(date, now);
@@ -105,17 +106,17 @@ class _WeekHeader extends StatelessWidget {
       children: [
         Text(
           ScheduleData.weekdayNames[i].substring(2),
-          style: const TextStyle(
-            color: _ink,
+          style: TextStyle(
+            color: tc.ink,
             fontSize: 12,
             fontWeight: FontWeight.w600,
           ),
         ),
         if (date == null && today)
-          const DecoratedBox(
-            key: ValueKey('schedule-today'),
-            decoration: BoxDecoration(color: _ink, shape: BoxShape.circle),
-            child: SizedBox.square(dimension: 4),
+          DecoratedBox(
+            key: const ValueKey('schedule-today'),
+            decoration: BoxDecoration(color: tc.ink, shape: BoxShape.circle),
+            child: const SizedBox.square(dimension: 4),
           ),
         if (date != null) ...[
           const SizedBox(height: 3),
@@ -126,7 +127,7 @@ class _WeekHeader extends StatelessWidget {
             height: 24,
             decoration: today
                 ? BoxDecoration(
-                    color: _ink,
+                    color: tc.ink,
                     borderRadius: BorderRadius.circular(7),
                   )
                 : null,
@@ -136,7 +137,7 @@ class _WeekHeader extends StatelessWidget {
                 fontFeatures: _figures,
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
-                color: today ? _card : _muted,
+                color: today ? tc.card : tc.muted,
               ),
             ),
           ),
@@ -288,6 +289,7 @@ class _WeekGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tc = _TtColors.of(context);
     final blocks = CourseBlock.layout(courses);
     final rows = blocks.any((block) => block.end > 10) ? 12 : 10;
     return LayoutBuilder(
@@ -296,11 +298,18 @@ class _WeekGrid extends StatelessWidget {
         final dayWidth = (bounds.maxWidth - _axisWidth) / 7;
         return SingleChildScrollView(
           primary: false,
+          physics: const BouncingScrollPhysics(
+            parent: AlwaysScrollableScrollPhysics(),
+          ),
           padding: EdgeInsets.only(bottom: bottom),
           child: SizedBox(
             height: rows * CourseBlock.rowHeight,
             child: CustomPaint(
-              painter: _GridLines(todayIndex: todayIndex),
+              painter: _GridLines(
+                todayIndex: todayIndex,
+                lineColor: tc.line,
+                todayColor: tc.todayCol,
+              ),
               child: Stack(
                 fit: StackFit.expand,
                 children: [
@@ -343,14 +352,14 @@ class _WeekGrid extends StatelessWidget {
                       ),
                     ),
                   if (blocks.isEmpty)
-                    const Center(
+                    Center(
                       child: DecoratedBox(
-                        decoration: BoxDecoration(color: _paper),
+                        decoration: BoxDecoration(color: tc.paper),
                         child: Padding(
-                          padding: EdgeInsets.all(12),
+                          padding: const EdgeInsets.all(12),
                           child: Text(
                             '本周无排课',
-                            style: TextStyle(color: _muted, fontSize: 14),
+                            style: TextStyle(color: tc.muted, fontSize: 14),
                           ),
                         ),
                       ),
@@ -371,42 +380,45 @@ class _Period extends StatelessWidget {
   final String range;
 
   @override
-  Widget build(BuildContext context) => SizedBox(
-    key: ValueKey('period-$number'),
-    height: CourseBlock.rowHeight,
-    width: _axisWidth,
-    child: Center(
-      child: FittedBox(
-        fit: BoxFit.scaleDown,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              '$number',
-              style: const TextStyle(
-                fontSize: 13,
-                height: 1.3,
-                color: _ink,
-                fontWeight: FontWeight.w700,
-                fontFeatures: _figures,
-              ),
-            ),
-            const SizedBox(height: 2),
-            for (final time in range.split('-'))
+  Widget build(BuildContext context) {
+    final tc = _TtColors.of(context);
+    return SizedBox(
+      key: ValueKey('period-$number'),
+      height: CourseBlock.rowHeight,
+      width: _axisWidth,
+      child: Center(
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
               Text(
-                time,
-                style: const TextStyle(
-                  fontSize: 9,
-                  height: 1.25,
-                  color: _muted,
+                '$number',
+                style: TextStyle(
+                  fontSize: 13,
+                  height: 1.3,
+                  color: tc.ink,
+                  fontWeight: FontWeight.w700,
                   fontFeatures: _figures,
                 ),
               ),
-          ],
+              const SizedBox(height: 2),
+              for (final time in range.split('-'))
+                Text(
+                  time,
+                  style: TextStyle(
+                    fontSize: 9,
+                    height: 1.25,
+                    color: tc.muted,
+                    fontFeatures: _figures,
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _CourseTile extends StatelessWidget {
@@ -421,12 +433,18 @@ class _CourseTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tc = _TtColors.of(context);
     final course = block.course;
     final colors =
         coursePalette.where((c) => c.stripe == course.colorValue).firstOrNull ??
         colorsForCourse(course.name);
     final stripe = Color(colors.stripe);
-    final ink = Color(colors.ink);
+    final ink = tc.dark
+        ? Color.lerp(const Color(0xFFF5F4EF), stripe, 0.20)!
+        : Color(colors.ink);
+    final tilePaper = tc.dark
+        ? Color.lerp(tc.card, stripe, 0.20)!
+        : Color(colors.paper);
     final room = course.room.trim();
     final roomLines = room.isEmpty
         ? 0
@@ -492,7 +510,7 @@ class _CourseTile extends StatelessWidget {
       borderRadius: BorderRadius.circular(8),
       onTap: onTap,
       child: Material(
-        color: Color(colors.paper),
+        color: tilePaper,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(8),
           side: BorderSide(
@@ -528,8 +546,14 @@ class _CourseTile extends StatelessWidget {
 }
 
 class _GridLines extends CustomPainter {
-  const _GridLines({this.todayIndex});
+  const _GridLines({
+    this.todayIndex,
+    required this.lineColor,
+    required this.todayColor,
+  });
   final int? todayIndex;
+  final Color lineColor;
+  final Color todayColor;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -542,12 +566,12 @@ class _GridLines extends CustomPainter {
           colWidth,
           size.height,
         ),
-        Paint()..color = WarmPaper.groove.withValues(alpha: 0.55),
+        Paint()..color = todayColor,
       );
     }
     final pen = Paint()
       ..strokeWidth = 0.5
-      ..color = _line.withValues(alpha: 0.75);
+      ..color = lineColor.withValues(alpha: 0.75);
     for (var i = 0; i < 7; i++) {
       final x = _axisWidth + i * colWidth;
       canvas.drawLine(Offset(x, 0), Offset(x, size.height), pen);
@@ -563,5 +587,7 @@ class _GridLines extends CustomPainter {
 
   @override
   bool shouldRepaint(_GridLines oldDelegate) =>
-      oldDelegate.todayIndex != todayIndex;
+      oldDelegate.todayIndex != todayIndex ||
+      oldDelegate.lineColor != lineColor ||
+      oldDelegate.todayColor != todayColor;
 }

@@ -23,8 +23,13 @@ class ExamScreen extends StatelessWidget {
     final choices = state.semesterChoices.toSet().toList();
     if (!choices.contains(selected)) choices.insert(0, selected);
     final now = state.now();
-    final badgeBg = warm ? WarmPaper.examBackground : colors.primaryContainer;
-    final badgeFg = warm ? WarmPaper.exam : colors.onPrimaryContainer;
+    final dark = colors.brightness == Brightness.dark;
+    final badgeBg = warm
+        ? WarmPaper.examBackground
+        : (dark ? const Color(0xFF3A2418) : colors.primaryContainer);
+    final badgeFg = warm
+        ? WarmPaper.exam
+        : (dark ? const Color(0xFFFDBA74) : colors.onPrimaryContainer);
     final secondaryColor = warm
         ? WarmPaper.inkSecondary
         : colors.onSurfaceVariant;
@@ -311,11 +316,16 @@ class ExamScreen extends StatelessWidget {
             1 => '明天',
             _ => '还有 $days 天',
           };
+    final dark = colors.brightness == Brightness.dark;
     final fg = soon
-        ? (warm ? WarmPaper.exam : colors.onPrimaryContainer)
+        ? (warm
+              ? WarmPaper.exam
+              : (dark ? const Color(0xFFFDBA74) : colors.onPrimaryContainer))
         : (warm ? WarmPaper.inkSecondary : colors.onSurfaceVariant);
     final bg = soon
-        ? (warm ? WarmPaper.examBackground : colors.primaryContainer)
+        ? (warm
+              ? WarmPaper.examBackground
+              : (dark ? const Color(0xFF3A2418) : colors.primaryContainer))
         : (warm ? WarmPaper.groove : colors.surfaceContainerHighest);
     return DecoratedBox(
       decoration: BoxDecoration(
