@@ -155,7 +155,7 @@ void main() {
     expect(state.hapticStrength, HapticStrength.soft);
     expect(feedback, ['HapticFeedbackType.selectionClick']);
 
-    // Verify dark mode uses #343434 groove.
+    // Verify dark mode uses deep charcoal #141413 groove.
     await t.pumpWidget(
       MaterialApp(
         theme: AppTheme.dark(AppPalette.warmPaper.name),
@@ -178,7 +178,7 @@ void main() {
           .first,
     );
     final deco = container.decoration! as BoxDecoration;
-    expect(deco.color, const Color(0xFF343434));
+    expect(deco.color, const Color(0xFF141413));
   });
 
   testWidgets('WarmGlassBackdrop skips blur when collapsed or reduced motion', (t) async {
