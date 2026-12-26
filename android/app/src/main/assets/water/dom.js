@@ -2,14 +2,14 @@
 (function (action, allowEntry = true, allowAction = true, entryAttempt = 0, actionAttempt = 0) {
   if (!/^https?:$/.test(location.protocol)) return null;
   const info = {
-    iframeCount: 0, hasEntryBtn: false, hasAcquireBtn: false,
+    iframeCount: 0, hasEntryBtn: false, hasAcquireBtn: false, inDetail: false,
     pageSnippet: '', entryTags: '', tapSkipReason: 'none',
   };
   const OTHER_MENU = /扫码用水|浴室拥挤度|账单查询/;
   const ICON_SELECTOR = 'a[href],button,[role=button],[onclick],img,svg,canvas,[class*=icon],[class*=img]';
   const END_BUTTON_PATTERN = /^(立即结束|结束用水|结束使用|终止使用)$/;
   const END_CONFIRM_PATTERN = /^(确定|确认|确定结束|确认结束|继续结束|确认并结束|确定并结束|确认终止|结束用水|结束使用|结束|好的|是的|我知道了)$/;
-  const ACQUIRE_PATTERN = /^(点击获取|获取用水码|获取水码|立即获取)$/;
+  const ACQUIRE_PATTERN = /^(点击获取|获取用水码|获取水码|立即获取|再次获取|重新生成)$/;
   let menu = null;
 
   function isVisible(el, win) {
@@ -444,6 +444,7 @@
       (/用水码/.test(compact + doc.title) && (acquire || /立即结束|重新获取/.test(compact))) ||
       (action === 'acquire' && !entry && !!acquire);
     if (detail || insideDetail) {
+      info.inDetail = true;
       info.pageSnippet = snippet;
       const state = readDetail(body, text, compact, acquire);
       if (state) return state;
@@ -551,7 +552,13 @@
       if (again) return tap(again, 'reacquire', active || {});
     }
     if (active) return active;
-    if (acquire && action === 'acquire') return tap(acquire, 'acquire');
+    if (action === 'acquire') {
+      const targetAcquire = acquire || (!(cooldown && Number(cooldown[1])) ? button(body, /^重新获取$/) : null);
+      if (targetAcquire) {
+        info.hasAcquireBtn = true;
+        return tap(targetAcquire, 'acquire');
+      }
+    }
     if (ready) {
       window.__renaiEnd = null;
       return {status: 'ready', prefix: prefix ? prefix[1] : ''};

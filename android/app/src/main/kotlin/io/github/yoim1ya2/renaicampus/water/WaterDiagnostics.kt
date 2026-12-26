@@ -96,7 +96,8 @@ internal class WaterDiagnostics {
         )
         val errorCodes = setOf(
             "waf_blocked", "waf_circuit_open", "exchange_cooldown", "exchange_in_flight",
-            "auth_expired", "missing_auth", "http_403", "http_429", "web_error", "timeout", "render_gone",
+            "auth_expired", "missing_auth", "http_403", "http_429", "web_error", "timeout",
+            "render_gone", "acquire_soft_reset",
         )
         val tapResults = setOf(
             "native_ok", "native_not_attached", "native_not_shown", "native_disabled",

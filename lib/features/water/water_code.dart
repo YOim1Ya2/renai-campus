@@ -53,7 +53,10 @@ class WaterCodeState {
         return const WaterCodeState(WaterStatus.loading);
       case 'ready':
       case 'idle':
-        return const WaterCodeState(WaterStatus.ready);
+        return WaterCodeState(
+          WaterStatus.ready,
+          cooldownSeconds: count('cooldownSeconds') ?? 0,
+        );
       case 'active':
         final code = (text('code') ?? prefix + (text('suffix') ?? ''))
             .replaceAll(RegExp(r'\s'), '');
@@ -70,6 +73,7 @@ class WaterCodeState {
         return WaterCodeState(
           WaterStatus.ended,
           prefix: RegExp(r'^\d{2}$').hasMatch(prefix) ? prefix : '',
+          cooldownSeconds: count('cooldownSeconds') ?? 0,
         );
       case 'missing_auth':
         return WaterCodeState(WaterStatus.missingAuth, message: text('message'));

@@ -470,6 +470,13 @@ void main() {
       expect(find.text('----'), findsOneWidget);
       expect(find.text('轻触复制'), findsNothing);
       expect(calls.where((c) => c.method == 'openRawWebView'), isEmpty);
+      // Right after ending, acquire enters a 3-second cooldown before becoming clickable.
+      expect(find.text('获取用水码 3s'), findsOneWidget);
+      await t.tap(find.text('获取用水码 3s'));
+      await t.pump();
+      expect(calls.last.arguments, {'action': 'end'});
+      await t.pump(const Duration(seconds: 3));
+      expect(find.text('获取用水码'), findsOneWidget);
       final button = t.widget<FilledButton>(find.byType(FilledButton));
       expect(
         button.style!.backgroundColor!.resolve({}),

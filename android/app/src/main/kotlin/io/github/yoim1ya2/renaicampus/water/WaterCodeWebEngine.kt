@@ -32,6 +32,8 @@ internal class WaterCodeWebEngine(
         const val RETRY_DELAY_MS = 2000L
         const val SESSION_TIMEOUT_MS = 15_000L
         const val END_CONFIRM_WINDOW_MS = 7_000L
+        const val POST_END_ACQUIRE_COOLDOWN_MS = 3_000L
+        const val ACQUIRE_SOFT_RESET_DELAY_MS = 2_500L
         const val MAX_EXCHANGE_RETRIES = 1
         const val WAF_BLOCKED_MESSAGE = "访问被防火墙拦截，请关闭 VPN 并切换国内网络后点击重试"
         val BLOCKED_PATTERN = Regex(
@@ -63,6 +65,10 @@ internal class WaterCodeWebEngine(
             count++
             nextAt = now + RETRY_DELAY_MS
         }
+
+        fun delayUntil(at: Long) {
+            if (at > nextAt) nextAt = at
+        }
     }
 
     private var entry = Attempts()
@@ -83,6 +89,9 @@ internal class WaterCodeWebEngine(
     private var sessionBlocked = false
     private var timeoutResetForLanded = false
     private var pendingUserAction: String? = null
+    private var acquireAllowedAt = 0L
+    private var acquireSoftResetUsed = false
+    private var acquireMissingBtnSince = 0L
     private val poll = Runnable { sync() }
     private val timeout = Runnable {
         updateDiagnosticsMeta(errorCode = "timeout")
@@ -169,6 +178,9 @@ internal class WaterCodeWebEngine(
         exchangeRetriesUsed = 0
         timeoutResetForLanded = false
         pendingUserAction = null
+        acquireAllowedAt = 0L
+        acquireSoftResetUsed = false
+        acquireMissingBtnSince = 0L
         diagnostics = WaterDiagnostics()
 
         val cached = if (isAuthExchangeEntry) prefs.getUsableCachedEntryUrl(nowMs) else null
@@ -256,13 +268,37 @@ internal class WaterCodeWebEngine(
         return loadResolvedUrl(primaryEntryUrl)
     }
 
-    private fun loadResolvedUrl(targetUrl: String): Boolean {
+    private fun stripFragment(url: String?): String = url?.substringBefore('#').orEmpty()
+
+    private fun resolveSoftResetUrl(currentUrl: String?): String? {
+        val cached = prefs.getCachedUwcEntryUrl()
+        if (cached != null) return cached
+        if (!isAuthExchangeEntry && primaryEntryUrl.isNotBlank()) return primaryEntryUrl
+        val current = WaterCodePrefs.validatedUrl(currentUrl)
+        if (current != null && !WaterCodePrefs.isAuthExchangeUrl(current)) return current
+        return null
+    }
+
+    private fun triggerAcquireSoftReset(): Boolean {
+        if (acquireSoftResetUsed || sessionBlocked) return false
+        val view = web ?: return false
+        val targetUrl = resolveSoftResetUrl(view.url) ?: return false
+        acquireSoftResetUsed = true
+        acquireMissingBtnSince = 0L
+        pendingUserAction = "acquire"
+        diagnostics.location(targetUrl)
+        updateDiagnosticsMeta(errorCode = "acquire_soft_reset")
+        return loadResolvedUrl(targetUrl, forceReload = true)
+    }
+
+    private fun loadResolvedUrl(targetUrl: String, forceReload: Boolean = false): Boolean {
         val view = web ?: return false
         cancelWork()
         polling = false
         prefix = ""
         entry = Attempts()
         action = Attempts()
+        acquireMissingBtnSince = 0L
         goal = "initial"
         diagnostics.location(targetUrl)
         updateDiagnosticsMeta()
@@ -274,7 +310,33 @@ internal class WaterCodeWebEngine(
             if (view !== web || paused || last?.get("status") != "loading") return
             diagnostics.size(view)
             if (view.isAttachedToWindow && view.isShown && view.width > 0 && view.height > 0) {
-                view.loadUrl(targetUrl)
+                if (forceReload) {
+                    val currentUrl = view.url
+                    val sameBase = stripFragment(currentUrl) == stripFragment(targetUrl)
+                    view.stopLoading()
+                    if (currentUrl == targetUrl) {
+                        view.reload()
+                    } else {
+                        view.loadUrl(targetUrl)
+                        if (sameBase) {
+                            handler.postDelayed({
+                                if (view === web && !paused && !polling && !sessionBlocked && last?.get("status") == "loading") {
+                                    view.reload()
+                                }
+                            }, 120L)
+                        }
+                    }
+                    // Safety kick in case an SPA hash-only transition does not trigger onPageFinished.
+                    handler.postDelayed({
+                        if (view === web && !paused && !polling && !sessionBlocked && last?.get("status") == "loading") {
+                            val nextGoal = pendingUserAction ?: "initial"
+                            pendingUserAction = null
+                            begin(nextGoal)
+                        }
+                    }, 1500L)
+                } else {
+                    view.loadUrl(targetUrl)
+                }
             } else {
                 handler.postDelayed({ loadWhenReady() }, 50)
             }
@@ -372,6 +434,9 @@ internal class WaterCodeWebEngine(
         polling = false
         paused = false
         prefix = ""
+        acquireAllowedAt = 0L
+        acquireSoftResetUsed = false
+        acquireMissingBtnSince = 0L
         resetExchangeState()
     }
 
@@ -400,6 +465,10 @@ internal class WaterCodeWebEngine(
         goal = command
         entry = Attempts()
         action = Attempts()
+        acquireMissingBtnSince = 0L
+        if (command == "acquire" && acquireAllowedAt > 0L) {
+            action.delayUntil(acquireAllowedAt)
+        }
         polling = true
         schedule()
     }
@@ -413,35 +482,52 @@ internal class WaterCodeWebEngine(
     }
 
     private fun finish(status: String, data: JSONObject? = null, message: String? = null) {
+        val finishedGoal = goal
         cancelWork()
         releaseExchangeLock()
         pendingUserAction = null
+        acquireMissingBtnSince = 0L
         polling = false
         if (status == "active" || status == "ready" || status == "ended") {
             entry = Attempts()
             action = Attempts()
         }
+        var readyCooldownSeconds = 0
         if (status == "ready") {
             prefix = ""
+            if (finishedGoal == "end") {
+                acquireAllowedAt = SystemClock.uptimeMillis() + POST_END_ACQUIRE_COOLDOWN_MS
+                readyCooldownSeconds = (POST_END_ACQUIRE_COOLDOWN_MS / 1000L).toInt()
+            }
         } else if (status == "active" || status == "ended") {
             val value = data?.optString("prefix").orEmpty()
             if (value.matches(Regex("[0-9]{2}"))) prefix = value
         }
-        publish(status, data, message)
+        publish(status, data, message, readyCooldownSeconds)
     }
 
     private fun manual(message: String = "请在原网页完成验证或查看用水码") {
         finish("need_manual", message = message)
     }
 
-    private fun publish(status: String, data: JSONObject? = null, message: String? = null) {
+    private fun publish(
+        status: String,
+        data: JSONObject? = null,
+        message: String? = null,
+        readyCooldownSeconds: Int = 0,
+    ) {
+        val cooldownSeconds = when (status) {
+            "active" -> data?.optInt("cooldownSeconds") ?: 0
+            "ready", "ended" -> readyCooldownSeconds
+            else -> 0
+        }
         val state = mapOf(
             "status" to status,
             "prefix" to if (status == "active" || status == "ended") prefix else "",
             "suffix" to if (status == "active") (data?.optString("suffix") ?: "") else "",
             "remainingUses" to if (status == "active") data?.optInt("remainingUses", -1)?.takeIf { it >= 0 } else null,
             "validityText" to if (status == "active") (data?.opt("validityText") as? String) else null,
-            "cooldownSeconds" to if (status == "active") (data?.optInt("cooldownSeconds") ?: 0) else 0,
+            "cooldownSeconds" to cooldownSeconds,
             "message" to message,
         )
         last = state
@@ -608,6 +694,24 @@ internal class WaterCodeWebEngine(
                     "active" -> if (goal != "end" && goal != "reacquire") {
                         return@evaluateJavascript finish("active", data)
                     }
+                }
+                val inDetailPage = data.optBoolean("inDetail") ||
+                    (!data.optBoolean("hasEntryBtn") && status in setOf("waiting", "ready", "ended"))
+                if (goal == "acquire" &&
+                    status in setOf("waiting", "ready", "ended") &&
+                    action.count == 0 &&
+                    !data.optBoolean("hasAcquireBtn") &&
+                    !data.optBoolean("hasEntryBtn") &&
+                    inDetailPage &&
+                    !acquireSoftResetUsed
+                ) {
+                    if (acquireMissingBtnSince == 0L) {
+                        acquireMissingBtnSince = now
+                    } else if (now - acquireMissingBtnSince >= ACQUIRE_SOFT_RESET_DELAY_MS) {
+                        if (triggerAcquireSoftReset()) return@evaluateJavascript
+                    }
+                } else {
+                    acquireMissingBtnSince = 0L
                 }
             }
             if (ticket == revision) handler.postDelayed(poll, 350)

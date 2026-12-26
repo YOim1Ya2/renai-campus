@@ -119,6 +119,7 @@ class _WaterCodePageState extends State<WaterCodePage> {
   Timer? _toastTimer;
   Timer? _actionTimer;
   Timer? _cooldownTimer;
+  String? _pendingAction;
   int _seconds = 0;
   String? _toast;
   bool _menu = false;
@@ -146,16 +147,28 @@ class _WaterCodePageState extends State<WaterCodePage> {
     if (!mounted) return;
     _actionTimer?.cancel();
     _cooldownTimer?.cancel();
+    final endedJustNow =
+        (_pendingAction == 'end' || _state.status == WaterStatus.active) &&
+        (state.status == WaterStatus.ready ||
+            state.status == WaterStatus.ended);
+    final cooldown = endedJustNow
+        ? (state.cooldownSeconds > 3 ? state.cooldownSeconds : 3)
+        : state.cooldownSeconds;
     setState(() {
       _actionTimer = null;
+      _pendingAction = null;
       _state = state;
-      _seconds = state.cooldownSeconds;
+      _seconds = cooldown;
     });
     // The native poll stops as soon as the code is available.
     if (_seconds > 0) {
       _cooldownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+        if (!mounted) {
+          timer.cancel();
+          return;
+        }
         setState(() => _seconds--);
-        if (_seconds == 0) timer.cancel();
+        if (_seconds <= 0) timer.cancel();
       });
     }
   }
@@ -170,7 +183,9 @@ class _WaterCodePageState extends State<WaterCodePage> {
 
   Future<void> _act(String action) async {
     if (_actionTimer != null) return;
+    if (action == 'acquire' && _seconds > 0) return;
     setState(() {
+      _pendingAction = action;
       _actionTimer = Timer(const Duration(seconds: 13), () {
         _receive(const WaterCodeState(WaterStatus.needManual));
       });
@@ -255,7 +270,10 @@ class _WaterCodePageState extends State<WaterCodePage> {
         );
       case WaterStatus.ready:
       case WaterStatus.ended:
-        return _button('获取用水码', busy ? null : () => _act('acquire'));
+        return _button(
+          seconds > 0 ? '获取用水码 ${seconds}s' : '获取用水码',
+          busy || seconds > 0 ? null : () => _act('acquire'),
+        );
       case WaterStatus.missingAuth:
         return _button('更换链接', _edit);
       case WaterStatus.needManual:

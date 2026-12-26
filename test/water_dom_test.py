@@ -161,6 +161,42 @@ class WaterDomTest(unittest.TestCase):
         self.assertEqual(result["status"], "ready")
         self.assertFalse(result["hasAcquireBtn"])
 
+    def test_end_then_acquire_reentry_and_reacquire_fallback(self):
+        self.page.set_content(
+            DETAIL
+            + """
+            <p>028451</p>
+            <p>剩余可用设备数：10</p>
+            <button id="endBtn">立即结束</button>
+            <div id="modalRoot"></div>
+            """
+        )
+        self.page.evaluate("""() => {
+          document.getElementById('endBtn').addEventListener('click', () => {
+            document.body.innerHTML = '<h1>我的用水码</h1><p>已结束本次用水</p>';
+          });
+        }""")
+        self.tap("end", "end")
+        self.page.get_by_text("已结束本次用水").wait_for(timeout=2000)
+        self.page.evaluate("window.__renaiEnd.time -= 1100")
+        ended = self.poll("end", allow_action=False)
+        self.assertEqual(ended["status"], "ready")
+        # Entering acquire while the post-end page lacks an acquire button reports inDetail=True & waiting
+        # so native soft-reset can reload the cached first-level entry.
+        missing = self.poll("acquire", enter=False)
+        self.assertIn(missing["status"], ("waiting", "ready"))
+        self.assertFalse(missing["hasAcquireBtn"])
+        self.assertTrue(missing["inDetail"])
+        # If the post-end page instead exposes a visible non-cooldown "重新获取" button with no active code,
+        # goal=acquire clicks it directly.
+        self.page.set_content(
+            DETAIL
+            + '<button onclick="document.body.insertAdjacentHTML(\'beforeend\', \'<p>056789</p><p>可用 6 次</p>\')">重新获取</button>'
+        )
+        self.tap("acquire", action="acquire", enter=False)
+        active = self.poll("acquire", enter=False)
+        self.assertEqual((active["status"], active["prefix"], active["suffix"]), ("active", "05", "6789"))
+
     def test_mixed_layout_and_existing_code(self):
         self.page.set_content(DETAIL + """
             <section><span>0</span><span>5</span><div>8</div><span>7</span><span>6</span><span>4</span></section>
