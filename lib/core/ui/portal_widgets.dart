@@ -69,8 +69,8 @@ class PortalPageHeader extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 12),
-          _GlassRefreshButton(
-            buttonKey: ValueKey('refresh-$title'),
+          GlassRefreshButton(
+            key: ValueKey('refresh-$title'),
             busy: state.busy,
             onTap: () {
               PaperHaptics.tap();
@@ -83,9 +83,9 @@ class PortalPageHeader extends StatelessWidget {
   }
 }
 
-class _GlassRefreshButton extends StatelessWidget {
-  const _GlassRefreshButton({
-    required this.buttonKey,
+class GlassRefreshButton extends StatelessWidget {
+  const GlassRefreshButton({
+    super.key,
     required this.busy,
     required this.onTap,
   });
@@ -93,7 +93,6 @@ class _GlassRefreshButton extends StatelessWidget {
   static const _visualSize = 40.0;
   static const _hitSize = 48.0;
 
-  final Key buttonKey;
   final bool busy;
   final VoidCallback onTap;
 
@@ -180,7 +179,6 @@ class _GlassRefreshButton extends StatelessWidget {
         label: '刷新',
         excludeSemantics: true,
         child: PaperPressable(
-          key: buttonKey,
           weight: PressWeight.light,
           borderRadius: BorderRadius.circular(_hitSize / 2),
           haptic: false,
@@ -258,22 +256,73 @@ class _GlassCircleRimPainter extends CustomPainter {
 }
 
 class NoticeBanner extends StatelessWidget {
-  const NoticeBanner({super.key, required this.text});
+  const NoticeBanner({
+    super.key,
+    required this.text,
+    this.margin = const EdgeInsets.fromLTRB(20, 4, 20, 8),
+  });
+
   final String text;
+  final EdgeInsetsGeometry margin;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    return Container(
-      margin: const EdgeInsets.fromLTRB(20, 4, 20, 8),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      decoration: BoxDecoration(color: colors.secondaryContainer, borderRadius: BorderRadius.circular(14)),
-      child: Row(
-        children: [
-          Icon(Icons.info_outline_rounded, size: 18, color: colors.onSecondaryContainer),
-          const SizedBox(width: 8),
-          Expanded(child: Text(text, style: TextStyle(color: colors.onSecondaryContainer))),
-        ],
+    final dark = colors.brightness == Brightness.dark;
+    final warm = isWarmToday(context);
+    final background = dark
+        ? colors.surfaceContainerLowest
+        : (warm
+              ? const Color(0xFFF3EFE6)
+              : Color.lerp(colors.surface, colors.onSurface, 0.04)!);
+    final borderColor = dark
+        ? const Color(0x1AFFFFFF)
+        : (warm
+              ? WarmPaper.hairline
+              : colors.outlineVariant.withValues(alpha: 0.72));
+    final iconColor = dark
+        ? const Color(0xFFE5C494)
+        : (warm ? const Color(0xFF8C5E2A) : colors.onSurfaceVariant);
+    final textColor = warm ? WarmPaper.inkSecondary : colors.onSurfaceVariant;
+
+    return Padding(
+      padding: margin,
+      child: DecoratedBox(
+        decoration: ShapeDecoration(
+          color: background,
+          shape: RoundedSuperellipseBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: BorderSide(color: borderColor, width: 0.85),
+          ),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9.5),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 1.5),
+                child: Icon(
+                  Icons.info_outline_rounded,
+                  size: 16,
+                  color: iconColor,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  text,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w500,
+                    height: 1.38,
+                    color: textColor,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -285,26 +334,120 @@ class LoginHint extends StatelessWidget {
   final String message;
 
   @override
-  Widget build(BuildContext context) => Center(
-    child: Padding(
-      padding: const EdgeInsets.all(28),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(Icons.school_outlined, size: 48, color: Theme.of(context).colorScheme.primary),
-          const SizedBox(height: 12),
-          Text(message, textAlign: TextAlign.center),
-          const SizedBox(height: 16),
-          FilledButton.icon(
-            key: const ValueKey('login-button'),
-            onPressed: () => openPortalLogin(context, state),
-            icon: const Icon(Icons.login_rounded),
-            label: const Text('登录教务'),
-          ),
-        ],
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final dark = colors.brightness == Brightness.dark;
+    final warm = isWarmToday(context);
+    final isDarkNeutral =
+        dark && HSLColor.fromColor(colors.primary).saturation < 0.15;
+
+    final badgeBg = dark
+        ? Colors.white.withValues(alpha: 0.06)
+        : (warm
+              ? WarmPaper.groove
+              : colors.surfaceContainerHighest.withValues(alpha: 0.75));
+    final badgeBorder = dark
+        ? const Color(0x16FFFFFF)
+        : (warm
+              ? WarmPaper.hairline
+              : colors.outlineVariant.withValues(alpha: 0.6));
+    final iconColor = dark
+        ? colors.onSurfaceVariant
+        : (warm ? WarmPaper.inkSecondary : colors.primary);
+    final textColor = warm ? WarmPaper.inkSecondary : colors.onSurfaceVariant;
+
+    final Color buttonBg;
+    final Color buttonFg;
+    final BorderSide buttonSide;
+    if (dark) {
+      if (isDarkNeutral) {
+        buttonBg = const Color(0xFF2B2B29);
+        buttonFg = colors.onSurface;
+        buttonSide = const BorderSide(color: Color(0x2BFFFFFF), width: 0.9);
+      } else {
+        buttonBg = Color.alphaBlend(
+          colors.primary.withValues(alpha: 0.2),
+          colors.surfaceContainerLowest,
+        );
+        buttonFg = colors.primary;
+        buttonSide = BorderSide(
+          color: colors.primary.withValues(alpha: 0.34),
+          width: 0.9,
+        );
+      }
+    } else {
+      buttonBg = warm ? WarmPaper.ink : colors.primary;
+      buttonFg = warm ? const Color(0xFFFCFBF8) : colors.onPrimary;
+      buttonSide = BorderSide.none;
+    }
+
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox.square(
+              dimension: 54,
+              child: DecoratedBox(
+                decoration: ShapeDecoration(
+                  color: badgeBg,
+                  shape: RoundedSuperellipseBorder(
+                    borderRadius: BorderRadius.circular(16),
+                    side: BorderSide(color: badgeBorder, width: 0.85),
+                  ),
+                ),
+                child: Icon(
+                  Icons.school_outlined,
+                  size: 26,
+                  color: iconColor,
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                fontSize: 14,
+                height: 1.45,
+                color: textColor,
+              ),
+            ),
+            const SizedBox(height: 18),
+            FilledButton.icon(
+              key: const ValueKey('login-button'),
+              style: FilledButton.styleFrom(
+                backgroundColor: buttonBg,
+                foregroundColor: buttonFg,
+                elevation: 0,
+                minimumSize: const Size(0, 44),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 10,
+                ),
+                shape: RoundedSuperellipseBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  side: buttonSide,
+                ),
+                textStyle: theme.textTheme.labelLarge?.copyWith(
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              onPressed: () {
+                PaperHaptics.tap();
+                openPortalLogin(context, state);
+              },
+              icon: const Icon(Icons.login_rounded, size: 18),
+              label: const Text('登录教务'),
+            ),
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class EmptyHint extends StatelessWidget {
@@ -314,20 +457,70 @@ class EmptyHint extends StatelessWidget {
   final String? detail;
 
   @override
-  Widget build(BuildContext context) => Center(
-    child: Padding(
-      padding: const EdgeInsets.all(28),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 44, color: Theme.of(context).colorScheme.outline),
-          const SizedBox(height: 10),
-          Text(title, style: Theme.of(context).textTheme.titleMedium),
-          if (detail != null) ...[const SizedBox(height: 6), Text(detail!, textAlign: TextAlign.center)],
-        ],
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final dark = colors.brightness == Brightness.dark;
+    final warm = isWarmToday(context);
+    final badgeBg = dark
+        ? Colors.white.withValues(alpha: 0.06)
+        : (warm
+              ? WarmPaper.groove
+              : colors.surfaceContainerHighest.withValues(alpha: 0.72));
+    final badgeBorder = dark
+        ? const Color(0x16FFFFFF)
+        : (warm
+              ? WarmPaper.hairline
+              : colors.outlineVariant.withValues(alpha: 0.55));
+    final titleColor = warm ? WarmPaper.ink : colors.onSurface;
+    final detailColor = warm ? WarmPaper.inkMuted : colors.onSurfaceVariant;
+
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox.square(
+              dimension: 50,
+              child: DecoratedBox(
+                decoration: ShapeDecoration(
+                  color: badgeBg,
+                  shape: RoundedSuperellipseBorder(
+                    borderRadius: BorderRadius.circular(15),
+                    side: BorderSide(color: badgeBorder, width: 0.85),
+                  ),
+                ),
+                child: Icon(icon, size: 24, color: detailColor),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontSize: 15.5,
+                fontWeight: FontWeight.w600,
+                color: titleColor,
+              ),
+            ),
+            if (detail != null && detail!.trim().isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text(
+                detail!,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  fontSize: 13,
+                  height: 1.42,
+                  color: detailColor,
+                ),
+              ),
+            ],
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 String cachedHint(DateTime? time) {
