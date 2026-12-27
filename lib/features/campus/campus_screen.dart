@@ -138,34 +138,6 @@ class CampusScreen extends StatelessWidget {
           WaterCodeAction(
             bridge: assistBridge,
             builder: (water) {
-              final waterBadge = WarmIconBadge(
-                icon: Icons.water_drop_outlined,
-                background: warm
-                    ? const Color(0xFFF4E9E1)
-                    : (dark
-                          ? const Color(0xFF33231D)
-                          : colors.primaryContainer),
-                foreground: warm
-                    ? const Color(0xFF9E5535)
-                    : (dark
-                          ? const Color(0xFFE9A587)
-                          : colors.onPrimaryContainer),
-              );
-              final waterPreview = Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 13,
-                ),
-                child: Row(
-                  children: [
-                    waterBadge,
-                    const SizedBox(width: 14),
-                    Expanded(child: Text('用水码', style: rowTitleStyle)),
-                    const SizedBox(width: 12),
-                    const WarmChevron(),
-                  ],
-                ),
-              );
               return WarmGroupedCard(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -181,11 +153,28 @@ class CampusScreen extends StatelessWidget {
                             horizontal: 16,
                             vertical: 13,
                           ),
-                          leading: waterBadge,
-                          title: Text('用水码', style: rowTitleStyle),
+                          leading: WarmIconBadge(
+                            key: water.iconKey,
+                            icon: Icons.water_drop_outlined,
+                            background: warm
+                                ? const Color(0xFFF4E9E1)
+                                : (dark
+                                      ? const Color(0xFF33231D)
+                                      : colors.primaryContainer),
+                            foreground: warm
+                                ? const Color(0xFF9E5535)
+                                : (dark
+                                      ? const Color(0xFFE9A587)
+                                      : colors.onPrimaryContainer),
+                          ),
+                          title: Text(
+                            '用水码',
+                            key: water.titleKey,
+                            style: rowTitleStyle,
+                          ),
                           trailing: const WarmChevron(),
                           onTap: () => water.launch(
-                            sourcePreview: waterPreview,
+                            sourceTitleFontSize: 15.5,
                             sourceRadius: 22.0,
                             sourceSurfaceColor: warm
                                 ? const Color(0xFFFCFBF8)

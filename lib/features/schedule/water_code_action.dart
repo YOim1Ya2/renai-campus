@@ -6,6 +6,7 @@ import '../../core/platform/assist_bridge.dart';
 import '../../core/ui/actions.dart';
 import '../../core/ui/assist_settings.dart';
 import '../../core/ui/warm_glass_sheet.dart';
+import '../../core/ui/warm_morph_card_dialog.dart';
 import '../water/water_code_page.dart';
 
 enum _Choice { accessibility, details, direct }
@@ -13,6 +14,8 @@ enum _Choice { accessibility, details, direct }
 class WaterCodeTrigger {
   const WaterCodeTrigger({
     required this.sourceKey,
+    required this.iconKey,
+    required this.titleKey,
     required this.isMorphing,
     required this.launch,
   });
@@ -21,13 +24,21 @@ class WaterCodeTrigger {
   /// water-code dialog so its screen rect can be captured on tap.
   final GlobalKey sourceKey;
 
+  /// Attach to the `38x38` water-drop badge inside the source tile so the
+  /// shared GPU icon hero launches from the exact badge rect.
+  final GlobalKey iconKey;
+
+  /// Attach to the `'用水码'` title text inside the source tile so the shared
+  /// GPU title hero launches from the exact text rect.
+  final GlobalKey titleKey;
+
   /// True while the Container Transform modal route is open or animating out.
   final bool isMorphing;
 
-  /// Launches the water-code flow, optionally supplying a visual snapshot of
-  /// the source card/row for the Container Transform crossfade.
+  /// Launches the water-code flow with source card surface tokens and source
+  /// title font size for the shared header Container Transform.
   final void Function({
-    Widget? sourcePreview,
+    double sourceTitleFontSize,
     double sourceRadius,
     Color? sourceSurfaceColor,
     BorderSide? sourceBorderSide,
@@ -47,6 +58,8 @@ class WaterCodeAction extends StatefulWidget {
 class _WaterCodeActionState extends State<WaterCodeAction>
     with WidgetsBindingObserver {
   final GlobalKey _sourceKey = GlobalKey();
+  final GlobalKey _iconKey = GlobalKey();
+  final GlobalKey _titleKey = GlobalKey();
   int _activeMorphs = 0;
   bool _busy = false;
   bool _settings = false;
@@ -154,16 +167,8 @@ class _WaterCodeActionState extends State<WaterCodeAction>
     });
   }
 
-  Rect? _captureSourceRect() {
-    final renderObject = _sourceKey.currentContext?.findRenderObject();
-    if (renderObject is! RenderBox || !renderObject.hasSize) return null;
-    final rect = renderObject.localToGlobal(Offset.zero) & renderObject.size;
-    if (!rect.isFinite || rect.width <= 1.0 || rect.height <= 1.0) return null;
-    return rect;
-  }
-
   Future<void> _launch({
-    Widget? sourcePreview,
+    double sourceTitleFontSize = 15.0,
     double sourceRadius = 22.0,
     Color? sourceSurfaceColor,
     BorderSide? sourceBorderSide,
@@ -174,13 +179,17 @@ class _WaterCodeActionState extends State<WaterCodeAction>
     _stopPolling();
     _task = null;
     _settings = false;
-    final sourceRect = _captureSourceRect();
+    final sourceRect = WarmMorphSource.rectForKey(_sourceKey);
+    final sourceIconRect = WarmMorphSource.rectForKey(_iconKey);
+    final sourceTitleRect = WarmMorphSource.rectForKey(_titleKey);
     final origin = sourceRect == null
         ? null
-        : WaterCodeMorphOrigin(
+        : WarmMorphSource(
             sourceRect: sourceRect,
+            sourceIconRect: sourceIconRect,
+            sourceTitleRect: sourceTitleRect,
+            sourceTitleFontSize: sourceTitleFontSize,
             sourceRadius: sourceRadius,
-            sourcePreview: sourcePreview,
             sourceSurfaceColor: sourceSurfaceColor,
             sourceBorderSide: sourceBorderSide,
             sourceShadow: sourceShadow,
@@ -367,6 +376,8 @@ class _WaterCodeActionState extends State<WaterCodeAction>
   Widget build(BuildContext context) => widget.builder(
     WaterCodeTrigger(
       sourceKey: _sourceKey,
+      iconKey: _iconKey,
+      titleKey: _titleKey,
       isMorphing: _activeMorphs > 0,
       launch: _launch,
     ),

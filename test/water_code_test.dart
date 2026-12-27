@@ -7,6 +7,7 @@ import 'package:renai_campus/app.dart';
 import 'package:renai_campus/core/app_state.dart';
 import 'package:renai_campus/core/platform/external_app_launcher.dart';
 import 'package:renai_campus/core/ui/warm_glass_sheet.dart';
+import 'package:renai_campus/core/ui/warm_morph_card_dialog.dart';
 import 'package:renai_campus/features/water/water_code.dart';
 import 'package:renai_campus/features/water/water_code_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -716,17 +717,38 @@ void main() {
       expect(morphFinder, findsOneWidget);
 
       // Mid-flight (~120ms): morph rect is strictly between source and target,
-      // while WaterCodeEntrySheet stays at full target width (zero reflow).
+      // shared GPU icon+title hero is active while real header holds layout at
+      // opacity 0, and WaterCodeEntrySheet stays at full target width (zero reflow).
       await t.pump(const Duration(milliseconds: 120));
       expect(t.widget<Opacity>(sourceOpacityFinder).opacity, 0.0);
       final midRect = t.getRect(morphFinder);
       expect(midRect.width, greaterThan(sourceRect.width));
       expect(midRect.width, lessThan(350.0));
       expect(t.getSize(find.byType(WaterCodeEntrySheet)).width, closeTo(350.0, 0.5));
+      expect(find.byKey(const ValueKey('warm-morph-shared-icon')), findsOneWidget);
+      expect(find.byKey(const ValueKey('warm-morph-shared-title')), findsOneWidget);
+      final realHeaderOpacity = find
+          .descendant(
+            of: find.byType(WarmMorphHeaderSlot),
+            matching: find.byType(Opacity),
+          )
+          .first;
+      expect(t.widget<Opacity>(realHeaderOpacity).opacity, 0.0);
 
-      // Settled open state: golden upper-center position with 20dp side margins.
+      // Settled open state: golden upper-center position with 20dp side margins,
+      // shared hero hands off cleanly to real [30x30 icon] + "用水码" header.
       await t.pumpAndSettle();
       expect(t.widget<Opacity>(sourceOpacityFinder).opacity, 0.0);
+      expect(find.byKey(const ValueKey('warm-morph-shared-icon')), findsNothing);
+      expect(find.byKey(const ValueKey('warm-morph-shared-title')), findsNothing);
+      expect(t.widget<Opacity>(realHeaderOpacity).opacity, 1.0);
+      expect(
+        find.descendant(
+          of: find.byType(WarmMorphHeaderSlot),
+          matching: find.byIcon(Icons.water_drop_outlined),
+        ),
+        findsOneWidget,
+      );
       final settledRect = t.getRect(morphFinder);
       expect(settledRect.left, closeTo(20.0, 0.5));
       expect(settledRect.right, closeTo(370.0, 0.5));
@@ -736,11 +758,22 @@ void main() {
       );
       expect(settledRect.top, closeTo(expectedTop, 1.0));
 
-      // Dismiss by tapping scrim below the card: source remains hidden during close.
+      // Dismiss by tapping scrim below the card:
+      // At 125ms into the 270ms close (rawT ≈ 0.54 <= 0.55), body opacity has
+      // already hit 0.0 (zero edge text clipping) while shared hero flies back.
       await t.tapAt(const Offset(195, 760));
       await t.pump();
-      await t.pump(const Duration(milliseconds: 120));
+      await t.pump(const Duration(milliseconds: 125));
       expect(t.widget<Opacity>(sourceOpacityFinder).opacity, 0.0);
+      expect(find.byKey(const ValueKey('warm-morph-shared-icon')), findsOneWidget);
+      expect(find.byKey(const ValueKey('warm-morph-shared-title')), findsOneWidget);
+      final bodyOpacityFinder = find
+          .descendant(
+            of: find.byType(WarmMorphBodySlot),
+            matching: find.byType(Opacity),
+          )
+          .first;
+      expect(t.widget<Opacity>(bodyOpacityFinder).opacity, 0.0);
 
       // After reverse animation finishes, source tile cleanly takes over.
       await t.pumpAndSettle();

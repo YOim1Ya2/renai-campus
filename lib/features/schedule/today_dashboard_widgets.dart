@@ -592,8 +592,10 @@ class _CampusGrid extends StatelessWidget {
           int background,
           int foreground,
           int darkBackground,
-          int darkForeground,
-        ) {
+          int darkForeground, {
+          GlobalKey? iconKey,
+          GlobalKey? titleKey,
+        }) {
           final painter = TextPainter(
             text: TextSpan(text: title, style: style),
             textDirection: Directionality.of(context),
@@ -608,6 +610,7 @@ class _CampusGrid extends StatelessWidget {
               ? Color(foreground)
               : (dark ? Color(darkForeground) : colors.onPrimaryContainer);
           final badge = SizedBox.square(
+            key: iconKey,
             dimension: 38,
             child: DecoratedBox(
               decoration: ShapeDecoration(
@@ -626,7 +629,7 @@ class _CampusGrid extends StatelessWidget {
               ),
             ),
           );
-          final label = Text(title, style: style);
+          final label = Text(title, key: titleKey, style: style);
           final stack =
               width <
               16 + 38 + 6 + 2 * MediaQuery.textScalerOf(context).scale(15);
@@ -647,7 +650,10 @@ class _CampusGrid extends StatelessWidget {
                       SizedBox(width: compact ? 6 : 11),
                       Expanded(
                         child: available >= 16 + 6
-                            ? label
+                            ? Align(
+                                alignment: Alignment.centerLeft,
+                                child: label,
+                              )
                             : Align(
                                 alignment: Alignment.centerLeft,
                                 widthFactor: 1,
@@ -690,13 +696,15 @@ class _CampusGrid extends StatelessWidget {
           );
         }
 
-        final waterPreview = tileContent(
+        final waterContent = tileContent(
           '用水码',
           Icons.water_drop_outlined,
           0xFFF4E9E1,
           0xFF9E5535,
           0xFF33231D,
           0xFFE9A587,
+          iconKey: water.iconKey,
+          titleKey: water.titleKey,
         );
         final waterSurfaceColor = warm
             ? const Color(0xFFFAF8F3)
@@ -731,13 +739,13 @@ class _CampusGrid extends StatelessWidget {
               compact: true,
               tapKey: const ValueKey('today-water-code'),
               onTap: () => water.launch(
-                sourcePreview: waterPreview,
+                sourceTitleFontSize: 15.0,
                 sourceRadius: 22.0,
                 sourceSurfaceColor: waterSurfaceColor,
                 sourceBorderSide: waterBorderSide,
                 sourceShadow: waterShadow,
               ),
-              child: waterPreview,
+              child: waterContent,
             ),
           ),
         );

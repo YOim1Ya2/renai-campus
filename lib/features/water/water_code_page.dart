@@ -1,17 +1,18 @@
 import 'dart:async';
-import 'dart:math' show Random, max, min;
-import 'dart:ui' show ImageFilter, lerpDouble;
+import 'dart:math' show Random;
+import 'dart:ui' show ImageFilter;
 
 // This project uses the SDK Material library and has no material_ui dependency.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/platform/assist_bridge.dart';
 import '../../core/platform/external_app_launcher.dart';
+import '../../core/ui/portal_widgets.dart';
 import '../../core/ui/reduced_glass.dart';
 import '../../core/ui/warm_glass_sheet.dart';
+import '../../core/ui/warm_morph_card_dialog.dart';
 import 'water_code.dart';
 
 part 'water_code_entry_sheet.dart';
@@ -165,7 +166,7 @@ Future<bool> _launchCampus() async =>
 /// Returns false only when the host predates the WebView module.
 Future<bool> openWaterCode(
   BuildContext context, {
-  WaterCodeMorphOrigin? origin,
+  WarmMorphSource? origin,
 }) async {
   String? saved;
   try {
