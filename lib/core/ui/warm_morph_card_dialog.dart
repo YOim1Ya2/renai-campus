@@ -233,6 +233,46 @@ class WarmMorphBodySlot extends StatelessWidget {
   }
 }
 
+/// Creates the [PopupRoute] backing [showWarmMorphCardDialog] for callers that
+/// need direct route lifecycle control (such as immediate animation-free
+/// removal when handing off to a native Activity).
+PopupRoute<T> createWarmMorphCardRoute<T>({
+  required BuildContext context,
+  required WidgetBuilder builder,
+  required String barrierLabel,
+  required String semanticLabel,
+  WarmMorphSource? source,
+  WarmMorphSharedHeader? sharedHeader,
+  WarmMorphPlacement initialPlacement = WarmMorphPlacement.keyboardSafe,
+  ValueListenable<WarmMorphPlacement>? placementListenable,
+  WidgetBuilder? backgroundBuilder,
+  Widget Function(BuildContext context, Rect cardRect)? overlayBuilder,
+  double maxWidth = 400.0,
+  double horizontalMargin = 20.0,
+  double estimatedHeight = 344.0,
+  Key? containerKey,
+  Widget Function(Widget child)? mediaQueryWrapper,
+}) {
+  final reduced = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+  return _WarmMorphCardRoute<T>(
+    builder: builder,
+    barrierLabelText: barrierLabel,
+    semanticLabel: semanticLabel,
+    disableMotion: reduced,
+    source: source,
+    sharedHeader: sharedHeader,
+    initialPlacement: initialPlacement,
+    placementListenable: placementListenable,
+    backgroundBuilder: backgroundBuilder,
+    overlayBuilder: overlayBuilder,
+    maxWidth: maxWidth,
+    horizontalMargin: horizontalMargin,
+    estimatedHeight: estimatedHeight,
+    containerKey: containerKey,
+    mediaQueryWrapper: mediaQueryWrapper,
+  );
+}
+
 /// Opens a floating warm-surface modal card using a source-anchored Container
 /// Transform (with optional shared GPU icon+title hero), falling back cleanly
 /// to a centered subtle scale/fade when [source] is absent or reduced motion is
@@ -255,13 +295,12 @@ Future<T?> showWarmMorphCardDialog<T>({
   Widget Function(Widget child)? mediaQueryWrapper,
   bool useRootNavigator = true,
 }) {
-  final reduced = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
   return Navigator.of(context, rootNavigator: useRootNavigator).push<T>(
-    _WarmMorphCardRoute<T>(
+    createWarmMorphCardRoute<T>(
+      context: context,
       builder: builder,
-      barrierLabelText: barrierLabel,
+      barrierLabel: barrierLabel,
       semanticLabel: semanticLabel,
-      disableMotion: reduced,
       source: source,
       sharedHeader: sharedHeader,
       initialPlacement: initialPlacement,

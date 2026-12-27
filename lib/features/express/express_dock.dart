@@ -1,16 +1,169 @@
+import 'dart:async';
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
-import 'package:flutter/gestures.dart'
-    show DeviceGestureSettings, DragStartBehavior;
 import 'package:flutter/material.dart';
 
 import '../../core/platform/express_module_bridge.dart';
 import '../../core/ui/dot_matrix_loader.dart';
 import '../../core/ui/paper_haptics.dart';
 import '../../core/ui/paper_pressable.dart';
+import '../../core/ui/portal_widgets.dart';
+import '../../core/ui/reduced_glass.dart';
 import '../../core/ui/warm_glass_sheet.dart';
+import '../../core/ui/warm_morph_card_dialog.dart';
 import '../../theme/palette.dart';
 
+export '../../core/ui/warm_morph_card_dialog.dart' show WarmMorphSource;
+
 part 'express_panel.dart';
+
+typedef ExpressOpenCallback = Future<void> Function(WarmMorphSource? source);
+
+/// Isolated source-card anchor and morph visibility handle for an express
+/// entry tile/row (e.g. Today's `today-express` or Campus's `campus-express`).
+class ExpressTrigger {
+  const ExpressTrigger({
+    required this.sourceKey,
+    required this.iconKey,
+    required this.titleKey,
+    required this.isMorphing,
+    required this.launch,
+  });
+
+  final GlobalKey sourceKey;
+  final GlobalKey iconKey;
+  final GlobalKey titleKey;
+  final bool isMorphing;
+
+  final void Function({
+    double sourceTitleFontSize,
+    double sourceRadius,
+    Color? sourceSurfaceColor,
+    BorderSide? sourceBorderSide,
+    BoxShadow? sourceShadow,
+  })
+  launch;
+}
+
+/// Manages per-entry [WarmMorphSource] capture and hidden-state lifecycle with
+/// triple protection (token set + `whenComplete` cleanup + `resumed` fallback)
+/// so cross-Activity native transitions can never leave a source tile stuck
+/// invisible.
+class ExpressAction extends StatefulWidget {
+  const ExpressAction({
+    super.key,
+    this.onOpen,
+    required this.builder,
+  });
+
+  final ExpressOpenCallback? onOpen;
+  final Widget Function(ExpressTrigger trigger) builder;
+
+  @override
+  State<ExpressAction> createState() => _ExpressActionState();
+}
+
+class _ExpressActionState extends State<ExpressAction>
+    with WidgetsBindingObserver {
+  final GlobalKey _sourceKey = GlobalKey();
+  final GlobalKey _iconKey = GlobalKey();
+  final GlobalKey _titleKey = GlobalKey();
+  final Set<Object> _activeTokens = <Object>{};
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _activeTokens.clear();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed &&
+        _activeTokens.isNotEmpty &&
+        !ExpressDockState.hasActivePanel &&
+        mounted) {
+      setState(() => _activeTokens.clear());
+    }
+  }
+
+  void _releaseToken(Object token) {
+    if (!mounted) {
+      _activeTokens.remove(token);
+      return;
+    }
+    if (_activeTokens.remove(token)) {
+      setState(() {});
+    }
+  }
+
+  void _launch({
+    double sourceTitleFontSize = 15.0,
+    double sourceRadius = 22.0,
+    Color? sourceSurfaceColor,
+    BorderSide? sourceBorderSide,
+    BoxShadow? sourceShadow,
+  }) {
+    final token = Object();
+    final sourceRect = WarmMorphSource.rectForKey(_sourceKey);
+    final sourceIconRect = WarmMorphSource.rectForKey(_iconKey);
+    final sourceTitleRect = WarmMorphSource.rectForKey(_titleKey);
+    final origin = sourceRect == null
+        ? null
+        : WarmMorphSource(
+            sourceRect: sourceRect,
+            sourceIconRect: sourceIconRect,
+            sourceTitleRect: sourceTitleRect,
+            sourceTitleFontSize: sourceTitleFontSize,
+            sourceRadius: sourceRadius,
+            sourceSurfaceColor: sourceSurfaceColor,
+            sourceBorderSide: sourceBorderSide,
+            sourceShadow: sourceShadow,
+            onMorphingChanged: (active) {
+              if (!mounted) {
+                if (!active) _activeTokens.remove(token);
+                return;
+              }
+              if (active) {
+                if (_activeTokens.add(token)) setState(() {});
+              } else {
+                _releaseToken(token);
+              }
+            },
+          );
+
+    final openCallback = widget.onOpen;
+    final Future<void>? future = openCallback != null
+        ? openCallback(origin)
+        : context
+              .findAncestorStateOfType<ExpressDockState>()
+              ?.open(source: origin);
+
+    if (future != null) {
+      unawaited(future.whenComplete(() => _releaseToken(token)));
+    } else {
+      _releaseToken(token);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(
+    ExpressTrigger(
+      sourceKey: _sourceKey,
+      iconKey: _iconKey,
+      titleKey: _titleKey,
+      isMorphing: _activeTokens.isNotEmpty,
+      launch: _launch,
+    ),
+  );
+}
 
 /// The host outlives the popup, including while a native launch is pending.
 class ExpressDock extends StatefulWidget {
@@ -28,48 +181,79 @@ class ExpressDock extends StatefulWidget {
 }
 
 class ExpressDockState extends State<ExpressDock> {
-  final _pending = ValueNotifier<_Destination?>(null);
-  RawDialogRoute<void>? _panel;
+  static int _activePanelCount = 0;
 
-  Future<void> open() async {
+  /// True while any [ExpressDock] has an active floating card route mounted.
+  static bool get hasActivePanel => _activePanelCount > 0;
+
+  final _pending = ValueNotifier<_Destination?>(null);
+  final _error = ValueNotifier<String?>(null);
+  PopupRoute<void>? _panel;
+  VoidCallback? _untrackCurrent;
+
+  Future<void> open({WarmMorphSource? source}) async {
     if (_panel != null || ModalRoute.isCurrentOf(context) == false) return;
-    final navigator = Navigator.of(context);
-    final reduced = MediaQuery.disableAnimationsOf(context);
-    final sheetKey = GlobalKey();
-    late final RawDialogRoute<void> route;
-    route = _ExpressDialogRoute<void>(
-      requestFocus: true,
+    final navigator = Navigator.of(context, rootNavigator: true);
+    _error.value = null;
+
+    late final PopupRoute<void> route;
+    route = createWarmMorphCardRoute<void>(
+      context: context,
       barrierLabel: '关闭取件工具',
-      barrierColor: Colors.transparent,
-      transitionDuration: reduced
-          ? Duration.zero
-          : WarmGlassTokens.enterDuration,
-      reverseDuration: reduced ? Duration.zero : WarmGlassTokens.exitDuration,
-      transitionBuilder: (_, _, _, child) => child,
-      pageBuilder: (_, animation, _) => _ExpressOverlay(
-        animation: animation,
-        sheetKey: sheetKey,
+      semanticLabel: '取件工具',
+      source: source,
+      initialPlacement: WarmMorphPlacement.centered,
+      sharedHeader: WarmMorphSharedHeader(
+        iconBuilder: _expressBadge,
+        title: '快递取件',
+        titleStyle: _expressHeaderTitleStyle(context),
+        sourceIconSize: 38.0,
+        targetIconSize: 30.0,
+        defaultSourceTitleFontSize: 15.0,
+      ),
+      estimatedHeight: 348.0,
+      containerKey: const ValueKey('express-panel'),
+      overlayBuilder: (ctx, cardRect) =>
+          _ExpressErrorOverlay(error: _error, cardRect: cardRect),
+      builder: (_) => _ExpressFloatingCard(
         pending: _pending,
-        onSelect: (context, item) => _launch(context, route, sheetKey, item),
+        onSelect: (item) => _launch(route, item, source),
       ),
     );
+
+    var tracked = true;
+    _activePanelCount++;
+    void untrack() {
+      if (!tracked) return;
+      tracked = false;
+      _activePanelCount = (_activePanelCount - 1).clamp(0, 999);
+    }
+
     _panel = route;
+    _untrackCurrent = untrack;
     navigator.push(route);
     PaperHaptics.tap();
-    // Keep the trigger locked until the reverse transition leaves the overlay.
-    await route.completed;
-    if (!mounted || _panel != route) return;
-    _panel = null;
+    try {
+      // Keep the trigger locked until the route leaves the overlay.
+      await route.completed;
+    } finally {
+      untrack();
+      if (_untrackCurrent == untrack) _untrackCurrent = null;
+      if (mounted && _panel == route) {
+        _panel = null;
+        _error.value = null;
+      }
+    }
   }
 
   Future<void> _launch(
-    BuildContext panelContext,
-    RawDialogRoute<void> route,
-    GlobalKey sheetKey,
+    PopupRoute<void> route,
     _Destination item,
+    WarmMorphSource? source,
   ) async {
     if (!mounted || _pending.value != null || !route.isCurrent) return;
     _pending.value = item;
+    _error.value = null;
     var launched = false;
     try {
       launched = await widget.bridge.openExpress(
@@ -82,36 +266,19 @@ class ExpressDockState extends State<ExpressDock> {
     } finally {
       if (mounted) _pending.value = null;
     }
-    if (!mounted ||
-        _panel != route ||
-        !route.isCurrent ||
-        !panelContext.mounted) {
+    if (!mounted || _panel != route || !route.isCurrent) {
       return;
     }
     if (launched) {
-      route.navigator!.pop();
+      // Immediately release source visibility and detach the route without
+      // running the 270ms reverse transition so MainActivity.onPause never
+      // suspends a half-closed card or leaves the source tile at opacity 0.
+      _untrackCurrent?.call();
+      _untrackCurrent = null;
+      source?.onMorphingChanged?.call(false);
+      route.navigator?.removeRoute(route);
     } else {
-      final screenHeight = MediaQuery.sizeOf(panelContext).height;
-      final safeTop = MediaQuery.paddingOf(panelContext).top;
-      final sheetBox = sheetKey.currentContext?.findRenderObject();
-      var bottomMargin = 16.0;
-      if (sheetBox is RenderBox && sheetBox.hasSize) {
-        final sheetTop = sheetBox.localToGlobal(Offset.zero).dy;
-        final maxBottom = (screenHeight - safeTop - 72.0).clamp(
-          16.0,
-          screenHeight,
-        );
-        bottomMargin = (screenHeight - sheetTop + 12.0).clamp(16.0, maxBottom);
-      }
-      ScaffoldMessenger.of(panelContext)
-        ..removeCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: const Text('快递模块暂不可用'),
-            behavior: SnackBarBehavior.floating,
-            margin: EdgeInsets.fromLTRB(16, 0, 16, bottomMargin),
-          ),
-        );
+      _error.value = '快递模块暂不可用';
     }
   }
 
@@ -119,6 +286,8 @@ class ExpressDockState extends State<ExpressDock> {
   void dispose() {
     final route = _panel;
     _panel = null;
+    _untrackCurrent?.call();
+    _untrackCurrent = null;
     if (route != null && route.isActive) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (route.isActive && (route.navigator?.mounted ?? false)) {
@@ -127,99 +296,10 @@ class ExpressDockState extends State<ExpressDock> {
       });
     }
     _pending.dispose();
+    _error.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) => RepaintBoundary(child: widget.dock);
-}
-
-class _ExpressDialogRoute<T> extends RawDialogRoute<T> {
-  _ExpressDialogRoute({
-    required super.pageBuilder,
-    required this.reverseDuration,
-    super.barrierColor,
-    super.barrierLabel,
-    super.transitionDuration,
-    super.transitionBuilder,
-    super.requestFocus,
-  });
-
-  final Duration reverseDuration;
-
-  @override
-  Duration get reverseTransitionDuration => reverseDuration;
-}
-
-class _VerticalGesture extends StatefulWidget {
-  const _VerticalGesture({
-    required this.onTrigger,
-    required this.onOffset,
-    required this.onRelease,
-    required this.child,
-  });
-  final VoidCallback onTrigger;
-  final ValueChanged<double> onOffset;
-  final VoidCallback onRelease;
-  final Widget child;
-
-  @override
-  State<_VerticalGesture> createState() => _VerticalGestureState();
-}
-
-class _VerticalGestureState extends State<_VerticalGesture> {
-  double _distance = 0;
-  bool _crossedDismiss = false;
-
-  void _update(double delta) {
-    _distance += delta;
-    if (_distance >= 48) {
-      if (!_crossedDismiss) {
-        _crossedDismiss = true;
-        PaperHaptics.tick();
-      }
-      widget.onOffset(_distance);
-    } else {
-      final offset = _distance < 0
-          ? (_distance * 0.16).clamp(-14.0, 0.0)
-          : _distance;
-      widget.onOffset(offset);
-    }
-  }
-
-  void _reset() {
-    _distance = 0;
-    _crossedDismiss = false;
-    widget.onRelease();
-  }
-
-  @override
-  Widget build(BuildContext context) => MediaQuery(
-    // Keep a short, deliberate swipe from being accepted as a tap. Only
-    // change the gesture slop inside the grips, never in the dock or list.
-    data: MediaQuery.of(context)
-        .copyWith(gestureSettings: const DeviceGestureSettings(touchSlop: 8)),
-    child: GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      excludeFromSemantics: true,
-      dragStartBehavior: DragStartBehavior.down,
-      onVerticalDragStart: (_) {
-        _distance = 0;
-        _crossedDismiss = false;
-      },
-      onVerticalDragUpdate: (event) => _update(event.delta.dy),
-      onVerticalDragEnd: (event) {
-        final velocity = event.primaryVelocity ?? 0;
-        if (_distance >= 48 || velocity >= 600) {
-          _distance = 0;
-          _crossedDismiss = false;
-          widget.onTrigger();
-        } else {
-          _reset();
-        }
-      },
-      onVerticalDragCancel: _reset,
-      child: widget.child,
-    ),
-  );
 }

@@ -174,7 +174,8 @@ class _HomeShellState extends State<HomeShell> {
       TimetableScreen(state: state),
       CampusScreen(
         state: state,
-        onOpenExpress: () => _express.currentState?.open(),
+        onOpenExpress: (source) =>
+            _express.currentState?.open(source: source) ?? Future<void>.value(),
       ),
       SettingsScreen(state: state),
     ];
@@ -194,6 +195,9 @@ class _HomeShellState extends State<HomeShell> {
                     state: state,
                     active: index == 0,
                     onOpen: _openTodayDestination,
+                    onOpenExpress: (source) =>
+                        _express.currentState?.open(source: source) ??
+                        Future<void>.value(),
                     onRecentExams: () {
                       if (_reminder.currentState?.openRecent() != true) {
                         _openTodayDestination(TodayDestination.exams);

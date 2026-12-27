@@ -16,6 +16,7 @@ import '../../data/tjrac_api.dart';
 import '../../data/tjrac_models.dart';
 import '../../theme/palette.dart';
 import '../campus/yixiaoyuan_shortcuts.dart';
+import '../express/express_dock.dart';
 import '../water/water_code_cache.dart';
 import 'water_code_action.dart';
 
@@ -29,6 +30,7 @@ class TodayScreen extends StatefulWidget {
     required this.state,
     required this.active,
     required this.onOpen,
+    this.onOpenExpress,
     this.onRecentExams,
     this.assistBridge = const AssistBridge(),
   });
@@ -37,6 +39,7 @@ class TodayScreen extends StatefulWidget {
   final AssistBridge assistBridge;
   final bool active;
   final ValueChanged<TodayDestination> onOpen;
+  final ExpressOpenCallback? onOpenExpress;
   final VoidCallback? onRecentExams;
 
   @override
@@ -252,6 +255,7 @@ class _TodayScreenState extends State<TodayScreen> {
                           bridge: widget.assistBridge,
                           builder: (water) => _CampusGrid(
                             onOpen: widget.onOpen,
+                            onOpenExpress: widget.onOpenExpress,
                             water: water,
                           ),
                         ),

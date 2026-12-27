@@ -28,17 +28,16 @@ class _Bridge implements ExpressModuleBridge {
 
 void main() {
   const entries = [
-    ('拼多多身份码', 0, 'pdd'),
-    ('拼多多待取', 1, 'pdd'),
-    ('淘宝身份码', 0, 'taobao'),
-    ('淘宝待取', 1, 'taobao'),
-    ('全部快递', 1, null),
-    ('账号设置', 2, null),
+    ('拼多多身份码', 'express-pddCode', 0, 'pdd'),
+    ('拼多多待取', 'express-pddPickup', 1, 'pdd'),
+    ('淘宝身份码', 'express-taobaoCode', 0, 'taobao'),
+    ('淘宝待取', 'express-taobaoPickup', 1, 'taobao'),
+    ('全部快递', 'express-all', 1, null),
+    ('账号设置', 'express-settings', 2, null),
   ];
   final trigger = find.byKey(const ValueKey('today-express'));
   final anchor = GlobalKey<ExpressDockState>();
   final panel = find.byKey(const ValueKey('express-panel'));
-  final drag = find.byKey(const ValueKey('express-drag'));
   final dock = find.byType(PrismLiquidDock);
   final error = find.text('快递模块暂不可用');
   late _Bridge bridge;
@@ -101,10 +100,33 @@ void main() {
               extendBody: true,
               body: Column(
                 children: [
-                  TextButton(
-                    key: const ValueKey('today-express'),
-                    onPressed: () => anchor.currentState?.open(),
-                    child: const Text('快递取件'),
+                  ExpressAction(
+                    onOpen: (source) =>
+                        anchor.currentState?.open(source: source) ??
+                        Future<void>.value(),
+                    builder: (express) => Opacity(
+                      key: const ValueKey('today-express-opacity'),
+                      opacity: express.isMorphing ? 0.0 : 1.0,
+                      child: KeyedSubtree(
+                        key: express.sourceKey,
+                        child: TextButton(
+                          key: const ValueKey('today-express'),
+                          onPressed: () => express.launch(),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              SizedBox.square(
+                                key: express.iconKey,
+                                dimension: 38,
+                                child: const Icon(Icons.inventory_2_outlined),
+                              ),
+                              const SizedBox(width: 8),
+                              Text('快递取件', key: express.titleKey),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
                   Expanded(
                     child: ListView.builder(
@@ -165,23 +187,24 @@ void main() {
     expect(panel, findsOneWidget);
   }
 
-  void checkAnchor(WidgetTester t) {
+  void checkCentered(WidgetTester t) {
     final screen = t.view.physicalSize / t.view.devicePixelRatio;
-    expect(t.getBottomLeft(panel).dy, closeTo(screen.height, 0.01));
-    expect(t.getTopLeft(panel).dx, closeTo(0, 0.01));
-    expect(t.getTopRight(panel).dx, closeTo(screen.width, 0.01));
-    expect(
-      t.getBottomLeft(panel).dy,
-      greaterThanOrEqualTo(t.getBottomLeft(dock).dy),
-    );
+    final rect = t.getRect(panel);
+    expect(rect.center.dx, closeTo(screen.width / 2, 1.0));
+    expect(rect.left, greaterThanOrEqualTo(19.5));
+    expect(rect.right, lessThanOrEqualTo(screen.width - 19.5));
+    expect(rect.width, lessThanOrEqualTo(400.5));
+    expect(rect.top, greaterThanOrEqualTo(0));
+    expect(rect.bottom, lessThanOrEqualTo(screen.height));
   }
 
   testWidgets(
-    'two by two, one glass layer, focus, single haptic and no tap-through',
+    'centered morph card, pure header, 2x2+2 keys, single haptic and no tap-through',
     (t) async {
       await render(t);
       final dockTop = t.getTopLeft(dock);
       expect(find.byKey(const ValueKey('express-handle')), findsNothing);
+      expect(find.byKey(const ValueKey('express-drag')), findsNothing);
       expect(t.getTopLeft(find.byType(ExpressDock)), dockTop);
       final spot = t.getCenter(trigger);
       await t.tapAt(spot);
@@ -190,20 +213,30 @@ void main() {
       expect(haptics, 1);
       expect(trigger.hitTestable(), findsNothing);
       expect(panel, findsOneWidget);
+      expect(
+        t.widget<Opacity>(find.byKey(const ValueKey('today-express-opacity')))
+            .opacity,
+        0.0,
+      );
       expect(t.getTopLeft(dock), dockTop);
-      checkAnchor(t);
+      checkCentered(t);
+      // WarmMorphCardDialog uses skipBlur: true backdrop and a pure no-close header.
       expect(
         find.descendant(of: panel, matching: find.byType(BackdropFilter)),
-        findsOneWidget,
+        findsNothing,
       );
-      expect(
-        find.descendant(of: panel, matching: find.byType(WarmGlassDragHandle)),
-        findsOneWidget,
-      );
+      expect(find.byType(WarmGlassDragHandle), findsNothing);
+      expect(find.byKey(const ValueKey('express-drag')), findsNothing);
+      expect(find.byIcon(Icons.close_rounded), findsNothing);
       expect(find.byType(WarmGlassBackdrop), findsOneWidget);
+      expect(
+        find.descendant(of: panel, matching: find.text('快递取件')),
+        findsOneWidget,
+      );
       expect(find.text('快捷取件工具'), findsNothing);
       expect(find.textContaining('顺丰'), findsNothing);
-      for (final (title, _, _) in entries) {
+      for (final (title, keyName, _, _) in entries) {
+        expect(find.byKey(ValueKey(keyName)), findsOneWidget);
         expect(find.text(title).hitTestable(), findsOneWidget);
       }
       expect(
@@ -214,20 +247,22 @@ void main() {
         t.getTopLeft(find.text('拼多多身份码')).dx,
         t.getTopLeft(find.text('淘宝身份码')).dx,
       );
-      expect(
-        Focus.of(t.element(find.byIcon(Icons.close_rounded))).hasFocus,
-        isTrue,
-      );
+      // Tapping underlying dock tab dismisses via backdrop without switching tabs.
       await t.tapAt(t.getCenter(find.text('校园')));
       await t.pumpAndSettle();
       expect(panel, findsNothing);
       expect(selected, 0);
       expect(trigger.hitTestable(), findsOneWidget);
+      expect(
+        t.widget<Opacity>(find.byKey(const ValueKey('today-express-opacity')))
+            .opacity,
+        1.0,
+      );
     },
   );
 
   testWidgets(
-    'directional thresholds, backdrop, back, close button and dock drags',
+    'backdrop tap, system back and dock drags behave without interference',
     (t) async {
       await render(t);
       await t.dragFrom(t.getCenter(find.text('今日')), const Offset(176, 0));
@@ -235,38 +270,46 @@ void main() {
       expect(selected, 2);
       expect(panel, findsNothing);
       await open(t);
-      await t.timedDrag(
-        drag,
-        const Offset(0, 38),
-        const Duration(milliseconds: 600),
-      );
-      await t.pumpAndSettle();
-      expect(panel, findsOneWidget);
-      final ticksBefore = tickHaptics;
-      final jitter = await t.startGesture(t.getCenter(drag));
-      await jitter.moveBy(const Offset(0, 56));
-      await t.pump();
-      expect(tickHaptics, ticksBefore + 1);
-      await jitter.moveBy(const Offset(0, -14));
-      await t.pump();
-      await jitter.moveBy(const Offset(0, 16));
-      await t.pump();
-      expect(tickHaptics, ticksBefore + 1);
-      await jitter.up();
+      await t.tapAt(const Offset(12, 12));
       await t.pumpAndSettle();
       expect(panel, findsNothing);
-      await open(t);
-      await t.tapAt(const Offset(35, 60));
-      await t.pumpAndSettle();
       await open(t);
       await t.binding.handlePopRoute();
       await t.pumpAndSettle();
-      await open(t);
-      await t.tap(find.byTooltip('关闭取件工具'));
-      await t.pumpAndSettle();
       expect(panel, findsNothing);
-      expect(haptics, 4);
+      expect(haptics, 2);
       expect(selected, 2);
+      expect(
+        t.widget<Opacity>(find.byKey(const ValueKey('today-express-opacity')))
+            .opacity,
+        1.0,
+      );
+    },
+  );
+
+  testWidgets(
+    'native launch immediately removes card and restores source tile visibility without reverse animation',
+    (t) async {
+      await render(t);
+      await open(t);
+      expect(
+        t.widget<Opacity>(find.byKey(const ValueKey('today-express-opacity')))
+            .opacity,
+        0.0,
+      );
+      await t.tap(find.byKey(const ValueKey('express-pddCode')));
+      // Single pump (no 270ms reverse transition): card is already gone and
+      // source tile is immediately restored to opacity 1.0 before onPause.
+      await t.pump();
+      expect(bridge.calls.single, (0, 'pdd'));
+      expect(panel, findsNothing);
+      expect(ExpressDockState.hasActivePanel, isFalse);
+      expect(
+        t.widget<Opacity>(find.byKey(const ValueKey('today-express-opacity')))
+            .opacity,
+        1.0,
+      );
+      expect(trigger.hitTestable(), findsOneWidget);
     },
   );
 
@@ -283,8 +326,9 @@ void main() {
           .position;
       final offset = position.pixels;
       expect(offset, greaterThan(0));
-      for (final (title, tab, platform) in entries) {
+      for (final (title, keyName, tab, platform) in entries) {
         await open(t);
+        expect(find.byKey(ValueKey(keyName)), findsOneWidget);
         await t.tap(find.text(title));
         await t.pumpAndSettle();
         expect(bridge.calls.single, (tab, platform));
@@ -342,7 +386,7 @@ void main() {
         expect(trigger, findsOneWidget);
         await t.tap(trigger);
         await t.pump();
-        await t.pump(const Duration(milliseconds: 300));
+        await t.pump(const Duration(milliseconds: 350));
         expect(panel, findsOneWidget);
         expect(find.byType(DotMatrixLoader), findsOneWidget);
         await t.tap(find.text('淘宝待取'));
@@ -380,7 +424,7 @@ void main() {
   );
 
   testWidgets(
-    'anchor and safe margins follow rotation, split screen and dock movement',
+    'centered card and safe margins follow rotation, split screen and dock movement',
     (t) async {
       t.view.padding = const FakeViewPadding(
         left: 12,
@@ -390,10 +434,7 @@ void main() {
       );
       await render(t);
       await open(t);
-      checkAnchor(t);
-      expect(t.getTopLeft(panel).dx, 0);
-      expect(t.getTopRight(panel).dx, 390);
-      expect(t.getTopLeft(find.text('拼多多身份码')).dx, greaterThanOrEqualTo(28));
+      checkCentered(t);
       t.view.physicalSize = const Size(740, 330);
       t.view.padding = const FakeViewPadding(
         left: 40,
@@ -402,16 +443,11 @@ void main() {
         bottom: 10,
       );
       await t.pumpAndSettle();
-      checkAnchor(t);
+      checkCentered(t);
       expect(t.getTopLeft(panel).dy, greaterThanOrEqualTo(12));
-      expect(t.getTopLeft(panel).dx, 0);
-      expect(t.getTopRight(panel).dx, 740);
-      expect(t.getTopLeft(find.text('拼多多身份码')).dx, greaterThanOrEqualTo(56));
       update(() => above = 35);
       await t.pumpAndSettle();
-      checkAnchor(t);
-      expect(t.getSize(drag).height, 48);
-      final pos = t.getTopLeft(drag);
+      checkCentered(t);
       await t.drag(
         find.descendant(
           of: panel,
@@ -420,7 +456,6 @@ void main() {
         const Offset(0, -400),
       );
       await t.pumpAndSettle();
-      expect(t.getTopLeft(drag), pos);
       expect(find.text('账号设置').hitTestable(), findsOneWidget);
       await t.drag(
         find.descendant(
@@ -441,12 +476,12 @@ void main() {
       scale = 2;
       await render(t, size: const Size(290, 620));
       await open(t);
-      checkAnchor(t);
+      checkCentered(t);
       expect(
         t.getTopLeft(find.text('拼多多待取')).dy,
         greaterThan(t.getBottomLeft(find.text('拼多多身份码')).dy),
       );
-      for (final (title, _, _) in entries) {
+      for (final (title, _, _, _) in entries) {
         final label = find.text(title);
         await t.ensureVisible(label);
         await t.pumpAndSettle();
@@ -466,7 +501,7 @@ void main() {
     await t.tap(trigger);
     await t.pump();
     await t.pump();
-    checkAnchor(t);
+    checkCentered(t);
     expect(
       find.descendant(of: panel, matching: find.byType(AnimatedScale)),
       findsNothing,
@@ -510,17 +545,9 @@ void main() {
       debugDefaultTargetPlatformOverride = null;
     }
   });
-  testWidgets('a fast flick can dismiss the panel', (t) async {
-    await render(t);
-    await open(t);
-    await t.fling(drag, const Offset(0, 35), 1000);
-    await t.pumpAndSettle();
-    expect(panel, findsNothing);
-    expect(haptics, 1);
-  });
 
   testWidgets(
-    'the app shell reaches the Android channel, retry works after an exception',
+    'the app shell isolates Today and Campus sources, reaches Android channel, retries on error, and restores tile on launch',
     (t) async {
       SharedPreferences.setMockInitialValues({});
       final state = AppState(await SharedPreferences.getInstance());
@@ -533,6 +560,10 @@ void main() {
             if (calls.length == 1) throw PlatformException(code: 'unavailable');
             return true;
           });
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, null),
+      );
       t.view.devicePixelRatio = 1;
       t.view.physicalSize = const Size(390, 844);
       addTearDown(t.view.reset);
@@ -541,25 +572,51 @@ void main() {
       PaperHaptics.setStrength(HapticStrength.strong);
       haptics = 0;
       tickHaptics = 0;
+
+      // Open from Today tile: Today tile hides while morphing, Campus row stays visible.
       await open(t);
       expect(haptics, 1);
       expect(tickHaptics, 0);
-      checkAnchor(t);
+      checkCentered(t);
+      final todayOpacity = t.widget<Opacity>(
+        find.ancestor(of: trigger, matching: find.byType(Opacity)).first,
+      );
+      expect(todayOpacity.opacity, 0.0);
+      final campusExpress = find.byKey(
+        const ValueKey('campus-express'),
+        skipOffstage: false,
+      );
+      final campusOpacity = t.widget<Opacity>(
+        find
+            .ancestor(
+              of: campusExpress,
+              matching: find.byType(Opacity, skipOffstage: false),
+            )
+            .first,
+      );
+      expect(campusOpacity.opacity, 1.0);
+
+      // Failure keeps card open with floating error message; retry launches & detaches immediately.
       await t.tap(find.text('淘宝待取'));
       await t.pumpAndSettle();
-      expect(error, findsOneWidget);
+      expect(error.hitTestable(), findsOneWidget);
       await t.tap(find.text('全部快递'));
-      await t.pumpAndSettle();
+      await t.pump();
       expect(calls.map((call) => call.arguments), [
         {'tab': 1, 'platform': 'taobao'},
         {'tab': 1, 'platform': null},
       ]);
       expect(panel, findsNothing);
+      final restoredTodayOpacity = t.widget<Opacity>(
+        find.ancestor(of: trigger, matching: find.byType(Opacity)).first,
+      );
+      expect(restoredTodayOpacity.opacity, 1.0);
       expect(find.byType(HomeShell), findsOneWidget);
       expect(t.widget<PrismLiquidDock>(dock).index, 0);
     },
   );
-  testWidgets('a collapsed split window never overflows the fixed drag area', (
+
+  testWidgets('a collapsed split window never overflows the floating card', (
     t,
   ) async {
     await render(t);
@@ -569,29 +626,8 @@ void main() {
     await t.pumpAndSettle();
     expect(t.takeException(), isNull);
     expect(panel, findsOneWidget);
-    expect(t.getTopLeft(panel).dy, greaterThanOrEqualTo(24));
-    expect(t.getBottomLeft(panel).dy, closeTo(185, 0.01));
     t.view.physicalSize = const Size(390, 800);
     await t.pumpAndSettle();
-    checkAnchor(t);
-  });
-
-  testWidgets('upward rubber-band drag keeps bottom edge flush without gap', (
-    t,
-  ) async {
-    await render(t);
-    await open(t);
-    final bottomBefore = t.getBottomLeft(panel).dy;
-    final topBefore = t.getTopLeft(panel).dy;
-    final gesture = await t.startGesture(t.getCenter(drag));
-    await gesture.moveBy(const Offset(0, -60));
-    await t.pump();
-    expect(t.getBottomLeft(panel).dy, closeTo(bottomBefore, 0.01));
-    expect(t.getTopLeft(panel).dy, lessThan(topBefore));
-    await gesture.up();
-    await t.pumpAndSettle();
-    expect(panel, findsOneWidget);
-    expect(t.getBottomLeft(panel).dy, closeTo(bottomBefore, 0.01));
-    expect(t.getTopLeft(panel).dy, closeTo(topBefore, 0.01));
+    checkCentered(t);
   });
 }

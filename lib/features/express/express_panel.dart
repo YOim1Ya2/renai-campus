@@ -14,216 +14,264 @@ enum _Destination {
   final String? platform;
 }
 
-abstract final class _Glass {
-  static const gripHeight = 48.0;
+abstract final class _CardTokens {
   static const curve = PaperPressable.curve;
-  static const cardRadius = BorderRadius.all(Radius.circular(20));
+  // Concentric with the 28pt outer WarmMorphCardDialog shell.
+  static const cardRadius = BorderRadius.all(Radius.circular(18));
   static const pillRadius = BorderRadius.all(Radius.circular(14));
-  static const lightCard = Color(0x99FCFBF8);
-  static const lightPressed = Color(0xDEFCFBF8);
-  static const darkCard = Color(0x1EFFFFFF);
-  static const darkPressed = Color(0x33FFFFFF);
+  static const lightCard = Color(0xFFFCFBF8);
+  static const lightPressed = Color(0xFFF1EDE5);
+  static const darkCard = Color(0xFF2B2B28);
+  static const darkPressed = Color(0xFF363632);
+  static const lightPillPressed = Color(0xFFE7E3DA);
   static const pressDuration = Duration(milliseconds: 100);
 }
 
-class _ExpressOverlay extends StatefulWidget {
-  const _ExpressOverlay({
-    required this.animation,
-    required this.sheetKey,
+Widget _expressBadge(BuildContext context) {
+  final theme = Theme.of(context);
+  final colors = theme.colorScheme;
+  final dark = theme.brightness == Brightness.dark;
+  final isBareDefault =
+      !dark &&
+      (colors.surface == const Color(0xFFFEF7FF) ||
+          colors.surface == Colors.white);
+  final warm = !dark && (isWarmToday(context) || isBareDefault);
+  final bg = warm
+      ? const Color(0xFFE9EEF3)
+      : (dark ? const Color(0xFF1E2733) : colors.primaryContainer);
+  final fg = warm
+      ? const Color(0xFF435B73)
+      : (dark ? const Color(0xFF95B8DE) : colors.onPrimaryContainer);
+  return SizedBox.square(
+    dimension: 38,
+    child: DecoratedBox(
+      decoration: ShapeDecoration(
+        color: bg,
+        shape: RoundedSuperellipseBorder(
+          borderRadius: BorderRadius.circular(10),
+        ),
+      ),
+      child: Center(
+        child: Icon(
+          Icons.inventory_2_outlined,
+          size: 19,
+          color: fg,
+        ),
+      ),
+    ),
+  );
+}
+
+TextStyle _expressHeaderTitleStyle(BuildContext context) {
+  final dark = Theme.of(context).brightness == Brightness.dark;
+  return TextStyle(
+    color: dark ? const Color(0xFFF5F5F5) : WarmPaper.ink,
+    fontWeight: FontWeight.w700,
+    fontSize: 21,
+    height: 1.2,
+  );
+}
+
+class _ExpressFloatingCard extends StatelessWidget {
+  const _ExpressFloatingCard({
     required this.pending,
     required this.onSelect,
   });
-  final Animation<double> animation;
-  final GlobalKey sheetKey;
+
   final ValueListenable<_Destination?> pending;
-  final void Function(BuildContext, _Destination) onSelect;
+  final ValueChanged<_Destination> onSelect;
 
-  @override
-  State<_ExpressOverlay> createState() => _ExpressOverlayState();
-}
-
-class _ExpressOverlayState extends State<_ExpressOverlay> {
-  late CurvedAnimation _progress = _createProgress();
-
-  CurvedAnimation _createProgress() => CurvedAnimation(
-    parent: widget.animation,
-    curve: WarmGlassTokens.enterCurve,
-    reverseCurve: WarmGlassTokens.exitCurve,
-  );
-
-  @override
-  void didUpdateWidget(_ExpressOverlay oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.animation != widget.animation) {
-      _progress.dispose();
-      _progress = _createProgress();
-    }
-  }
-
-  @override
-  void dispose() {
-    _progress.dispose();
-    super.dispose();
-  }
-
-  void _close() {
-    if (ModalRoute.isCurrentOf(context) == true) Navigator.of(context).pop();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final safe = MediaQuery.paddingOf(context);
-    final reduced = MediaQuery.disableAnimationsOf(context);
-    return ScaffoldMessenger(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        resizeToAvoidBottomInset: false,
-        body: Builder(
-          builder: (panelContext) {
-            final panel = _PanelSurface(
-              key: widget.sheetKey,
-              onClose: _close,
-              pending: widget.pending,
-              onSelect: (item) => widget.onSelect(panelContext, item),
-            );
-            return Stack(
-              children: [
-                Positioned.fill(
-                  child: reduced
-                      ? WarmGlassBackdrop(progress: 1.0, onTap: _close)
-                      : AnimatedBuilder(
-                          animation: _progress,
-                          builder: (_, _) => WarmGlassBackdrop(
-                            progress: _progress.value,
-                            onTap: _close,
-                          ),
-                        ),
+  Widget _buildHeader(BuildContext context, WarmMorphScope? morphScope) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 22, 24, 16),
+      child: SizedBox(
+        height: 30,
+        child: WarmMorphHeaderSlot(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              SizedBox.square(
+                key: morphScope?.headerIconKey,
+                dimension: 30,
+                child: FittedBox(
+                  fit: BoxFit.contain,
+                  child: _expressBadge(context),
                 ),
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  top: safe.top,
-                  child: Align(
-                    alignment: Alignment.bottomCenter,
-                    child: reduced
-                        ? panel
-                        : AnimatedBuilder(
-                            animation: _progress,
-                            child: panel,
-                            builder: (_, child) => FractionalTranslation(
-                              translation: Offset(
-                                0,
-                                1.0 - _progress.value.clamp(0.0, 1.0),
-                              ),
-                              child: child,
-                            ),
-                          ),
-                  ),
+              ),
+              const SizedBox(width: 10),
+              Flexible(
+                child: Text(
+                  '快递取件',
+                  key: morphScope?.headerTitleKey,
+                  style: _expressHeaderTitleStyle(context),
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.ellipsis,
                 ),
-              ],
-            );
-          },
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
-}
-
-class _PanelSurface extends StatefulWidget {
-  const _PanelSurface({
-    super.key,
-    required this.onClose,
-    required this.pending,
-    required this.onSelect,
-  });
-  final VoidCallback onClose;
-  final ValueListenable<_Destination?> pending;
-  final ValueChanged<_Destination> onSelect;
 
   @override
-  State<_PanelSurface> createState() => _PanelSurfaceState();
-}
+  Widget build(BuildContext context) {
+    final morphScope = WarmMorphScope.maybeOf(context);
+    final shouldDecorateSurface = morphScope?.decorateSurface ?? true;
 
-class _PanelSurfaceState extends State<_PanelSurface>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _rebound = AnimationController.unbounded(
-    vsync: this,
-    value: 0,
-  );
-
-  @override
-  void dispose() {
-    _rebound.dispose();
-    super.dispose();
-  }
-
-  void _setOffset(double offset) {
-    if (!mounted) return;
-    _rebound.stop();
-    _rebound.value = offset;
-  }
-
-  void _release() {
-    if (!mounted) return;
-    if (MediaQuery.disableAnimationsOf(context) || _rebound.value == 0) {
-      _rebound.value = 0;
-      return;
-    }
-    _rebound.animateTo(
-      0,
-      duration: const Duration(milliseconds: 220),
-      curve: _Glass.curve,
+    final body = SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+      child: ValueListenableBuilder<_Destination?>(
+        valueListenable: pending,
+        builder: (_, waiting, _) =>
+            _Actions(waiting: waiting, onSelect: onSelect),
+      ),
     );
+
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _buildHeader(context, morphScope),
+        Flexible(child: WarmMorphBodySlot(child: body)),
+      ],
+    );
+
+    if (!shouldDecorateSurface) {
+      return Material(type: MaterialType.transparency, child: content);
+    }
+
+    return _expressFloatingSurface(context, content);
   }
+}
+
+Widget _expressFloatingSurface(BuildContext context, Widget content) {
+  final dark = Theme.of(context).brightness == Brightness.dark;
+  final reducedGlass = ReducedGlassScope.of(context);
+  final fillColor = reducedGlass
+      ? (dark ? const Color(0xF51F1F1D) : const Color(0xF7FCFBF8))
+      : (dark
+            ? WarmGlassTokens.keyboardDarkSurface
+            : WarmGlassTokens.keyboardLightSurface);
+  final borderRadius = BorderRadius.circular(WarmGlassTokens.topRadius);
+  final baseShape = RoundedSuperellipseBorder(borderRadius: borderRadius);
+  final shape = RoundedSuperellipseBorder(
+    borderRadius: borderRadius,
+    side: BorderSide(
+      color: dark ? const Color(0x1FFFFFFF) : const Color(0xCCFFFFFF),
+      width: 0.8,
+    ),
+  );
+  return RepaintBoundary(
+    child: Material(
+      type: MaterialType.transparency,
+      child: DecoratedBox(
+        key: const ValueKey('express-panel'),
+        decoration: ShapeDecoration(
+          color: fillColor,
+          shape: shape,
+          shadows: [
+            BoxShadow(
+              color: dark ? const Color(0x4D000000) : const Color(0x1A181816),
+              blurRadius: 28,
+              offset: const Offset(0, 12),
+            ),
+          ],
+        ),
+        child: ClipPath(
+          clipper: ShapeBorderClipper(shape: baseShape),
+          child: content,
+        ),
+      ),
+    ),
+  );
+}
+
+class _ExpressErrorOverlay extends StatelessWidget {
+  const _ExpressErrorOverlay({
+    required this.error,
+    required this.cardRect,
+  });
+
+  final ValueListenable<String?> error;
+  final Rect cardRect;
 
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final safe = MediaQuery.paddingOf(context);
-    final content = SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(16 + safe.left, 0, 16 + safe.right, 4),
-      child: ValueListenableBuilder<_Destination?>(
-        valueListenable: widget.pending,
-        builder: (context, waiting, _) =>
-            _Actions(waiting: waiting, onSelect: widget.onSelect),
-      ),
-    );
+    final reducedGlass = ReducedGlassScope.of(context);
+    final screenSize = MediaQuery.sizeOf(context);
+    final viewPadding = MediaQuery.viewPaddingOf(context);
 
-    return AnimatedBuilder(
-      animation: _rebound,
-      child: content,
-      builder: (context, child) {
-        final offset = _rebound.value;
-        final pullDown = offset > 0 ? offset : 0.0;
-        final pullUpStretch = offset < 0 ? -offset : 0.0;
-        final sheet = WarmGlassSheet(
-          surfaceKey: const ValueKey('express-panel'),
-          headerKey: const ValueKey('express-drag'),
-          headerHeight: _Glass.gripHeight,
-          semanticLabel: '取件工具',
-          bottomStretch: pullUpStretch,
-          headerWrapper: (header) => _VerticalGesture(
-            onTrigger: widget.onClose,
-            onOffset: _setOffset,
-            onRelease: _release,
-            child: header,
-          ),
-          headerTrailing: Positioned(
-            right: 6 + safe.right,
-            child: IconButton(
-              autofocus: true,
-              tooltip: '关闭取件工具',
-              color: dark ? const Color(0xFFCCCCCC) : WarmPaper.inkMuted,
-              onPressed: widget.onClose,
-              icon: const Icon(Icons.close_rounded, size: 20),
-            ),
-          ),
-          child: child!,
+    return ValueListenableBuilder<String?>(
+      valueListenable: error,
+      builder: (_, text, _) {
+        if (text == null) return const SizedBox.shrink();
+        final minTop = viewPadding.top + 12.0;
+        final maxTop = math.max(
+          minTop,
+          screenSize.height - viewPadding.bottom - 52.0,
         );
-        return Transform.translate(
-          offset: Offset(0, pullDown),
-          child: sheet,
+        final preferredBelow = cardRect.bottom + 14.0;
+        final top = preferredBelow <= maxTop
+            ? preferredBelow
+            : (cardRect.top - 52.0).clamp(minTop, maxTop).toDouble();
+        final pillBg = reducedGlass
+            ? (dark ? const Color(0xF52C2C2A) : const Color(0xF01C1C1A))
+            : (dark ? const Color(0xEB2C2C2A) : const Color(0xEB22201E));
+        final pillBorder = dark
+            ? const Color(0x26FFFFFF)
+            : const Color(0x1EFFFFFF);
+        return Stack(
+          children: [
+            Positioned(
+              left: 20,
+              right: 20,
+              top: top,
+              child: Center(
+                child: Semantics(
+                  liveRegion: true,
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: DecoratedBox(
+                      decoration: ShapeDecoration(
+                        color: pillBg,
+                        shape: RoundedSuperellipseBorder(
+                          borderRadius: BorderRadius.circular(20),
+                          side: BorderSide(color: pillBorder, width: 0.8),
+                        ),
+                        shadows: [
+                          BoxShadow(
+                            color: dark
+                                ? const Color(0x52000000)
+                                : const Color(0x1F181816),
+                            blurRadius: 16,
+                            offset: const Offset(0, 4),
+                          ),
+                        ],
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 20,
+                          vertical: 10,
+                        ),
+                        child: Text(
+                          text,
+                          style: const TextStyle(
+                            fontSize: 14,
+                            color: Color(0xFFFAF8F3),
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
         );
       },
     );
@@ -336,21 +384,21 @@ class _ShortcutState extends State<_Shortcut> {
 
     final bgColor = card
         ? (dark
-              ? (pressed ? _Glass.darkPressed : _Glass.darkCard)
-              : (pressed ? _Glass.lightPressed : _Glass.lightCard))
+              ? (pressed ? _CardTokens.darkPressed : _CardTokens.darkCard)
+              : (pressed ? _CardTokens.lightPressed : _CardTokens.lightCard))
         : (dark
-              ? (pressed ? const Color(0x38FFFFFF) : const Color(0x24FFFFFF))
+              ? (pressed ? const Color(0x30FFFFFF) : const Color(0x1EFFFFFF))
               : (pressed
-                    ? WarmPaper.groove
-                    : WarmPaper.groove.withValues(alpha: 0.78)));
+                    ? _CardTokens.lightPillPressed
+                    : WarmPaper.groove.withValues(alpha: 0.85)));
     final side = card
         ? BorderSide(
-            color: dark ? const Color(0x24FFFFFF) : const Color(0xB8FFFFFF),
-            width: 0.85,
+            color: dark ? const Color(0x1EFFFFFF) : const Color(0x14181816),
+            width: 0.7,
           )
         : BorderSide(
-            color: dark ? const Color(0x1FFFFFFF) : WarmPaper.hairline,
-            width: 0.6,
+            color: dark ? const Color(0x1CFFFFFF) : WarmPaper.hairline,
+            width: 0.65,
           );
 
     final VoidCallback? onTap = widget.onTap == null
@@ -366,14 +414,14 @@ class _ShortcutState extends State<_Shortcut> {
         child: PaperPressable(
           key: ValueKey('express-${item.name}'),
           weight: PressWeight.light,
-          borderRadius: _Glass.pillRadius,
+          borderRadius: _CardTokens.pillRadius,
           haptic: false,
           onTap: onTap,
           child: Material(
             color: bgColor,
             animationDuration: Duration.zero,
-            shape: RoundedRectangleBorder(
-              borderRadius: _Glass.pillRadius,
+            shape: RoundedSuperellipseBorder(
+              borderRadius: _CardTokens.pillRadius,
               side: side,
             ),
             clipBehavior: Clip.antiAlias,
@@ -391,8 +439,8 @@ class _ShortcutState extends State<_Shortcut> {
     final button = Material(
       color: bgColor,
       animationDuration: Duration.zero,
-      shape: RoundedRectangleBorder(
-        borderRadius: _Glass.cardRadius,
+      shape: RoundedSuperellipseBorder(
+        borderRadius: _CardTokens.cardRadius,
         side: side,
       ),
       clipBehavior: Clip.antiAlias,
@@ -410,27 +458,31 @@ class _ShortcutState extends State<_Shortcut> {
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Container(
-                    width: 36,
-                    height: 36,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: badgeBg,
-                      borderRadius: BorderRadius.circular(11),
-                      border: Border.all(
-                        color: badgeFg.withValues(alpha: 0.14),
-                        width: 0.6,
+                  SizedBox.square(
+                    dimension: 36,
+                    child: DecoratedBox(
+                      decoration: ShapeDecoration(
+                        color: badgeBg,
+                        shape: RoundedSuperellipseBorder(
+                          borderRadius: BorderRadius.circular(11),
+                          side: BorderSide(
+                            color: badgeFg.withValues(alpha: 0.14),
+                            width: 0.6,
+                          ),
+                        ),
+                      ),
+                      child: Center(
+                        child: widget.loading
+                            ? spinner
+                            : Icon(
+                                item.tab == 0
+                                    ? Icons.qr_code_2_rounded
+                                    : Icons.inventory_2_outlined,
+                                color: badgeFg,
+                                size: 20,
+                              ),
                       ),
                     ),
-                    child: widget.loading
-                        ? spinner
-                        : Icon(
-                            item.tab == 0
-                                ? Icons.qr_code_2_rounded
-                                : Icons.inventory_2_outlined,
-                            color: badgeFg,
-                            size: 20,
-                          ),
                   ),
                   const Spacer(),
                   Icon(
@@ -451,8 +503,8 @@ class _ShortcutState extends State<_Shortcut> {
         ? button
         : AnimatedScale(
             scale: pressed ? 0.97 : 1,
-            duration: _Glass.pressDuration,
-            curve: _Glass.curve,
+            duration: _CardTokens.pressDuration,
+            curve: _CardTokens.curve,
             child: button,
           );
   }

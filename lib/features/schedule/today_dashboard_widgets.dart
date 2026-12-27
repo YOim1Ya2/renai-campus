@@ -568,9 +568,14 @@ class _SummaryCard extends StatelessWidget {
 }
 
 class _CampusGrid extends StatelessWidget {
-  const _CampusGrid({required this.onOpen, required this.water});
+  const _CampusGrid({
+    required this.onOpen,
+    required this.water,
+    this.onOpenExpress,
+  });
   final WaterCodeTrigger water;
   final ValueChanged<TodayDestination> onOpen;
+  final ExpressOpenCallback? onOpenExpress;
 
   @override
   Widget build(BuildContext context) {
@@ -750,6 +755,38 @@ class _CampusGrid extends StatelessWidget {
           ),
         );
 
+        final expressTile = ExpressAction(
+          onOpen: onOpenExpress ?? (_) async => onOpen(TodayDestination.express),
+          builder: (express) => Opacity(
+            opacity: express.isMorphing ? 0.0 : 1.0,
+            child: KeyedSubtree(
+              key: express.sourceKey,
+              child: TodayCard(
+                compact: true,
+                tapKey: const ValueKey('today-express'),
+                haptic: false,
+                onTap: () => express.launch(
+                  sourceTitleFontSize: 15.0,
+                  sourceRadius: 22.0,
+                  sourceSurfaceColor: waterSurfaceColor,
+                  sourceBorderSide: waterBorderSide,
+                  sourceShadow: waterShadow,
+                ),
+                child: tileContent(
+                  '快递取件',
+                  Icons.inventory_2_outlined,
+                  0xFFE9EEF3,
+                  0xFF435B73,
+                  0xFF1E2733,
+                  0xFF95B8DE,
+                  iconKey: express.iconKey,
+                  titleKey: express.titleKey,
+                ),
+              ),
+            ),
+          ),
+        );
+
         return Column(
           children: [
             _CardPair(
@@ -769,12 +806,7 @@ class _CampusGrid extends StatelessWidget {
             _CardPair(
               allowStack: false,
               left: waterTile,
-              right: tile(
-                const ValueKey('today-express'), '快递取件', Icons.inventory_2_outlined,
-                0xFFE9EEF3, 0xFF435B73, 0xFF1E2733, 0xFF95B8DE,
-                () => onOpen(TodayDestination.express),
-                haptic: false,
-              ),
+              right: expressTile,
             ),
           ],
         );
