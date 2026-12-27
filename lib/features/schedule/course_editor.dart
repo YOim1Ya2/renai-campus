@@ -35,6 +35,65 @@ class _CourseEditorState extends State<_CourseEditor> {
       : '';
   WeekFilter filter = WeekFilter.all;
   String? error;
+  final _scrollController = ScrollController();
+  final _nameFocus = FocusNode();
+  final _roomFocus = FocusNode();
+  final _teacherFocus = FocusNode();
+  final _explicitFocus = FocusNode();
+  bool _hasInputFocus = false;
+
+  @override
+  void initState() {
+    super.initState();
+    for (final node in _focusNodes) {
+      node.addListener(_onFocusChanged);
+    }
+  }
+
+  List<FocusNode> get _focusNodes => [
+    _nameFocus,
+    _roomFocus,
+    _teacherFocus,
+    _explicitFocus,
+  ];
+
+  void _onFocusChanged() {
+    final anyFocused = _focusNodes.any((n) => n.hasFocus);
+    if (anyFocused != _hasInputFocus && mounted) {
+      setState(() => _hasInputFocus = anyFocused);
+    }
+    if (!mounted) return;
+    // Gently reveal lower inputs (especially "指定周次") once after focus
+    // settles without tracking viewInsets frame-by-frame.
+    if (_explicitFocus.hasFocus) {
+      final nodeContext = _explicitFocus.context;
+      if (nodeContext != null) {
+        final reduced = MediaQuery.disableAnimationsOf(context);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || !nodeContext.mounted) return;
+          Scrollable.ensureVisible(
+            nodeContext,
+            alignment: 0.25,
+            duration: reduced
+                ? Duration.zero
+                : const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+          );
+        });
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final node in _focusNodes) {
+      node
+        ..removeListener(_onFocusChanged)
+        ..dispose();
+    }
+    _scrollController.dispose();
+    super.dispose();
+  }
 
   void _submit() {
     try {
@@ -73,24 +132,30 @@ class _CourseEditorState extends State<_CourseEditor> {
     }
   }
 
-  Widget _field(String label, String initial, ValueChanged<String> change) =>
-      Padding(
-        padding: const EdgeInsets.only(top: 10),
-        child: TextFormField(
-          key: ValueKey('field-$label'),
-          initialValue: initial,
-          onChanged: change,
-          decoration: InputDecoration(
-            labelText: label,
-            filled: true,
-            fillColor: _TtColors.of(context).paper,
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide.none,
-            ),
-          ),
+  Widget _field(
+    String label,
+    String initial,
+    ValueChanged<String> change, {
+    FocusNode? focusNode,
+  }) => Padding(
+    padding: const EdgeInsets.only(top: 10),
+    child: TextFormField(
+      key: ValueKey('field-$label'),
+      focusNode: focusNode,
+      initialValue: initial,
+      scrollPadding: const EdgeInsets.only(bottom: 12),
+      onChanged: change,
+      decoration: InputDecoration(
+        labelText: label,
+        filled: true,
+        fillColor: _TtColors.of(context).paper,
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide.none,
         ),
-      );
+      ),
+    ),
+  );
 
   Widget _pick(
     String label,
@@ -134,91 +199,148 @@ class _CourseEditorState extends State<_CourseEditor> {
   @override
   Widget build(BuildContext context) {
     final weeks = List.generate(widget.max, (i) => i + 1);
+    final usableHeight =
+        MediaQuery.sizeOf(context).height - MediaQuery.paddingOf(context).top;
+    // Keep the outer locked sheet height stable (~84% of usable height minus
+    // WarmGlassSheet's 48px drag header and 16px bottom padding).
+    final bodyHeight = (usableHeight * 0.84 - 64.0).clamp(240.0, 720.0);
     const gap = SizedBox(width: 12);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(
-          widget.label,
-          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 20),
-        ),
-        _field('课程名', name, (v) => name = v),
-        Row(
-          children: [
-            Expanded(child: _field('地点', room, (v) => room = v)),
-            gap,
-            Expanded(child: _field('教师', teacher, (v) => teacher = v)),
-          ],
-        ),
-        const SizedBox(height: 16),
-        Row(
-          children: [
-            _pick(
-              '星期',
-              day,
-              [1, 2, 3, 4, 5, 6, 7],
-              (v) => day = v,
-              format: (v) => ScheduleData.weekdayNames[v - 1],
+    return SizedBox(
+      height: bodyHeight,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Pinned title bar strictly outside SingleChildScrollView so it can
+          // never be cropped or bounced off during scrolling or IME open.
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+            child: Text(
+              widget.label,
+              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 20),
             ),
-            gap,
-            _pick('起始节', start, widget.slots, (v) => start = v),
-            gap,
-            _pick('结束节', end, widget.slots, (v) => end = v),
-          ],
-        ),
-        Row(
-          children: [
-            _pick(
-              widget.single ? '上课周' : '起始周',
-              first,
-              weeks,
-              (v) => first = v,
-            ),
-            if (!widget.single) ...[
-              gap,
-              _pick('结束周', last, weeks, (v) => last = v),
-              gap,
-              _pick(
-                '单双周',
-                filter.index,
-                [0, 1, 2],
-                (v) => filter = WeekFilter.values[v],
-                format: (v) => ['全部', '单周', '双周'][v],
+          ),
+          Expanded(
+            child: SingleChildScrollView(
+              controller: _scrollController,
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _field(
+                    '课程名',
+                    name,
+                    (v) => name = v,
+                    focusNode: _nameFocus,
+                  ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _field(
+                          '地点',
+                          room,
+                          (v) => room = v,
+                          focusNode: _roomFocus,
+                        ),
+                      ),
+                      gap,
+                      Expanded(
+                        child: _field(
+                          '教师',
+                          teacher,
+                          (v) => teacher = v,
+                          focusNode: _teacherFocus,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  Row(
+                    children: [
+                      _pick(
+                        '星期',
+                        day,
+                        [1, 2, 3, 4, 5, 6, 7],
+                        (v) => day = v,
+                        format: (v) => ScheduleData.weekdayNames[v - 1],
+                      ),
+                      gap,
+                      _pick('起始节', start, widget.slots, (v) => start = v),
+                      gap,
+                      _pick('结束节', end, widget.slots, (v) => end = v),
+                    ],
+                  ),
+                  Row(
+                    children: [
+                      _pick(
+                        widget.single ? '上课周' : '起始周',
+                        first,
+                        weeks,
+                        (v) => first = v,
+                      ),
+                      if (!widget.single) ...[
+                        gap,
+                        _pick('结束周', last, weeks, (v) => last = v),
+                        gap,
+                        _pick(
+                          '单双周',
+                          filter.index,
+                          [0, 1, 2],
+                          (v) => filter = WeekFilter.values[v],
+                          format: (v) => ['全部', '单周', '双周'][v],
+                        ),
+                      ],
+                    ],
+                  ),
+                  if (!widget.single)
+                    _field(
+                      '指定周次（可选，如 1,3,6）',
+                      explicit,
+                      (v) => explicit = v,
+                      focusNode: _explicitFocus,
+                    ),
+                  const SizedBox(height: 14),
+                  Text(
+                    '课程颜色',
+                    style: TextStyle(
+                      color: _TtColors.of(context).muted,
+                      fontSize: 12,
+                    ),
+                  ),
+                  Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      ChoiceChip(
+                        label: const Text('自动'),
+                        selected: color == null,
+                        onSelected: (_) => setState(() => color = null),
+                      ),
+                      for (final c in coursePalette)
+                        IconButton(
+                          tooltip: '颜色 ${coursePalette.indexOf(c) + 1}',
+                          onPressed: () => setState(() => color = c.stripe),
+                          icon: Icon(
+                            c.stripe == color
+                                ? Icons.check_circle
+                                : Icons.circle,
+                            color: Color(c.stripe),
+                          ),
+                        ),
+                    ],
+                  ),
+                  if (error != null)
+                    Text(error!, style: const TextStyle(color: Colors.red)),
+                  const SizedBox(height: 12),
+                  FilledButton(onPressed: _submit, child: const Text('下一步')),
+                  // Static focus-driven bottom spacer so lower fields can be
+                  // scrolled above the IME without feeding viewInsets to the
+                  // outer locked sheet frame.
+                  if (_hasInputFocus) const SizedBox(height: 280),
+                ],
               ),
-            ],
-          ],
-        ),
-        if (!widget.single)
-          _field('指定周次（可选，如 1,3,6）', explicit, (v) => explicit = v),
-        const SizedBox(height: 14),
-        Text(
-          '课程颜色',
-          style: TextStyle(color: _TtColors.of(context).muted, fontSize: 12),
-        ),
-        Wrap(
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            ChoiceChip(
-              label: const Text('自动'),
-              selected: color == null,
-              onSelected: (_) => setState(() => color = null),
             ),
-            for (final c in coursePalette)
-              IconButton(
-                tooltip: '颜色 ${coursePalette.indexOf(c) + 1}',
-                onPressed: () => setState(() => color = c.stripe),
-                icon: Icon(
-                  c.stripe == color ? Icons.check_circle : Icons.circle,
-                  color: Color(c.stripe),
-                ),
-              ),
-          ],
-        ),
-        if (error != null)
-          Text(error!, style: const TextStyle(color: Colors.red)),
-        const SizedBox(height: 12),
-        FilledButton(onPressed: _submit, child: const Text('下一步')),
-      ],
+          ),
+        ],
+      ),
     );
   }
 }

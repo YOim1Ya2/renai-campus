@@ -662,17 +662,27 @@ class _TimetableScreenState extends State<TimetableScreen> {
   }
 }
 
-Future<T?> _sheet<T>(BuildContext context, WidgetBuilder content) {
+Future<T?> _sheet<T>(
+  BuildContext context,
+  WidgetBuilder content, {
+  bool lockFrameOnKeyboard = false,
+  bool scrollable = true,
+}) {
   final tc = _TtColors.of(context);
   return showWarmGlassSheet<T>(
     context: context,
-    builder: (sheetContext) => SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
-      child: DefaultTextStyle(
+    lockFrameOnKeyboard: lockFrameOnKeyboard,
+    builder: (sheetContext) {
+      final inner = DefaultTextStyle(
         style: TextStyle(color: tc.ink, fontSize: 15, height: 1.4),
         child: content(sheetContext),
-      ),
-    ),
+      );
+      if (!scrollable) return inner;
+      return SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+        child: inner,
+      );
+    },
   );
 }
 

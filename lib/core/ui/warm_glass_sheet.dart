@@ -32,6 +32,10 @@ abstract final class WarmGlassTokens {
     end: Alignment.bottomCenter,
     colors: [Color(0xDC232321), Color(0xCC1A1A18)],
   );
+  // Plan A single-layer keyboard sheet surfaces: high-opacity warm paper /
+  // deep charcoal matching the glass palette without a second blur pass.
+  static const Color keyboardLightSurface = Color(0xF2FAF8F2);
+  static const Color keyboardDarkSurface = Color(0xF21F1F1D);
   static const LinearGradient lightRim = LinearGradient(
     begin: Alignment.topCenter,
     end: Alignment.bottomCenter,
@@ -130,6 +134,7 @@ class WarmGlassSheet extends StatelessWidget {
     this.semanticLabel,
     this.applySafeBottom = true,
     this.bottomPadding,
+    this.lockFrameOnKeyboard = false,
   });
 
   final Widget child;
@@ -145,6 +150,12 @@ class WarmGlassSheet extends StatelessWidget {
   final String? semanticLabel;
   final bool applySafeBottom;
   final double? bottomPadding;
+
+  /// Locks the sheet frame flush to the bottom edge during IME transitions
+  /// (zero keyboard translation / resize) and uses the Plan A single-layer
+  /// surface (keeps outer backdrop blur, drops the sheet's second sigma: 22
+  /// real-time blur).
+  final bool lockFrameOnKeyboard;
 
   @override
   Widget build(BuildContext context) {
@@ -176,14 +187,22 @@ class WarmGlassSheet extends StatelessWidget {
         ? headerWrapper!(rawHeader)
         : rawHeader;
 
+    final skipSheetBlur = reducedGlass || lockFrameOnKeyboard;
     final body = CustomPaint(
-      foregroundPainter: _WarmGlassRimPainter(dark: dark),
+      foregroundPainter: _WarmGlassRimPainter(
+        dark: dark,
+        topHairline: lockFrameOnKeyboard,
+      ),
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: reducedGlass
               ? (dark ? const Color(0xF51F1F1D) : const Color(0xF7FCFBF8))
+              : lockFrameOnKeyboard
+              ? (dark
+                    ? WarmGlassTokens.keyboardDarkSurface
+                    : WarmGlassTokens.keyboardLightSurface)
               : null,
-          gradient: reducedGlass
+          gradient: skipSheetBlur
               ? null
               : (dark
                     ? WarmGlassTokens.darkGradient
@@ -214,7 +233,7 @@ class WarmGlassSheet extends StatelessWidget {
       ),
       child: ClipRRect(
         borderRadius: WarmGlassTokens.borderRadius,
-        child: reducedGlass
+        child: skipSheetBlur
             ? body
             : BackdropFilter(
                 filter: ImageFilter.blur(
@@ -239,14 +258,15 @@ class WarmGlassSheet extends StatelessWidget {
 }
 
 class _WarmGlassRimPainter extends CustomPainter {
-  const _WarmGlassRimPainter({required this.dark});
+  const _WarmGlassRimPainter({required this.dark, this.topHairline = false});
   final bool dark;
+  final bool topHairline;
 
   @override
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
-    const stroke = 1.0;
-    const half = stroke / 2;
+    final stroke = topHairline ? 0.8 : 1.0;
+    final half = stroke / 2;
     final r = math.min(
       WarmGlassTokens.topRadius - half,
       math.min(size.width / 2, size.height),
@@ -280,7 +300,7 @@ class _WarmGlassRimPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_WarmGlassRimPainter oldDelegate) =>
-      oldDelegate.dark != dark;
+      oldDelegate.dark != dark || oldDelegate.topHairline != topHairline;
 }
 
 /// Presents a bottom-attached [WarmGlassSheet] using the Plan A backdrop.
@@ -294,6 +314,7 @@ Future<T?> showWarmGlassSheet<T>({
   String? semanticLabel,
   bool isDismissible = true,
   bool requestFocus = true,
+  bool lockFrameOnKeyboard = false,
 }) {
   final reduced = MediaQuery.disableAnimationsOf(context);
   return Navigator.of(context).push<T>(
@@ -309,6 +330,7 @@ Future<T?> showWarmGlassSheet<T>({
         animation: animation,
         isDismissible: isDismissible,
         semanticLabel: semanticLabel,
+        lockFrameOnKeyboard: lockFrameOnKeyboard,
         builder: builder,
       ),
     ),
@@ -342,12 +364,14 @@ class _WarmGlassSheetScaffold extends StatefulWidget {
     required this.isDismissible,
     required this.builder,
     this.semanticLabel,
+    this.lockFrameOnKeyboard = false,
   });
 
   final Animation<double> animation;
   final bool isDismissible;
   final WidgetBuilder builder;
   final String? semanticLabel;
+  final bool lockFrameOnKeyboard;
 
   @override
   State<_WarmGlassSheetScaffold> createState() =>
@@ -387,11 +411,28 @@ class _WarmGlassSheetScaffoldState extends State<_WarmGlassSheetScaffold> {
   @override
   Widget build(BuildContext context) {
     final safeTop = MediaQuery.paddingOf(context).top;
+    final safeBottom = math.max(
+      WarmGlassTokens.minBottomPadding,
+      MediaQuery.viewPaddingOf(context).bottom,
+    );
     final reduced = MediaQuery.disableAnimationsOf(context);
-    // Keep the sheet content structurally stable across IME inset changes so
-    // TextFields never unmount or lose focus, and isolate WarmGlassBackdrop
-    // from viewInsets rebuilds during keyboard animation.
     final content = RepaintBoundary(child: Builder(builder: widget.builder));
+    final slot = widget.lockFrameOnKeyboard
+        ? _RemoveBottomInsets(
+            child: _WarmGlassLockedSlot(
+              reduced: reduced,
+              progress: _progress,
+              semanticLabel: widget.semanticLabel,
+              bottomPadding: safeBottom,
+              child: content,
+            ),
+          )
+        : _WarmGlassSheetInsetSlot(
+            reduced: reduced,
+            progress: _progress,
+            semanticLabel: widget.semanticLabel,
+            child: content,
+          );
     return Material(
       type: MaterialType.transparency,
       child: Stack(
@@ -415,15 +456,65 @@ class _WarmGlassSheetScaffoldState extends State<_WarmGlassSheetScaffold> {
             right: 0,
             top: safeTop,
             bottom: 0,
-            child: _WarmGlassSheetInsetSlot(
-              reduced: reduced,
-              progress: _progress,
-              semanticLabel: widget.semanticLabel,
-              child: content,
-            ),
+            child: slot,
           ),
         ],
       ),
+    );
+  }
+}
+
+class _RemoveBottomInsets extends StatelessWidget {
+  const _RemoveBottomInsets({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => MediaQuery(
+    data: MediaQuery.of(context).removeViewInsets(removeBottom: true),
+    child: child,
+  );
+}
+
+class _WarmGlassLockedSlot extends StatelessWidget {
+  const _WarmGlassLockedSlot({
+    required this.reduced,
+    required this.progress,
+    required this.semanticLabel,
+    required this.bottomPadding,
+    required this.child,
+  });
+
+  final bool reduced;
+  final Animation<double> progress;
+  final String? semanticLabel;
+  final double bottomPadding;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final sheet = RepaintBoundary(
+      child: WarmGlassSheet(
+        semanticLabel: semanticLabel,
+        lockFrameOnKeyboard: true,
+        bottomPadding: bottomPadding,
+        child: child,
+      ),
+    );
+    return Align(
+      alignment: Alignment.bottomCenter,
+      child: reduced
+          ? sheet
+          : AnimatedBuilder(
+              animation: progress,
+              child: sheet,
+              builder: (_, built) => FractionalTranslation(
+                translation: Offset(
+                  0,
+                  1.0 - progress.value.clamp(0.0, 1.0),
+                ),
+                child: built,
+              ),
+            ),
     );
   }
 }

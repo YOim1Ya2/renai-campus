@@ -10,6 +10,7 @@ import 'package:renai_campus/core/course_edits.dart';
 import 'package:renai_campus/core/models/course.dart';
 import 'package:renai_campus/core/models/schedule_data.dart';
 import 'package:renai_campus/core/semester.dart';
+import 'package:renai_campus/core/ui/warm_glass_sheet.dart';
 import 'package:renai_campus/core/widgets/widget_data.dart';
 import 'package:renai_campus/data/tjrac_api.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -546,11 +547,42 @@ void main() {
     );
     expect(editable.widget.focusNode.hasFocus, isTrue);
 
+    final sheetBottomInitial = t.getBottomLeft(find.byType(WarmGlassSheet)).dy;
+    final titleFinder = find.text('添加课程');
+    expect(titleFinder, findsOneWidget);
+    expect(
+      find.ancestor(
+        of: titleFinder,
+        matching: find.byType(SingleChildScrollView),
+      ),
+      findsNothing,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(WarmGlassBackdrop),
+        matching: find.byType(BackdropFilter),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(WarmGlassSheet),
+        matching: find.byType(BackdropFilter),
+      ),
+      findsNothing,
+    );
+    final titleTopInitial = t.getTopLeft(titleFinder).dy;
+
     for (final bottom in [48.0, 180.0, 300.0, 0.0]) {
       t.view.viewInsets = FakeViewPadding(bottom: bottom);
       await t.pump();
       expect(t.element(fieldFinder), same(fieldElement));
       expect(editable.widget.focusNode.hasFocus, isTrue);
+      expect(
+        t.getBottomLeft(find.byType(WarmGlassSheet)).dy,
+        closeTo(sheetBottomInitial, 0.1),
+      );
+      expect(t.getTopLeft(titleFinder).dy, closeTo(titleTopInitial, 0.1));
     }
     t.view.resetViewInsets();
     await t.pumpAndSettle();

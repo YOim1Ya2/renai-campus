@@ -327,11 +327,12 @@ void main() {
       await t.pumpAndSettle();
       expect(find.byType(WaterCodeEntrySheet), findsOneWidget);
       expect(find.byType(BottomSheet), findsNothing);
-      expect(find.byType(WarmGlassSheet), findsOneWidget);
+      expect(find.byType(WarmGlassSheet), findsNothing);
+      expect(find.byType(WarmGlassDragHandle), findsNothing);
       expect(
         find.descendant(
-          of: find.byType(WarmGlassSheet),
-          matching: find.byType(WarmGlassDragHandle),
+          of: find.byType(WarmGlassBackdrop),
+          matching: find.byType(BackdropFilter),
         ),
         findsOneWidget,
       );
@@ -605,12 +606,13 @@ void main() {
     await menu(t);
     await t.tap(find.text('更换链接'));
     await t.pumpAndSettle();
-    expect(find.byType(WarmGlassSheet), findsOneWidget);
+    expect(find.byType(WarmGlassSheet), findsNothing);
+    expect(find.byType(WarmGlassDragHandle), findsNothing);
     expect(find.byType(WaterCodeEntrySheet), findsOneWidget);
     expect(t.takeException(), isNull);
   });
 
-  testWidgets('water code entry sheet keeps TextField focus across IME inset changes', (
+  testWidgets('water code entry card stays fixed with zero displacement across IME changes', (
     t,
   ) async {
     await home(t);
@@ -618,18 +620,61 @@ void main() {
     final sheetFinder = find.byType(WaterCodeEntrySheet);
     final fieldFinder = find.byType(TextField);
     expect(sheetFinder, findsOneWidget);
+    // Plan A single-layer blur: only outer WarmGlassBackdrop uses BackdropFilter.
+    expect(
+      find.descendant(
+        of: find.byType(WarmGlassBackdrop),
+        matching: find.byType(BackdropFilter),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: sheetFinder,
+        matching: find.byType(BackdropFilter),
+      ),
+      findsNothing,
+    );
+    // No drag handle on floating card; "用水码" title lives outside SingleChildScrollView.
+    expect(find.byType(WarmGlassDragHandle), findsNothing);
+    final titleFinder = find.descendant(
+      of: sheetFinder,
+      matching: find.text('用水码'),
+    );
+    expect(titleFinder, findsOneWidget);
+    expect(
+      find.ancestor(
+        of: titleFinder,
+        matching: find.byType(SingleChildScrollView),
+      ),
+      findsNothing,
+    );
+    // Tapping "粘贴" fills text without requesting focus / popping keyboard.
+    await t.tap(find.text('粘贴'));
+    await t.pump();
+    final editableBeforeFocus = t.state<EditableTextState>(
+      find.byType(EditableText),
+    );
+    expect(editableBeforeFocus.widget.controller.text, _url);
+    expect(editableBeforeFocus.widget.focusNode.hasFocus, isFalse);
+
     final sheetElement = t.element(sheetFinder);
+    final titleTopInitial = t.getTopLeft(titleFinder).dy;
+    final cardTopInitial = t.getTopLeft(sheetFinder).dy;
     await t.tap(fieldFinder);
     await t.pump();
     final editable = t.state<EditableTextState>(find.byType(EditableText));
     expect(editable.widget.focusNode.hasFocus, isTrue);
 
-    // Simulate gradual Android soft keyboard animation from 0 -> 60 -> 300 -> 0.
+    // Simulate gradual Android soft keyboard animation: zero displacement!
     for (final bottom in [60.0, 180.0, 300.0, 0.0]) {
       t.view.viewInsets = FakeViewPadding(bottom: bottom);
       await t.pump();
       expect(t.element(sheetFinder), same(sheetElement));
       expect(editable.widget.focusNode.hasFocus, isTrue);
+      expect(MediaQuery.viewInsetsOf(t.element(fieldFinder)).bottom, 0.0);
+      expect(t.getTopLeft(titleFinder).dy, closeTo(titleTopInitial, 0.1));
+      expect(t.getTopLeft(sheetFinder).dy, closeTo(cardTopInitial, 0.1));
     }
     t.view.resetViewInsets();
     await t.pumpAndSettle();

@@ -40,6 +40,8 @@ extension _CourseActions on _TimetableScreenState {
       slots: state.slots.expand((s) => s.sections).toSet().toList(),
       single: single,
     ),
+    lockFrameOnKeyboard: true,
+    scrollable: false,
   );
 
   Future<void> _manageCourses(bool add, int week) async {
