@@ -8,7 +8,9 @@ import 'package:renai_campus/core/app_state.dart';
 import 'package:renai_campus/core/models/course.dart';
 import 'package:renai_campus/core/models/schedule_data.dart';
 import 'package:renai_campus/core/ui/ascii_dither_header.dart';
+import 'package:renai_campus/core/ui/dot_matrix_loader.dart';
 import 'package:renai_campus/core/ui/prism_liquid_dock.dart';
+import 'package:renai_campus/core/ui/warm_glass_sheet.dart';
 import 'package:renai_campus/features/auth/tjrac_login_screen.dart';
 import 'package:renai_campus/features/campus/campus_screen.dart';
 import 'package:renai_campus/features/schedule/timetable_screen.dart';
@@ -23,6 +25,7 @@ class _State extends AppState {
   _State(super.prefs);
   bool signedIn = false;
   int refreshes = 0;
+  Completer<void>? refreshGate;
 
   @override
   bool get hasSession => signedIn;
@@ -36,6 +39,9 @@ class _State extends AppState {
   @override
   Future<void> refreshAll() async {
     refreshes++;
+    if (refreshGate != null) {
+      await refreshGate!.future;
+    }
   }
 
   @override
@@ -69,6 +75,9 @@ class _Controller extends PlatformWebViewController {
   _Controller(super.params) : super.implementation();
   final styled = Completer<void>();
   Color? background;
+  final executedScripts = <String>[];
+  List<Object> scriptResults = const [];
+  int _resultIndex = 0;
   @override
   Future<void> setJavaScriptMode(JavaScriptMode mode) async {}
   @override
@@ -83,7 +92,18 @@ class _Controller extends PlatformWebViewController {
   @override
   Future<void> loadRequest(LoadRequestParams params) async {}
   @override
+  Future<void> runJavaScript(String javaScript) async {
+    executedScripts.add(javaScript);
+  }
+
+  @override
   Future<Object> runJavaScriptReturningResult(String script) async {
+    if (scriptResults.isNotEmpty) {
+      final idx = _resultIndex < scriptResults.length
+          ? _resultIndex++
+          : scriptResults.length - 1;
+      return scriptResults[idx];
+    }
     await styled.future;
     return 1;
   }
@@ -145,40 +165,74 @@ void main() {
   }
 
   testWidgets(
-    'startup waits for styles and replaces login with the four live tabs',
+    'first startup shows welcome, preheats portal, runs sync transition and centered overview card',
     (t) async {
       await launch(t);
       expect(find.byType(PrismLiquidDock), findsNothing);
-      expect(
-        t.widget<LoginView>(find.byType(LoginView)).showBack,
-        isFalse,
-      );
+      expect(t.widget<LoginView>(find.byType(LoginView)).showBack, isFalse);
+      expect(t.widget<LoginView>(find.byType(LoginView)).showWelcome, isTrue);
       expect(t.state<NavigatorState>(find.byType(Navigator)).canPop(), isFalse);
       expect(find.byType(EditableText), findsNothing);
-      expect(find.textContaining('天津仁爱学院'), findsOneWidget);
+      expect(find.text('使用教务账号登录'), findsOneWidget);
+      expect(find.text('课表 · 成绩 · 校园生活，一处轻览'), findsOneWidget);
+      expect(find.textContaining('先逛逛'), findsNothing);
       expect(find.textContaining('Cookie'), findsNothing);
-      expect(find.byType(SingleChildScrollView), findsNothing);
       expect(web.controller.background, const Color(0xFFF6F5F0));
+
+      // WebView preheats silently while user is still on the welcome screen.
       const url = 'https://jwgl.tjrac.edu.cn/xtgl/login_slogin.html';
       web.delegate.start(url);
       web.delegate.finish(url);
       await t.pump();
-      expect(
-        t.widget<LoginView>(find.byType(LoginView)).loading,
-        isTrue,
-      );
+      expect(t.widget<LoginView>(find.byType(LoginView)).loading, isTrue);
       web.controller.styled.complete();
       await t.pump();
       await t.pump(const Duration(milliseconds: 300));
-      expect(
-        t.widget<LoginView>(find.byType(LoginView)).loading,
-        isFalse,
-      );
+      expect(t.widget<LoginView>(find.byType(LoginView)).loading, isFalse);
+
+      // Tap CTA to smoothly reveal the pre-warmed login form.
+      await t.tap(find.byKey(const ValueKey('welcome-login-button')));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 450));
+      expect(find.textContaining('天津仁爱学院'), findsOneWidget);
+      expect(find.textContaining('已切换到原网页'), findsNothing);
 
       await t.tap(find.byKey(const ValueKey('manual_login_sync')));
-      await t.pumpAndSettle();
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 400));
+      await t.pump(const Duration(milliseconds: 450));
       expect(state.refreshes, 1);
       expect(find.byType(TjracLoginScreen, skipOffstage: false), findsNothing);
+      expect(find.byType(TodayScreen), findsOneWidget);
+
+      // Centered floating glass card opens once ~350ms after landing on HomeShell.
+      final cardFinder = find.byKey(const ValueKey('onboarding-overview-card'));
+      expect(cardFinder, findsOneWidget);
+      expect(find.byType(WarmGlassSheet), findsNothing);
+      expect(find.byType(WarmGlassDragHandle), findsNothing);
+      final cardRect = t.getRect(cardFinder);
+      expect(cardRect.left, greaterThanOrEqualTo(20));
+      expect(cardRect.right, lessThanOrEqualTo(370));
+      expect(cardRect.center.dy, closeTo(422, 80));
+
+      expect(find.text('欢迎来到仁爱校园'), findsOneWidget);
+      expect(find.text('液态底栏与 7 套外观'), findsOneWidget);
+      expect(
+        find.text('按住底栏可左右拖动折射切换，支持 7 套主题、三档深浅与光学冲击波。'),
+        findsOneWidget,
+      );
+      expect(find.text('课表直觉操作'), findsOneWidget);
+      expect(find.text('校园生活直达'), findsOneWidget);
+
+      await t.tap(find.byKey(const ValueKey('onboarding-overview-start')));
+      await t.pumpAndSettle();
+      expect(find.text('欢迎来到仁爱校园'), findsNothing);
+      expect(state.onboardingOverviewSeen, isTrue);
+      expect(
+        state.prefs.getBool(AppState.onboardingOverviewSeenKey),
+        isTrue,
+      );
+
       expect(t.state<NavigatorState>(find.byType(Navigator)).canPop(), isFalse);
       final dock = find.byType(PrismLiquidDock);
       expect(t.widget<PrismLiquidDock>(dock).items.map((item) => item.label), [
@@ -204,15 +258,163 @@ void main() {
     },
   );
 
-  testWidgets('expired session opens login at the root', (t) async {
+  testWidgets(
+    'transient hidden-body code -10 retries automatically and enters compact mode',
+    (t) async {
+      await launch(t);
+      // Simulate Zhengfang <body style="display:none"> on first attempt (-10),
+      // followed by Android WebView returning quoted '"2"' once body shows.
+      web.controller.scriptResults = [-10, '"2"'];
+      const url = 'http://jwgl.tjrac.edu.cn/xtgl/login_slogin.html;jsessionid=XYZ';
+      web.delegate.start(url);
+      web.delegate.finish(url);
+      await t.pump();
+      // Still busy waiting for the 160ms DOM-ready retry (not prematurely fallen back).
+      expect(t.widget<LoginView>(find.byType(LoginView)).loading, isTrue);
+      await t.pump(const Duration(milliseconds: 220));
+
+      final view = t.widget<LoginView>(find.byType(LoginView));
+      expect(view.loading, isFalse);
+      expect(view.original, isFalse);
+      expect(view.canSwitch, isTrue);
+
+      await t.tap(find.byKey(const ValueKey('welcome-login-button')));
+      await t.pump(const Duration(milliseconds: 450));
+      expect(find.textContaining('已切换到原网页'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'centered overview card dismisses on backdrop tap and skips BackdropFilter in reduced-glass mode',
+    (t) async {
+      state.reduceGlass = true;
+      await launch(t);
+      await t.tap(find.byKey(const ValueKey('welcome-login-button')));
+      await t.pump(const Duration(milliseconds: 450));
+      await t.tap(find.byKey(const ValueKey('manual_login_sync')));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 400));
+      await t.pump(const Duration(milliseconds: 450));
+
+      expect(
+        find.byKey(const ValueKey('onboarding-overview-card')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('onboarding-overview-card')),
+          matching: find.byType(BackdropFilter),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('onboarding-overview-backdrop')),
+          matching: find.byType(BackdropFilter),
+        ),
+        findsNothing,
+      );
+
+      // Tap outside the centered card on the backdrop to dismiss & persist.
+      await t.tapAt(const Offset(10, 10));
+      await t.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('onboarding-overview-card')),
+        findsNothing,
+      );
+      expect(state.onboardingOverviewSeen, isTrue);
+    },
+  );
+
+  testWidgets('first-login sync screen fades to home when refresh completes', (
+    t,
+  ) async {
+    state.refreshGate = Completer<void>();
+    await launch(t);
+    await t.tap(find.byKey(const ValueKey('welcome-login-button')));
+    await t.pump(const Duration(milliseconds: 450));
+
+    await t.tap(find.byKey(const ValueKey('manual_login_sync')));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 200));
+
+    expect(
+      find.byKey(const ValueKey('first-sync-transition')),
+      findsOneWidget,
+    );
+    expect(find.text('正在同步课表、成绩与考试…'), findsOneWidget);
+    expect(find.byType(DotMatrixLoader), findsWidgets);
+
+    state.refreshGate!.complete();
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 400));
+    expect(find.byType(TodayScreen), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('first-sync-transition')),
+      findsNothing,
+    );
+
+    // Flush the 350ms onboarding timer and dismiss cleanly.
+    await t.pump(const Duration(milliseconds: 450));
+    expect(find.text('欢迎来到仁爱校园'), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('onboarding-overview-start')));
+    await t.pumpAndSettle();
+  });
+
+  testWidgets('first-login sync screen releases into home after 5s soft timeout', (
+    t,
+  ) async {
+    state.refreshGate = Completer<void>();
+    await launch(t);
+    await t.tap(find.byKey(const ValueKey('welcome-login-button')));
+    await t.pump(const Duration(milliseconds: 450));
+
+    await t.tap(find.byKey(const ValueKey('manual_login_sync')));
+    await t.pump();
+    await t.pump(const Duration(seconds: 4));
+    expect(
+      find.byKey(const ValueKey('first-sync-transition')),
+      findsOneWidget,
+    );
+    expect(find.byType(TodayScreen), findsNothing);
+
+    // Crossing the 5-second soft timeout releases the user into HomeShell.
+    await t.pump(const Duration(seconds: 1));
+    await t.pump(const Duration(milliseconds: 400));
+    expect(find.byType(TodayScreen), findsOneWidget);
+
+    // Background sync finishing afterwards must not throw.
+    state.refreshGate!.complete();
+    await t.pump(const Duration(milliseconds: 450));
+    expect(t.takeException(), isNull);
+    if (find.byKey(const ValueKey('onboarding-overview-start')).evaluate().isNotEmpty) {
+      await t.tap(find.byKey(const ValueKey('onboarding-overview-start')));
+      await t.pumpAndSettle();
+    }
+  });
+
+  testWidgets('onboarding overview never reappears once already seen', (t) async {
+    state.onboardingOverviewSeen = true;
+    await launch(t);
+    await t.tap(find.byKey(const ValueKey('welcome-login-button')));
+    await t.pump(const Duration(milliseconds: 450));
+    await t.tap(find.byKey(const ValueKey('manual_login_sync')));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 900));
+    expect(find.byType(TodayScreen), findsOneWidget);
+    expect(find.text('欢迎来到仁爱校园'), findsNothing);
+  });
+
+  testWidgets('expired session opens login directly without welcome screen', (
+    t,
+  ) async {
     state.signedIn = true;
     state.sessionExpired = true;
     await launch(t);
     expect(find.byType(PrismLiquidDock), findsNothing);
-    expect(
-      t.widget<LoginView>(find.byType(LoginView)).showBack,
-      isFalse,
-    );
+    expect(t.widget<LoginView>(find.byType(LoginView)).showBack, isFalse);
+    expect(t.widget<LoginView>(find.byType(LoginView)).showWelcome, isFalse);
+    expect(find.byKey(const ValueKey('welcome-login-button')), findsNothing);
     expect(t.state<NavigatorState>(find.byType(Navigator)).canPop(), isFalse);
   });
 
@@ -256,12 +458,14 @@ void main() {
   );
 
   testWidgets(
-    'saved session skips login and account switch can return to settings',
+    'saved session skips login, skips onboarding sheet, and account switch returns to settings',
     (t) async {
       state.signedIn = true;
       await launch(t);
+      await t.pump(const Duration(milliseconds: 500));
       expect(find.byType(PrismLiquidDock), findsOneWidget);
       expect(find.byType(TjracLoginScreen), findsNothing);
+      expect(find.text('欢迎来到仁爱校园'), findsNothing);
       await t.tap(
         find.descendant(
           of: find.byType(PrismLiquidDock),
@@ -276,10 +480,8 @@ void main() {
         find.byType(TjracLoginScreen, skipOffstage: false),
         findsOneWidget,
       );
-      expect(
-        t.widget<LoginView>(find.byType(LoginView)).showBack,
-        isTrue,
-      );
+      expect(t.widget<LoginView>(find.byType(LoginView)).showBack, isTrue);
+      expect(t.widget<LoginView>(find.byType(LoginView)).showWelcome, isFalse);
       await t.tapAt(const Offset(30, 24));
       await t.pumpAndSettle();
       expect(find.byType(SettingsScreen), findsOneWidget);
@@ -297,6 +499,10 @@ void main() {
     web.controller.styled.complete();
     await t.pump();
     await t.pump(const Duration(milliseconds: 300));
+    await t.tap(find.byKey(const ValueKey('welcome-login-button')));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 450));
+
     final portal = find.byKey(const ValueKey('official-portal'));
     final original = t.element(portal);
     await t.tap(portal);
@@ -304,16 +510,19 @@ void main() {
     final focus = Focus.of(original);
     expect(focus.hasPrimaryFocus, isTrue);
     expect(find.byType(AsciiDitherHeader), findsOneWidget);
-    expect(t.getSize(portal).height, greaterThanOrEqualTo(260));
+    final initialPortalHeight = t.getSize(portal).height;
+    expect(initialPortalHeight, greaterThanOrEqualTo(260));
     t.view.viewInsets = FakeViewPadding(bottom: 340);
     await t.pump();
     await t.pump(const Duration(milliseconds: 240));
     expect(t.getTopLeft(portal).dy, 48);
+    expect(t.getSize(portal).height, initialPortalHeight);
     expect(t.element(portal), same(original));
     expect(focus.hasPrimaryFocus, isTrue);
     expect(portal.hitTestable(), findsOneWidget);
     expect(t.getBottomLeft(portal).dy, lessThanOrEqualTo(844 - 340));
     t.view.resetViewInsets();
+    await t.pump(const Duration(milliseconds: 240));
     for (final size in [const Size(320, 560), const Size(640, 320)]) {
       t.view.physicalSize = size;
       await t.pump();

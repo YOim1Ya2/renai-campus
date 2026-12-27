@@ -1,12 +1,46 @@
 /// The controller receives a fixed status code, never any page content.
+///
+/// Positive codes indicate compatible styled layouts:
+/// - `1`: compact form (student + password + submit)
+/// - `2`: challenge form (compact form + captcha input/image)
+///
+/// Negative codes indicate diagnostic failure reasons:
+/// - `-1`: unsupported origin, path, or missing DOM APIs
+/// - `-2`: missing visible username input (`#yhm`)
+/// - `-3`: missing or ambiguous visible password input (`#mm` / password)
+/// - `-4`: missing visible submit button (`#dl` / submit)
+/// - `-5`: unsupported third-party slider/iframe challenge
+/// - `-6`: stylesheet injection failed or runtime error
+/// - `-10`: transient layout not ready (`body` still `display:none` or 0×0 viewport)
 enum LoginLayout {
   original,
   compact,
   challenge;
 
-  static LoginLayout parse(Object? result) => switch (result) {
-    1 || '1' => compact,
-    2 || '2' => challenge,
+  static int? parseCode(Object? result) {
+    if (result is int) return result;
+    if (result is num) return result.toInt();
+    if (result is String) {
+      var trimmed = result.trim();
+      if (trimmed.length >= 2 &&
+          ((trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+              (trimmed.startsWith("'") && trimmed.endsWith("'")))) {
+        trimmed = trimmed.substring(1, trimmed.length - 1).trim();
+      }
+      return int.tryParse(trimmed);
+    }
+    return null;
+  }
+
+  /// Whether a diagnostic failure code may succeed after a brief DOM-ready retry
+  /// (e.g. Zhengfang V9 starts with `<body style="display: none;">` until
+  /// `login.js` unhides it, or the native WebView is still laying out).
+  static bool isRetryableCode(int? code) =>
+      code == -10 || code == -2 || code == -3 || code == -4;
+
+  static LoginLayout parse(Object? result) => switch (parseCode(result)) {
+    1 => compact,
+    2 => challenge,
     _ => original,
   };
 }
@@ -14,12 +48,34 @@ enum LoginLayout {
 abstract final class LoginPageStyle {
   static bool supports(String url) {
     final uri = Uri.tryParse(url);
-    return uri != null &&
-        (uri.scheme == 'http' || uri.scheme == 'https') &&
+    if (uri == null) return false;
+    final cleanPath = uri.path.split(';').first;
+    return (uri.scheme == 'http' || uri.scheme == 'https') &&
         uri.host == 'jwgl.tjrac.edu.cn' &&
         uri.userInfo.isEmpty &&
         !uri.hasPort &&
-        (uri.path == '/' || uri.path == '/xtgl/login_slogin.html');
+        (cleanPath == '/' || cleanPath == '/xtgl/login_slogin.html');
+  }
+
+  /// Injects or clears static bottom scroll padding inside the WebView once
+  /// keyboard insets settle, avoiding frame-by-frame PlatformView resizes.
+  static String keyboardPaddingScript(double bottomPx) {
+    final px = bottomPx.isFinite && bottomPx > 0 ? bottomPx.round() : 0;
+    return '''
+(() => {
+  let pad = document.getElementById('renai-kb-pad');
+  if ($px <= 0) {
+    if (pad) pad.remove();
+    return;
+  }
+  if (!pad) {
+    pad = document.createElement('style');
+    pad.id = 'renai-kb-pad';
+    if (document.head) document.head.appendChild(pad);
+  }
+  pad.textContent = 'html, body { padding-bottom: ${px}px !important; }';
+})()
+''';
   }
 
   static const restore = r'''
@@ -121,10 +177,14 @@ abstract final class LoginPageStyle {
     }
     :where([data-ra-pair]:not([hidden])) { display: flex; }
     [data-ra-pair] { align-items: center !important; gap: 10px; }
-    [data-ra-entry] { flex: 1 1 0 !important; min-width: 0 !important; }
-    [data-ra-image-box] {
+    [data-ra-shell] [data-ra-entry] {
+      flex: 1 1 0 !important; min-width: 0 !important; width: auto !important;
+      margin: 0 !important; padding: 0 !important; float: none !important;
+    }
+    [data-ra-shell] [data-ra-image-box] {
       position: static !important; flex: 0 0 auto !important;
-      max-width: 44% !important; width: auto !important; padding: 0 !important;
+      max-width: 44% !important; width: auto !important;
+      margin: 0 !important; padding: 0 !important; float: none !important;
     }
     img[data-ra-picture] {
       position: static !important; height: 48px !important; width: auto !important;
@@ -165,21 +225,51 @@ abstract final class LoginPageStyle {
 
   // Work on the visible university form in place. No cloned fields, extra
   // image requests, or replacement login handlers.
+  // Note: Zhengfang's jquery.extends.contact-min.js monkey-patches
+  // Array.prototype (including Array.prototype.find), so use plain indexed
+  // loops and strict comparisons instead of Array.prototype helpers.
   static const apply = r'''
 (() => {
-  if (!['http://jwgl.tjrac.edu.cn', 'https://jwgl.tjrac.edu.cn'].includes(location.origin)
-      || !['/', '/xtgl/login_slogin.html'].includes(location.pathname)
-      || !document.head || !window.ResizeObserver) return 0;
+  const origin = location.origin;
+  const cleanPath = location.pathname.split(';')[0];
+  if ((origin !== 'http://jwgl.tjrac.edu.cn' && origin !== 'https://jwgl.tjrac.edu.cn')
+      || (cleanPath !== '/' && cleanPath !== '/xtgl/login_slogin.html')
+      || !document.head || !document.body || !window.ResizeObserver) return -1;
 
-  const visible = node => node.getClientRects().length > 0 &&
-      getComputedStyle(node).visibility !== 'hidden';
-  const find = (root, selector) => Array.from(root.querySelectorAll(selector)).find(visible);
-  const secret = find(document, 'input[type=password]');
+  if (getComputedStyle(document.body).display === 'none'
+      || window.innerWidth === 0 || window.innerHeight === 0) return -10;
+
+  const visible = node => {
+    if (!(node instanceof Element) || node.type === 'hidden' || node.hidden) return false;
+    const style = getComputedStyle(node);
+    return style.display !== 'none' &&
+        style.visibility !== 'hidden' &&
+        node.getClientRects().length > 0;
+  };
+  const find = (root, selector) => {
+    const list = root.querySelectorAll(selector);
+    for (let i = 0; i < list.length; i++) {
+      if (visible(list[i])) return list[i];
+    }
+    return null;
+  };
+  if (find(document, '.geetest_panel, .nc-container, .slider-verify, iframe[src*="captcha" i]')) return -5;
+
+  const secretSelector = 'input#mm, input[name=mm], input[type=password]';
+  const secret = find(document, secretSelector);
   const form = secret && secret.form;
-  if (!form || find(document, '.geetest_panel, .nc-container, .slider-verify, iframe[src*="captcha" i]')) return 0;
+  if (!secret || !form) return -3;
   const student = find(form, 'input#yhm, input[name=yhm], input[id*="yhm" i]');
-  const submit = find(form, '#dl, button[type=submit], input[type=submit]');
-  if (!student || !submit || student === secret || form.querySelectorAll('input[type=password]').length !== 1) return 0;
+  if (!student || student === secret) return -2;
+  let visibleSecretCount = 0;
+  const secretNodes = form.querySelectorAll(secretSelector);
+  for (let i = 0; i < secretNodes.length; i++) {
+    const node = secretNodes[i];
+    if (node !== student && visible(node)) visibleSecretCount++;
+  }
+  if (visibleSecretCount !== 1) return -3;
+  const submit = find(form, 'button#dl, input#dl, #dl, button[type=submit], input[type=submit]');
+  if (!submit) return -4;
 
   const codeSelector = 'input#yzm, input[name=yzm], input[id*="yzm" i], input[placeholder*="验证码"]';
   const imageSelector = 'img#yzmPic, img[id*="yzm" i], img[src*="kaptcha" i], img[src*="yzm" i], img[alt*="验证码"]';
@@ -265,10 +355,14 @@ abstract final class LoginPageStyle {
     }
     :where([data-ra-pair]:not([hidden])) { display: flex; }
     [data-ra-pair] { align-items: center !important; gap: 10px; }
-    [data-ra-entry] { flex: 1 1 0 !important; min-width: 0 !important; }
-    [data-ra-image-box] {
+    [data-ra-shell] [data-ra-entry] {
+      flex: 1 1 0 !important; min-width: 0 !important; width: auto !important;
+      margin: 0 !important; padding: 0 !important; float: none !important;
+    }
+    [data-ra-shell] [data-ra-image-box] {
       position: static !important; flex: 0 0 auto !important;
-      max-width: 44% !important; width: auto !important; padding: 0 !important;
+      max-width: 44% !important; width: auto !important;
+      margin: 0 !important; padding: 0 !important; float: none !important;
     }
     img[data-ra-picture] {
       position: static !important; height: 48px !important; width: auto !important;
@@ -301,7 +395,7 @@ abstract final class LoginPageStyle {
     @media (prefers-reduced-motion: reduce) { [data-ra-label] { transition: none; } }
   `;
   document.head.appendChild(sheet);
-  if (!sheet.sheet) { sheet.remove(); return 0; }
+  if (!sheet.sheet) { sheet.remove(); return -6; }
   const undo = [];
   const mark = (node, name, tag = '') => {
     const attr = 'data-ra-' + name;
@@ -314,7 +408,11 @@ abstract final class LoginPageStyle {
   const observer = new ResizeObserver(positionLabels);
   const labels = [];
   function positionLabels() {
-    for (const [field, label, tool] of labels) {
+    for (let i = 0; i < labels.length; i++) {
+      const entry = labels[i];
+      const field = entry[0];
+      const label = entry[1];
+      const tool = entry[2];
       label.hidden = !visible(field);
       if (tool) tool.hidden = label.hidden;
       if (label.hidden) continue;
@@ -386,7 +484,7 @@ abstract final class LoginPageStyle {
   };
   const restore = () => {
     observer.disconnect();
-    for (const clean of undo) clean();
+    for (let i = undo.length - 1; i >= 0; i--) undo[i]();
     if (viewport) meta.content = original;
     else meta.remove();
     sheet.remove();
@@ -398,10 +496,17 @@ abstract final class LoginPageStyle {
     if (!viewport) document.head.appendChild(meta);
     for (let node = form; node; node = node.parentElement) mark(node, 'shell');
     const interactive = 'a,button,input,select,textarea,[onclick],[role=button]';
-    for (const node of document.querySelectorAll('.sl_log_top,.sl_log_foot,.sl_log_footer,.copyright,footer,.input-group-addon:first-child,.input-group-prepend:first-child,h5,.login-title')) {
+    const decoNodes = document.querySelectorAll('.sl_log_top,.sl_log_lf,.sl_log_foot,.sl_log_footer,.footer,#footerID,.copyright,footer,.input-group-addon:first-child,.input-group-prepend:first-child,h5,.login-title');
+    for (let i = 0; i < decoNodes.length; i++) {
+      const node = decoNodes[i];
       if (node.matches('h5,.login-title') && node.textContent.trim() !== '用户登录') continue;
       if (node.matches(interactive) || node.querySelector(interactive + ',' + imageSelector)) continue;
       mark(node, 'decoration');
+    }
+    const initialSecretType = secret.type;
+    if (secret.type !== 'password') {
+      secret.type = 'password';
+      undo.push(() => { secret.type = initialSecretType; });
     }
     decorate(student, 'student', '学号');
     decorate(secret, 'secret', '密码');
@@ -415,18 +520,47 @@ abstract final class LoginPageStyle {
       while (row && !row.contains(image)) row = row.parentElement;
       if (row && row !== form && !row.contains(secret) && !row.contains(student)) {
         mark(row, 'pair');
-        for (const child of row.children) {
+        for (let i = 0; i < row.children.length; i++) {
+          const child = row.children[i];
           if (child.contains(code)) mark(child, 'entry');
           if (child.contains(image)) mark(child, 'image-box');
         }
       }
+    }
+    let userTouched = false;
+    const unlockFocus = () => { userTouched = true; };
+    window.addEventListener('pointerdown', unlockFocus, { capture: true, once: true, passive: true });
+    window.addEventListener('touchstart', unlockFocus, { capture: true, once: true, passive: true });
+    undo.push(() => {
+      window.removeEventListener('pointerdown', unlockFocus, { capture: true });
+      window.removeEventListener('touchstart', unlockFocus, { capture: true });
+    });
+    const formFields = form.querySelectorAll('input, textarea, select');
+    for (let i = 0; i < formFields.length; i++) {
+      const field = formFields[i];
+      if (field.hasAttribute('autofocus')) {
+        field.removeAttribute('autofocus');
+        undo.push(() => field.setAttribute('autofocus', ''));
+      }
+      const origFocus = field.focus;
+      field.focus = function(...args) {
+        if (!userTouched) return;
+        return origFocus.apply(this, args);
+      };
+      undo.push(() => {
+        if (field.focus !== origFocus) delete field.focus;
+      });
+      if (document.activeElement === field) field.blur();
+    }
+    if (document.activeElement && typeof document.activeElement.blur === 'function') {
+      document.activeElement.blur();
     }
     observer.observe(form);
     positionLabels();
     return layout();
   } catch (_) {
     restore();
-    return 0;
+    return -6;
   }
 })()
 ''';

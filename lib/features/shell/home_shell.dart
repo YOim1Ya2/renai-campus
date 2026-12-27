@@ -17,13 +17,19 @@ import '../grades/grades_screen.dart';
 import '../schedule/timetable_screen.dart';
 import '../schedule/today_screen.dart';
 import '../settings/settings_screen.dart';
+import 'onboarding_overview_sheet.dart';
 
 part 'exam_reminder.dart';
 part 'exam_cards.dart';
 
 class HomeShell extends StatefulWidget {
-  const HomeShell({super.key, required this.state});
+  const HomeShell({
+    super.key,
+    required this.state,
+    this.showOnboardingOverview = false,
+  });
   final AppState state;
+  final bool showOnboardingOverview;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -34,8 +40,10 @@ class _HomeShellState extends State<HomeShell> {
   final _express = GlobalKey<ExpressDockState>();
   final _index = ValueNotifier(0);
   Timer? _midnight;
+  Timer? _onboardingTimer;
   late final AppLifecycleListener _lifecycle;
   bool _expiryDialogOpen = false;
+  bool _onboardingTriggered = false;
 
   AppState get state => widget.state;
 
@@ -51,6 +59,20 @@ class _HomeShellState extends State<HomeShell> {
       onPause: () => _midnight?.cancel(),
     );
     _scheduleMidnight();
+    if (widget.showOnboardingOverview && !state.onboardingOverviewSeen) {
+      _onboardingTimer = Timer(
+        const Duration(milliseconds: 350),
+        _maybeShowOnboardingOverview,
+      );
+    }
+  }
+
+  void _maybeShowOnboardingOverview() {
+    if (!mounted || _onboardingTriggered || state.onboardingOverviewSeen) {
+      return;
+    }
+    _onboardingTriggered = true;
+    unawaited(showOnboardingOverviewSheet(context, state));
   }
 
   void _scheduleMidnight() {
@@ -68,6 +90,7 @@ class _HomeShellState extends State<HomeShell> {
   @override
   void dispose() {
     _midnight?.cancel();
+    _onboardingTimer?.cancel();
     _lifecycle.dispose();
     _index.dispose();
     state.removeListener(_onState);

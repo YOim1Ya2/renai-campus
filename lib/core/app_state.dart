@@ -55,6 +55,7 @@ class AppState extends ChangeNotifier {
   static const themeModeKey = 'app.themeMode.v1';
   static const reduceGlassKey = 'app.reduceGlass.v1';
   static const hapticStrengthKey = 'app.hapticStrength.v1';
+  static const onboardingOverviewSeenKey = 'app.onboardingOverviewSeen.v1';
   static const _legacySecretKeys = ['academic_account', 'academic_password', 'jwgl_cookies'];
 
   final SharedPreferences prefs;
@@ -131,6 +132,7 @@ class AppState extends ChangeNotifier {
   AppThemeMode themeMode = AppThemeMode.system;
   bool get darkModeEnabled => themeMode == AppThemeMode.dark;
   bool reduceGlass = false;
+  bool onboardingOverviewSeen = false;
   HapticStrength hapticStrength = HapticStrength.medium;
   bool busy = false;
 
@@ -169,6 +171,7 @@ class AppState extends ChangeNotifier {
       }
     }
     reduceGlass = prefs.get(reduceGlassKey) == true;
+    onboardingOverviewSeen = prefs.get(onboardingOverviewSeenKey) == true;
     hapticStrength =
         HapticStrength.lookup(prefs.getString(hapticStrengthKey)) ??
         HapticStrength.medium;
@@ -615,6 +618,13 @@ class AppState extends ChangeNotifier {
     if (reduceGlass == value) return;
     reduceGlass = value;
     await prefs.setBool(reduceGlassKey, value);
+    notifyListeners();
+  }
+
+  Future<void> markOnboardingOverviewSeen() async {
+    if (onboardingOverviewSeen) return;
+    onboardingOverviewSeen = true;
+    await prefs.setBool(onboardingOverviewSeenKey, true);
     notifyListeners();
   }
 

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -7,6 +8,8 @@ import 'package:webview_flutter/webview_flutter.dart';
 
 import '../../core/app_state.dart';
 import '../../core/ui/ascii_dither_header.dart';
+import '../../core/ui/dot_matrix_loader.dart';
+import '../../core/ui/paper_pressable.dart';
 import 'login_page_style.dart';
 
 /// Official portal login only. Credentials are entered exclusively in the
@@ -17,10 +20,12 @@ class TjracLoginScreen extends StatefulWidget {
     required this.state,
     this.onSignedIn,
     this.showBack = false,
+    this.showWelcome = false,
   });
   final AppState state;
   final VoidCallback? onSignedIn;
   final bool showBack;
+  final bool showWelcome;
 
   @override
   State<TjracLoginScreen> createState() => _TjracLoginScreenState();
@@ -34,11 +39,15 @@ class _TjracLoginScreenState extends State<TjracLoginScreen> {
   bool _webReady = false;
   int _generation = 0;
   bool _original = false;
+  bool _userChoseOriginal = false;
   bool _busy = true;
   bool _compatible = false;
   bool _isDark = false;
+  int? _lastDiagCode;
   Color? _appliedBg;
+  double _appliedKbPadding = 0.0;
   Timer? _timeout;
+  Timer? _retryTimer;
 
   Color _paperFor(BuildContext context) {
     final theme = Theme.of(context);
@@ -150,6 +159,9 @@ class _TjracLoginScreenState extends State<TjracLoginScreen> {
   void _start() {
     if (!mounted) return;
     _generation++;
+    _lastDiagCode = null;
+    _appliedKbPadding = 0.0;
+    _retryTimer?.cancel();
     setState(() => _busy = true);
     _timeout?.cancel();
     _timeout = Timer(const Duration(seconds: 12), _fallback);
@@ -159,6 +171,7 @@ class _TjracLoginScreenState extends State<TjracLoginScreen> {
     if (!mounted) return;
     _generation++;
     _timeout?.cancel();
+    _retryTimer?.cancel();
     setState(() {
       _original = true;
       _compatible = false;
@@ -172,13 +185,18 @@ class _TjracLoginScreenState extends State<TjracLoginScreen> {
       _fallback();
       return;
     }
-    await _setMode(_original);
+    await _setMode(_userChoseOriginal);
   }
 
-  Future<void> _setMode(bool original) async {
+  static const _retryDelaysMs = [160, 320, 520, 800];
+
+  Future<void> _setMode(bool original, {int attempt = 0}) async {
     final generation = ++_generation;
     _timeout?.cancel();
-    setState(() => _busy = true);
+    _retryTimer?.cancel();
+    if (!_busy) {
+      setState(() => _busy = true);
+    }
     try {
       final result = await _web
           .runJavaScriptReturningResult(
@@ -188,14 +206,44 @@ class _TjracLoginScreenState extends State<TjracLoginScreen> {
           )
           .timeout(const Duration(seconds: 3));
       if (!mounted || generation != _generation) return;
-      if (original && result != true && result != 'true') {
-        _fallback();
+      if (original) {
+        if (result != true && result != 'true') {
+          _fallback();
+          return;
+        }
+        setState(() {
+          _compatible = true;
+          _original = true;
+          _busy = false;
+        });
         return;
       }
+      final code = LoginLayout.parseCode(result);
+      _lastDiagCode = code;
       final layout = LoginLayout.parse(result);
+      if (layout != LoginLayout.original) {
+        setState(() {
+          _compatible = true;
+          _original = false;
+          _busy = false;
+        });
+        return;
+      }
+      if (attempt < _retryDelaysMs.length &&
+          LoginLayout.isRetryableCode(code)) {
+        _retryTimer = Timer(
+          Duration(milliseconds: _retryDelaysMs[attempt]),
+          () {
+            if (mounted && generation == _generation) {
+              unawaited(_setMode(false, attempt: attempt + 1));
+            }
+          },
+        );
+        return;
+      }
       setState(() {
-        _compatible = original || layout != LoginLayout.original;
-        _original = original || !_compatible;
+        _compatible = false;
+        _original = true;
         _busy = false;
       });
     } catch (_) {
@@ -203,27 +251,67 @@ class _TjracLoginScreenState extends State<TjracLoginScreen> {
     }
   }
 
+  void _onEnterLogin() {
+    // If preheating ran while the native WebView had not attached or body was
+    // still hidden, give compact injection one fresh attempt now that the
+    // login form is becoming visible.
+    if (_webReady &&
+        _original &&
+        !_compatible &&
+        !_busy &&
+        LoginLayout.isRetryableCode(_lastDiagCode)) {
+      unawaited(_setMode(false));
+    }
+  }
+
+  void _onKeyboardSettled(double insetBottom) {
+    if (!_webReady || !mounted) return;
+    final double targetPad;
+    if (insetBottom <= 0) {
+      targetPad = 0.0;
+    } else if (_original) {
+      targetPad = insetBottom + 56.0;
+    } else {
+      targetPad = math.max(0.0, insetBottom - 96.0);
+    }
+    if ((targetPad - _appliedKbPadding).abs() < 1.0) return;
+    _appliedKbPadding = targetPad;
+    unawaited(
+      _web
+          .runJavaScript(LoginPageStyle.keyboardPaddingScript(targetPad))
+          .catchError((_) {}),
+    );
+  }
+
   @override
   void dispose() {
     _timeout?.cancel();
+    _retryTimer?.cancel();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) => LoginView(
     showBack: widget.showBack,
+    showWelcome: widget.showWelcome,
     original: _original,
     loading: _busy || !_webReady,
     canSwitch: _compatible,
-    onSwitch: () => _setMode(!_original),
+    onSwitch: () {
+      _userChoseOriginal = !_original;
+      unawaited(_setMode(_userChoseOriginal));
+    },
     onSync: _capturing ? null : _capture,
+    onKeyboardSettled: _onKeyboardSettled,
+    onEnterLogin: _onEnterLogin,
     portal: _webReady
         ? WebViewWidget(controller: _web)
         : const SizedBox.expand(),
   );
 }
 
-const _duration = Duration(milliseconds: 220);
+const _collapseDuration = Duration(milliseconds: 220);
+const _welcomeDuration = Duration(milliseconds: 400);
 
 class _LoginColors {
   const _LoginColors({
@@ -231,17 +319,27 @@ class _LoginColors {
     required this.paper,
     required this.ink,
     required this.muted,
+    required this.ctaBg,
+    required this.ctaFg,
+    required this.ctaBorder,
   });
 
   final bool dark;
   final Color paper;
   final Color ink;
   final Color muted;
+  final Color ctaBg;
+  final Color ctaFg;
+  final Color? ctaBorder;
 
   factory _LoginColors.of(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final dark = theme.brightness == Brightness.dark;
+    final isNeutral = dark
+        ? colors.primary.computeLuminance() > 0.70
+        : colors.primary.computeLuminance() < 0.06;
+
     if (dark) {
       final paper = colors.surface.computeLuminance() < 0.08
           ? colors.surface
@@ -255,6 +353,10 @@ class _LoginColors {
         muted: colors.onSurfaceVariant.computeLuminance() > 0.2
             ? colors.onSurfaceVariant
             : const Color(0xFF9E9B94),
+        // Avoid a glaring white brick on neutral dark themes (warmPaper/mono).
+        ctaBg: isNeutral ? const Color(0xFF33322F) : colors.primary,
+        ctaFg: isNeutral ? const Color(0xFFF5F4EF) : colors.onPrimary,
+        ctaBorder: isNeutral ? const Color(0x33FFFFFF) : null,
       );
     }
     return _LoginColors(
@@ -264,6 +366,9 @@ class _LoginColors {
           : const Color(0xFFF6F5F0),
       ink: const Color(0xFF181816),
       muted: const Color(0xFF6E6C66),
+      ctaBg: isNeutral ? const Color(0xFF181816) : colors.primary,
+      ctaFg: isNeutral ? const Color(0xFFFCFBF8) : Colors.white,
+      ctaBorder: null,
     );
   }
 }
@@ -272,45 +377,68 @@ class LoginView extends StatefulWidget {
   const LoginView({
     super.key,
     this.showBack = false,
+    this.showWelcome = false,
     required this.original,
     required this.loading,
     required this.canSwitch,
     required this.onSwitch,
     required this.onSync,
     required this.portal,
+    this.onKeyboardSettled,
+    this.onEnterLogin,
   });
 
   final bool showBack;
+  final bool showWelcome;
   final bool original;
   final bool loading;
   final bool canSwitch;
   final VoidCallback onSwitch;
   final VoidCallback? onSync;
   final Widget portal;
+  final ValueChanged<double>? onKeyboardSettled;
+  final VoidCallback? onEnterLogin;
 
   @override
   State<LoginView> createState() => _LoginViewState();
 }
 
-class _LoginViewState extends State<LoginView>
-    with SingleTickerProviderStateMixin {
+class _LoginViewState extends State<LoginView> with TickerProviderStateMixin {
+  final _mountainKey = GlobalKey();
+  late bool _welcoming = widget.showWelcome;
+  late final AnimationController _welcomeCtrl = AnimationController(
+    vsync: this,
+    duration: _welcomeDuration,
+    value: widget.showWelcome ? 0.0 : 1.0,
+  );
+  late final CurvedAnimation _welcomeCurve = CurvedAnimation(
+    parent: _welcomeCtrl,
+    curve: Curves.easeOutCubic,
+    reverseCurve: Curves.easeInCubic,
+  );
   late final AnimationController _collapseCtrl = AnimationController(
     vsync: this,
-    duration: _duration,
+    duration: _collapseDuration,
   );
   late final CurvedAnimation _collapseCurve = CurvedAnimation(
     parent: _collapseCtrl,
     curve: Curves.easeOutCubic,
     reverseCurve: Curves.easeOutCubic,
   );
-  late final Animation<double> _headerOpacity = ReverseAnimation(
+  late final Listenable _motion = Listenable.merge([
+    _welcomeCurve,
     _collapseCurve,
-  );
+  ]);
+  Timer? _kbSettleTimer;
+  double _lastInsetBottom = 0.0;
   bool _initialized = false;
   bool _collapsed = false;
 
   @override
   void dispose() {
+    _kbSettleTimer?.cancel();
+    _welcomeCurve.dispose();
+    _welcomeCtrl.dispose();
     _collapseCurve.dispose();
     _collapseCtrl.dispose();
     super.dispose();
@@ -334,16 +462,49 @@ class _LoginViewState extends State<LoginView>
     }
   }
 
+  void _enterLogin({required bool reduced}) {
+    if (!_welcoming) return;
+    setState(() => _welcoming = false);
+    widget.onEnterLogin?.call();
+    if (reduced) {
+      _welcomeCtrl.value = 1.0;
+    } else {
+      _welcomeCtrl.forward();
+    }
+  }
+
+  void _dismissKeyboard() {
+    FocusManager.instance.primaryFocus?.unfocus();
+    unawaited(SystemChannels.textInput.invokeMethod<void>('TextInput.hide'));
+  }
+
+  void _scheduleKeyboardSettle(double insetBottom) {
+    if ((insetBottom - _lastInsetBottom).abs() < 1.0) return;
+    _lastInsetBottom = insetBottom;
+    _kbSettleTimer?.cancel();
+    if (widget.onKeyboardSettled == null) return;
+    _kbSettleTimer = Timer(const Duration(milliseconds: 140), () {
+      if (mounted) widget.onKeyboardSettled?.call(_lastInsetBottom);
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final lc = _LoginColors.of(context);
     final viewInsetsBottom = MediaQuery.viewInsetsOf(context).bottom;
+    final viewPaddingBottom = MediaQuery.viewPaddingOf(context).bottom;
     final screenHeight = MediaQuery.sizeOf(context).height;
     final reduced = MediaQuery.disableAnimationsOf(context);
     final typing = viewInsetsBottom > 0;
-    final showBottomBar = !typing || screenHeight > 500;
+    _scheduleKeyboardSettle(viewInsetsBottom);
+
+    final showBottomBar = !_welcoming && (!typing || screenHeight > 500);
     final showNotice =
-        widget.original && !widget.canSwitch && !widget.loading && !typing;
+        !_welcoming &&
+        widget.original &&
+        !widget.canSwitch &&
+        !widget.loading &&
+        !typing;
     final switchButton = TextButton(
       onPressed: widget.loading ? null : widget.onSwitch,
       style: TextButton.styleFrom(foregroundColor: lc.muted),
@@ -371,13 +532,7 @@ class _LoginViewState extends State<LoginView>
           ColoredBox(
             color: lc.paper,
             child: Center(
-              child: SizedBox.square(
-                dimension: 24,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: lc.ink,
-                ),
-              ),
+              child: DotMatrixLoader(size: 26, color: lc.ink),
             ),
           ),
       ],
@@ -392,135 +547,421 @@ class _LoginViewState extends State<LoginView>
         // repaint on every keyboard frame.
         resizeToAvoidBottomInset: false,
         body: SafeArea(
-          child: Column(
-            children: [
-              SizedBox(
-                height: 48,
-                child: Row(
-                  children: [
-                    if (widget.showBack)
-                      BackButton(color: lc.ink)
-                    else
-                      const SizedBox(width: 24),
-                    Expanded(
-                      child: Text(
-                        '天津仁爱学院 · 教务登录',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: lc.muted, fontSize: 13),
-                      ),
-                    ),
-                    if (widget.original && widget.canSwitch) switchButton,
-                  ],
+          child: LayoutBuilder(
+            builder: (context, bounds) {
+              const topBarHeight = 48.0;
+              const bottomBarHeight = 48.0;
+              final bodyHeight = math.max(0.0, bounds.maxHeight - topBarHeight);
+              final fullWithoutKeyboard = math.max(
+                0.0,
+                bodyHeight - bottomBarHeight,
+              );
+              final expandedHeaderHeight = (fullWithoutKeyboard - 325.0).clamp(
+                0.0,
+                370.0,
+              );
+              final hasHeader =
+                  fullWithoutKeyboard >= 250.0 && expandedHeaderHeight >= 120.0;
+              final loginHeaderHeight = hasHeader ? expandedHeaderHeight : 0.0;
+              final collapse =
+                  !_welcoming &&
+                  (typing ||
+                      widget.original ||
+                      screenHeight < 520 ||
+                      !hasHeader);
+              _syncCollapse(collapse, reduced: reduced);
+
+              // Lock the WebView's physical height independently of
+              // viewInsetsBottom so 90/120Hz IME animations never trigger
+              // frame-by-frame native PlatformView surface reallocations.
+              final basePortalHeight = math.max(
+                0.0,
+                fullWithoutKeyboard - loginHeaderHeight,
+              );
+              final double portalHeight = widget.original
+                  ? fullWithoutKeyboard
+                  : basePortalHeight;
+
+              // Single shared mountain artwork instance across welcome -> login
+              // -> collapsed top strip so ink-dot phase never resets.
+              final mountainArt = RepaintBoundary(
+                child: TickerMode(
+                  enabled: _welcoming || !collapse,
+                  child: AsciiDitherHeader(key: _mountainKey),
                 ),
-              ),
-              if (showNotice)
-                Text(
-                  '已切换到原网页，请按页面提示操作',
-                  style: TextStyle(color: lc.muted, fontSize: 12),
-                )
-              else
-                const SizedBox.shrink(),
-              Expanded(
-                child: LayoutBuilder(
-                  builder: (context, bounds) {
-                    const bottomBarHeight = 48.0;
-                    final fullWithoutKeyboard = math.max(
-                      0.0,
-                      bounds.maxHeight - bottomBarHeight,
-                    );
-                    final expandedHeaderHeight =
-                        (fullWithoutKeyboard - 325.0).clamp(0.0, 370.0);
-                    final hasHeader =
-                        fullWithoutKeyboard >= 250.0 &&
-                        expandedHeaderHeight >= 120.0;
-                    final headerHeight = hasHeader ? expandedHeaderHeight : 0.0;
-                    final collapse =
-                        typing ||
-                        widget.original ||
-                        screenHeight < 520 ||
-                        !hasHeader;
-                    _syncCollapse(collapse, reduced: reduced);
+              );
 
-                    final availableAboveKeyboard = math.max(
-                      0.0,
-                      bounds.maxHeight -
-                          viewInsetsBottom -
-                          (showBottomBar ? bottomBarHeight : 0.0),
-                    );
-                    final basePortalHeight = math.max(
-                      0.0,
-                      fullWithoutKeyboard - headerHeight,
-                    );
-                    final double portalHeight;
-                    if (widget.original) {
-                      portalHeight = availableAboveKeyboard;
-                    } else if (typing) {
-                      portalHeight = math.min(
-                        basePortalHeight,
-                        availableAboveKeyboard,
-                      );
-                    } else {
-                      portalHeight = basePortalHeight;
-                    }
+              final welcomeBottomSpace = math.max(24.0, viewPaddingBottom);
+              final welcomeFooterReserve = 128.0 + welcomeBottomSpace;
+              final welcomeTitleReserve = 96.0;
+              final maxWelcomeMountain = math.max(
+                110.0,
+                bounds.maxHeight - welcomeFooterReserve - welcomeTitleReserve,
+              );
+              final welcomeMountainHeight = (bounds.maxHeight * 0.47).clamp(
+                110.0,
+                math.min(410.0, maxWelcomeMountain),
+              );
+              final loginMountainHeight = math.max(
+                0.0,
+                loginHeaderHeight - 88.0,
+              );
 
-                    final headerChild = hasHeader
-                        ? RepaintBoundary(
-                            child: _LoginHeaderContent(
-                              height: headerHeight,
-                              ink: lc.ink,
-                              muted: lc.muted,
-                              animateArtwork: !collapse,
-                            ),
-                          )
-                        : null;
-
-                    return ClipRect(
-                      child: Stack(
-                        children: [
-                          Positioned.fill(
+              return ClipRect(
+                child: Stack(
+                  children: [
+                    // 1. Pre-warmed WebView portal layer (constant height, GPU slide).
+                    // Never wrap the PlatformView in Opacity(0.0): RenderOpacity
+                    // skips painting PlatformViewLayer at alpha 0, leaving the
+                    // Android WebView unattached / 0x0 during preheat. Instead
+                    // paint at full size & opacity underneath the opaque welcome
+                    // cover below, guarded by ExcludeFocus + IgnorePointer.
+                    Positioned.fill(
+                      child: ExcludeFocus(
+                        excluding: _welcoming,
+                        child: IgnorePointer(
+                          ignoring: _welcoming,
+                          child: AnimatedBuilder(
+                            animation: _welcomeCurve,
                             child: CustomSingleChildLayout(
                               delegate: _SlideYLayoutDelegate(
                                 animation: _collapseCurve,
                                 childHeight: portalHeight,
-                                startY: headerHeight,
-                                endY: 0.0,
+                                startY: topBarHeight + loginHeaderHeight,
+                                endY: topBarHeight,
                               ),
                               child: portalLayer,
                             ),
+                            builder: (context, child) {
+                              final t = _welcomeCurve.value;
+                              if (t >= 0.999) return child!;
+                              return Transform.translate(
+                                offset: Offset(0, (1.0 - t) * 28.0),
+                                child: child,
+                              );
+                            },
                           ),
-                          if (headerChild != null)
-                            Positioned.fill(
-                              child: CustomSingleChildLayout(
-                                delegate: _SlideYLayoutDelegate(
-                                  animation: _collapseCurve,
-                                  childHeight: headerHeight,
-                                  startY: 0.0,
-                                  endY: -headerHeight,
+                        ),
+                      ),
+                    ),
+
+                    // 1b. Opaque welcome backdrop covering the pre-warmed WebView
+                    // until the user taps the welcome CTA, then fading smoothly.
+                    Positioned.fill(
+                      child: AnimatedBuilder(
+                        animation: _welcomeCurve,
+                        builder: (context, _) {
+                          final coverOpacity = (1.0 - _welcomeCurve.value)
+                              .clamp(0.0, 1.0);
+                          if (coverOpacity <= 0.001 && !_welcoming) {
+                            return const SizedBox.shrink();
+                          }
+                          return IgnorePointer(
+                            ignoring: !_welcoming,
+                            child: ColoredBox(
+                              color: lc.paper.withValues(alpha: coverOpacity),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+
+                    // 2. Shared continuous mountain + title layer (one-shot transition).
+                    if (hasHeader || _welcoming)
+                      Positioned.fill(
+                        child: AnimatedBuilder(
+                          animation: _motion,
+                          child: mountainArt,
+                          builder: (context, art) {
+                            final wt = _welcomeCurve.value;
+                            final ct = _collapseCurve.value;
+                            final artTop = lerpDouble(
+                              0.0,
+                              topBarHeight,
+                              wt,
+                            )!;
+                            final artHeight = lerpDouble(
+                              welcomeMountainHeight,
+                              loginMountainHeight,
+                              wt,
+                            )!;
+                            // When typing in compact mode, narrow into a
+                            // subtle mountain silhouette behind the 48px bar.
+                            final keepNarrowStrip =
+                                !widget.original && typing && wt >= 0.99;
+                            final collapsedY = keepNarrowStrip
+                                ? -(artTop + artHeight - topBarHeight)
+                                : -(artTop + loginHeaderHeight);
+                            final translateY = lerpDouble(0.0, collapsedY, ct)!;
+                            final artOpacity = keepNarrowStrip
+                                ? lerpDouble(1.0, 0.24, ct)!
+                                : (1.0 - ct).clamp(0.0, 1.0);
+                            final titleOpacity = (1.0 - ct * 1.4).clamp(
+                              0.0,
+                              1.0,
+                            );
+                            final titleSize = lerpDouble(38.0, 34.0, wt)!;
+                            final welcomeSubOpacity =
+                                (1.0 - wt * 2.2).clamp(0.0, 1.0);
+                            final loginSubOpacity =
+                                ((wt - 0.35) / 0.65).clamp(0.0, 1.0);
+
+                            return IgnorePointer(
+                              ignoring: true,
+                              child: Transform.translate(
+                                offset: Offset(0, translateY),
+                                child: OverflowBox(
+                                  alignment: Alignment.topCenter,
+                                  minWidth: bounds.maxWidth,
+                                  maxWidth: bounds.maxWidth,
+                                  minHeight: 0,
+                                  maxHeight: double.infinity,
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      SizedBox(height: artTop),
+                                      SizedBox(
+                                        height: artHeight,
+                                        width: double.infinity,
+                                        child: Opacity(
+                                          opacity: artOpacity,
+                                          child: art,
+                                        ),
+                                      ),
+                                      if (titleOpacity > 0.01)
+                                        Opacity(
+                                          opacity: titleOpacity,
+                                          child: Padding(
+                                            padding: EdgeInsets.fromLTRB(
+                                              24,
+                                              lerpDouble(10.0, 4.0, wt)!,
+                                              24,
+                                              12,
+                                            ),
+                                            child: FittedBox(
+                                              fit: BoxFit.scaleDown,
+                                              alignment: Alignment.centerLeft,
+                                              child: Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                children: [
+                                                  Text(
+                                                    '仁爱校园',
+                                                    style: TextStyle(
+                                                      color: lc.ink,
+                                                      fontFamily: 'serif',
+                                                      fontSize: titleSize,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                      height: 1.25,
+                                                    ),
+                                                  ),
+                                                  const SizedBox(height: 6),
+                                                  Stack(
+                                                    children: [
+                                                      if (welcomeSubOpacity >
+                                                          0.01)
+                                                        Opacity(
+                                                          opacity:
+                                                              welcomeSubOpacity,
+                                                          child: Text(
+                                                            '课表 · 成绩 · 校园生活，一处轻览',
+                                                            style: TextStyle(
+                                                              fontSize: 15,
+                                                              color: lc.muted,
+                                                            ),
+                                                          ),
+                                                        ),
+                                                      if (loginSubOpacity >
+                                                          0.01)
+                                                        Opacity(
+                                                          opacity:
+                                                              loginSubOpacity,
+                                                          child: Text(
+                                                            '使用教务系统账号登录',
+                                                            style: TextStyle(
+                                                              fontSize: 15,
+                                                              color: lc.muted,
+                                                            ),
+                                                          ),
+                                                        ),
+                                                    ],
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
                                 ),
-                                child: IgnorePointer(
-                                  ignoring: collapse,
-                                  child: FadeTransition(
-                                    opacity: _headerOpacity,
-                                    child: headerChild,
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+
+                    // 3. Top bar (fades in after welcome; tap while typing dismisses IME).
+                    Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      height: topBarHeight,
+                      child: GestureDetector(
+                        key: const ValueKey('login-dismiss-keyboard'),
+                        behavior: HitTestBehavior.translucent,
+                        onTap: typing ? _dismissKeyboard : null,
+                        child: FadeTransition(
+                          opacity: _welcomeCurve,
+                          child: Row(
+                            children: [
+                              if (widget.showBack)
+                                BackButton(color: lc.ink)
+                              else
+                                const SizedBox(width: 24),
+                              Expanded(
+                                child: Text(
+                                  '天津仁爱学院 · 教务登录',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: lc.muted,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                              ),
+                              if (widget.original && widget.canSwitch)
+                                switchButton,
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+
+                    // 4. Floating original-page notice (zero layout shift on IME toggle).
+                    if (showNotice)
+                      Positioned(
+                        top: topBarHeight,
+                        left: 16,
+                        right: 16,
+                        child: IgnorePointer(
+                          child: Center(
+                            child: Container(
+                              margin: const EdgeInsets.only(top: 2),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 3,
+                              ),
+                              decoration: ShapeDecoration(
+                                color: lc.paper.withValues(alpha: 0.92),
+                                shape: RoundedSuperellipseBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                              ),
+                              child: Text(
+                                '已切换到原网页，请按页面提示操作',
+                                style: TextStyle(
+                                  color: lc.muted,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+
+                    // 5. Welcome CTA footer (fades/slides cleanly out into login).
+                    Positioned(
+                      left: 24,
+                      right: 24,
+                      bottom: welcomeBottomSpace,
+                      child: AnimatedBuilder(
+                        animation: _welcomeCurve,
+                        builder: (context, child) {
+                          final wt = _welcomeCurve.value;
+                          final opacity = (1.0 - wt * 1.8).clamp(0.0, 1.0);
+                          if (opacity <= 0.001 && !_welcoming) {
+                            return const SizedBox.shrink();
+                          }
+                          return IgnorePointer(
+                            ignoring: !_welcoming,
+                            child: Opacity(
+                              opacity: opacity,
+                              child: Transform.translate(
+                                offset: Offset(0, wt * 20.0),
+                                child: child,
+                              ),
+                            ),
+                          );
+                        },
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            PaperPressable(
+                              key: const ValueKey('welcome-login-button'),
+                              weight: PressWeight.medium,
+                              borderRadius: BorderRadius.circular(16),
+                              onTap: () => _enterLogin(reduced: reduced),
+                              child: SizedBox(
+                                height: 52,
+                                child: DecoratedBox(
+                                  decoration: ShapeDecoration(
+                                    color: lc.ctaBg,
+                                    shape: RoundedSuperellipseBorder(
+                                      borderRadius: BorderRadius.circular(16),
+                                      side: lc.ctaBorder != null
+                                          ? BorderSide(
+                                              color: lc.ctaBorder!,
+                                              width: 1,
+                                            )
+                                          : BorderSide.none,
+                                    ),
+                                  ),
+                                  child: Center(
+                                    child: Text(
+                                      '使用教务账号登录',
+                                      style: TextStyle(
+                                        fontSize: 15.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: lc.ctaFg,
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ),
                             ),
-                          if (showBottomBar)
-                            Positioned(
-                              left: 0,
-                              right: 0,
-                              bottom: viewInsetsBottom,
-                              child: bottomBar,
+                            const SizedBox(height: 12),
+                            Text(
+                              '直连官方教务页面，不存储明文密码',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: lc.muted.withValues(alpha: 0.78),
+                              ),
                             ),
-                        ],
+                          ],
+                        ),
                       ),
-                    );
-                  },
+                    ),
+
+                    // 6. Login bottom bar (pure Flutter overlay; never resizes WebView).
+                    if (showBottomBar)
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: viewInsetsBottom,
+                        child: FadeTransition(
+                          opacity: _welcomeCurve,
+                          child: bottomBar,
+                        ),
+                      ),
+                  ],
                 ),
-              ),
-            ],
+              );
+            },
           ),
         ),
       ),
@@ -560,60 +1001,4 @@ class _SlideYLayoutDelegate extends SingleChildLayoutDelegate {
       oldDelegate.childHeight != childHeight ||
       oldDelegate.startY != startY ||
       oldDelegate.endY != endY;
-}
-
-class _LoginHeaderContent extends StatelessWidget {
-  const _LoginHeaderContent({
-    required this.height,
-    required this.ink,
-    required this.muted,
-    required this.animateArtwork,
-  });
-
-  final double height;
-  final Color ink;
-  final Color muted;
-  final bool animateArtwork;
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-    height: height,
-    width: double.infinity,
-    child: TickerMode(
-      enabled: animateArtwork,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Expanded(child: AsciiDitherHeader()),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(24, 4, 24, 12),
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '仁爱校园',
-                    style: TextStyle(
-                      color: ink,
-                      fontFamily: 'serif',
-                      fontSize: 34,
-                      fontWeight: FontWeight.w700,
-                      height: 1.25,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    '使用教务系统账号登录',
-                    style: TextStyle(fontSize: 15, color: muted),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    ),
-  );
 }
