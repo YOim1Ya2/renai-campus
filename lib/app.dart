@@ -31,7 +31,7 @@ class RenaiApp extends StatelessWidget {
       // RenaiApp sits above MaterialApp, so tolerate the outer MediaQuery
       // being absent and fall back to the platform accessibility setting.
       final disableAnimations =
-          MediaQuery.maybeOf(context)?.disableAnimations ??
+          MediaQuery.maybeDisableAnimationsOf(context) ??
           WidgetsBinding.instance.platformDispatcher.accessibilityFeatures
               .disableAnimations;
       final themeMode = switch (state.themeMode) {

@@ -608,10 +608,10 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
   @override
   Widget build(BuildContext context) {
     final dark = widget.brightness == Brightness.dark;
-    // Subscribe to viewport metrics so Android edge-to-edge WindowInsets
-    // changes trigger a rebuild and re-measure _dockKey instead of keeping a
-    // stale physical rect.
-    MediaQuery.paddingOf(context);
+    // Subscribe to stable viewport metrics (viewPadding, not dynamic IME
+    // padding) so orientation/system-bar changes re-measure _dockKey while
+    // IME open/close never shifts the dock or re-uploads shader uniforms.
+    final viewPadding = MediaQuery.viewPaddingOf(context);
     MediaQuery.sizeOf(context);
     final dpr = MediaQuery.devicePixelRatioOf(context);
     final baseDockRectPx = _useShader ? _globalPhysicalRect(_dockKey, dpr) : null;
@@ -656,17 +656,20 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
       ),
     );
 
-    return SafeArea(
-      top: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-        // Attach _dockKey to the untransformed layout box strictly inside
-        // margin so shader rects are derived analytically from the exact
-        // transformed bounds without one-frame lag.
-        child: SizedBox(
-          key: _dockKey,
-          height: _dockHeight,
-          child: AnimatedBuilder(
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        20 + viewPadding.left,
+        0,
+        20 + viewPadding.right,
+        12 + viewPadding.bottom,
+      ),
+      // Attach _dockKey to the untransformed layout box strictly inside
+      // margin so shader rects are derived analytically from the exact
+      // transformed bounds without one-frame lag.
+      child: SizedBox(
+        key: _dockKey,
+        height: _dockHeight,
+        child: AnimatedBuilder(
             animation: _dockMotion,
             child: trackLayer,
             builder: (context, child) {
@@ -752,8 +755,7 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
             },
           ),
         ),
-      ),
-    );
+      );
   }
 
   Widget _trackView({

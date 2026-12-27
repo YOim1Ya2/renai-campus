@@ -37,6 +37,7 @@ Future<_EntryResult?> _entry(BuildContext context, {bool editing = false}) {
           Positioned.fill(
             child: WarmGlassBackdrop(
               progress: t,
+              skipBlur: true,
               onTap: () {
                 if (ModalRoute.isCurrentOf(dialogContext) == true) {
                   Navigator.of(dialogContext).pop();
@@ -44,29 +45,42 @@ Future<_EntryResult?> _entry(BuildContext context, {bool editing = false}) {
               },
             ),
           ),
-          // Strip bottom viewInsets so the high-centered floating card stays
-          // rock-solid above the keyboard with zero displacement or relayout.
+          // Strip bottom viewInsets and restore viewPadding.bottom so the
+          // top-anchored floating card stays rock-solid above the keyboard with
+          // zero displacement or relayout.
           _WaterRemoveBottomInsets(
-            child: SafeArea(
-              child: Align(
-                alignment: const Alignment(0, -0.35),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 20,
-                    vertical: 16,
-                  ),
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 400),
-                    child: Opacity(
-                      opacity: opacity,
-                      child: Transform.scale(
-                        scale: scale,
-                        child: child,
+            child: Builder(
+              builder: (innerContext) {
+                final viewPadding = MediaQuery.viewPaddingOf(innerContext);
+                final screenHeight = MediaQuery.sizeOf(innerContext).height;
+                final topMargin = viewPadding.top + 48.0;
+                final maxCardHeight =
+                    (screenHeight - topMargin - viewPadding.bottom - 16.0)
+                        .clamp(220.0, screenHeight);
+                return Align(
+                  alignment: Alignment.topCenter,
+                  child: Padding(
+                    padding: EdgeInsets.only(
+                      top: topMargin,
+                      left: 20,
+                      right: 20,
+                    ),
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: 400,
+                        maxHeight: maxCardHeight,
+                      ),
+                      child: Opacity(
+                        opacity: opacity,
+                        child: Transform.scale(
+                          scale: scale,
+                          child: child,
+                        ),
                       ),
                     ),
                   ),
-                ),
-              ),
+                );
+              },
             ),
           ),
         ],
@@ -80,10 +94,16 @@ class _WaterRemoveBottomInsets extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => MediaQuery(
-    data: MediaQuery.of(context).removeViewInsets(removeBottom: true),
-    child: child,
-  );
+  Widget build(BuildContext context) {
+    final data = MediaQuery.of(context);
+    return MediaQuery(
+      data: data.copyWith(
+        viewInsets: data.viewInsets.copyWith(bottom: 0),
+        padding: data.padding.copyWith(bottom: data.viewPadding.bottom),
+      ),
+      child: child,
+    );
+  }
 }
 
 class WaterCodeEntrySheet extends StatefulWidget {

@@ -171,57 +171,63 @@ class _HomeShellState extends State<HomeShell> {
       ),
       SettingsScreen(state: state),
     ];
-    final shell = Scaffold(
-      extendBody: true,
-      resizeToAvoidBottomInset: false,
-      body: ValueListenableBuilder<int>(
-        valueListenable: _index,
-        builder: (context, index, _) => FadeIndexedStack(
-          index: index,
-          backgroundColor: Theme.of(context).colorScheme.surface,
-          children: [
-            TodayScreen(
-              state: state,
-              active: index == 0,
-              onOpen: _openTodayDestination,
-              onRecentExams: () {
-                if (_reminder.currentState?.openRecent() != true) {
-                  _openTodayDestination(TodayDestination.exams);
-                }
-              },
+    final shell = _LockShellBottomInsets(
+      child: RepaintBoundary(
+        child: Scaffold(
+          extendBody: true,
+          resizeToAvoidBottomInset: false,
+          body: RepaintBoundary(
+            child: ValueListenableBuilder<int>(
+              valueListenable: _index,
+              builder: (context, index, _) => FadeIndexedStack(
+                index: index,
+                backgroundColor: Theme.of(context).colorScheme.surface,
+                children: [
+                  TodayScreen(
+                    state: state,
+                    active: index == 0,
+                    onOpen: _openTodayDestination,
+                    onRecentExams: () {
+                      if (_reminder.currentState?.openRecent() != true) {
+                        _openTodayDestination(TodayDestination.exams);
+                      }
+                    },
+                  ),
+                  ...pages,
+                ],
+              ),
             ),
-            ...pages,
-          ],
-        ),
-      ),
-      bottomNavigationBar: ExpressDock(
-        key: _express,
-        dock: PrismLiquidDock.controlled(
-          selection: _index,
-          onChanged: _selectTab,
-          brightness: Theme.of(context).brightness,
-          items: const [
-            (
-              icon: Icons.wb_sunny_outlined,
-              activeIcon: Icons.wb_sunny_rounded,
-              label: '今日',
+          ),
+          bottomNavigationBar: ExpressDock(
+            key: _express,
+            dock: PrismLiquidDock.controlled(
+              selection: _index,
+              onChanged: _selectTab,
+              brightness: Theme.of(context).brightness,
+              items: const [
+                (
+                  icon: Icons.wb_sunny_outlined,
+                  activeIcon: Icons.wb_sunny_rounded,
+                  label: '今日',
+                ),
+                (
+                  icon: Icons.calendar_month_outlined,
+                  activeIcon: Icons.calendar_month_rounded,
+                  label: '课表',
+                ),
+                (
+                  icon: Icons.account_balance_outlined,
+                  activeIcon: Icons.account_balance_rounded,
+                  label: '校园',
+                ),
+                (
+                  icon: Icons.settings_outlined,
+                  activeIcon: Icons.settings_rounded,
+                  label: '设置',
+                ),
+              ],
             ),
-            (
-              icon: Icons.calendar_month_outlined,
-              activeIcon: Icons.calendar_month_rounded,
-              label: '课表',
-            ),
-            (
-              icon: Icons.account_balance_outlined,
-              activeIcon: Icons.account_balance_rounded,
-              label: '校园',
-            ),
-            (
-              icon: Icons.settings_outlined,
-              activeIcon: Icons.settings_rounded,
-              label: '设置',
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -230,6 +236,26 @@ class _HomeShellState extends State<HomeShell> {
       state: state,
       onOpenExams: () => _openTodayDestination(TodayDestination.exams),
       child: shell,
+    );
+  }
+}
+
+/// Shields the persistent HomeShell route from transient IME bottom insets so
+/// neither Scaffold nor any of the 4 underlying tabs / PrismLiquidDock rebuild
+/// or shift when a modal dialog/sheet opens the soft keyboard above HomeShell.
+class _LockShellBottomInsets extends StatelessWidget {
+  const _LockShellBottomInsets({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final data = MediaQuery.of(context);
+    return MediaQuery(
+      data: data.copyWith(
+        viewInsets: data.viewInsets.copyWith(bottom: 0),
+        padding: data.padding.copyWith(bottom: data.viewPadding.bottom),
+      ),
+      child: child,
     );
   }
 }

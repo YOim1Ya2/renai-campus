@@ -557,12 +557,14 @@ void main() {
       ),
       findsNothing,
     );
+    // Plan 2A: keyboard-locked course sheet skips full-screen real-time blur
+    // on both backdrop and sheet surface to eliminate GPU jank during IME.
     expect(
       find.descendant(
         of: find.byType(WarmGlassBackdrop),
         matching: find.byType(BackdropFilter),
       ),
-      findsOneWidget,
+      findsNothing,
     );
     expect(
       find.descendant(

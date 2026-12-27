@@ -57,11 +57,16 @@ class WarmGlassBackdrop extends StatelessWidget {
     super.key,
     required this.progress,
     this.onTap,
+    this.skipBlur = false,
   });
 
   /// Sheet reveal progress in `[0, 1]`.
   final double progress;
   final VoidCallback? onTap;
+
+  /// Skips the full-screen real-time [BackdropFilter] blur (Plan 2A for
+  /// keyboard-bearing modals) and renders a calibrated translucent scrim.
+  final bool skipBlur;
 
   @override
   Widget build(BuildContext context) {
@@ -69,18 +74,22 @@ class WarmGlassBackdrop extends StatelessWidget {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final disableAnimations = MediaQuery.disableAnimationsOf(context);
     final reducedGlass = ReducedGlassScope.of(context);
-    final scrimColor = dark
-        ? WarmGlassTokens.darkScrim.withValues(
-            alpha: (reducedGlass ? 0.52 : 0.45) * t,
-          )
-        : WarmGlassTokens.lightScrim.withValues(
-            alpha: (reducedGlass ? 0.28 : 0.24) * t,
-          );
+    final scrimColor = skipBlur
+        ? (dark
+              ? const Color(0xFF000000).withValues(alpha: (0x8A / 255.0) * t)
+              : const Color(0xFF1C1917).withValues(alpha: (0x52 / 255.0) * t))
+        : (dark
+              ? WarmGlassTokens.darkScrim.withValues(
+                  alpha: (reducedGlass ? 0.52 : 0.45) * t,
+                )
+              : WarmGlassTokens.lightScrim.withValues(
+                  alpha: (reducedGlass ? 0.28 : 0.24) * t,
+                ));
     final sigma = WarmGlassTokens.backdropBlurSigma * t;
-    final skipBlur = t <= 0.01 || disableAnimations || reducedGlass;
+    final disableBlur = skipBlur || t <= 0.01 || disableAnimations || reducedGlass;
 
     Widget surface = ColoredBox(color: scrimColor);
-    if (!skipBlur) {
+    if (!disableBlur) {
       surface = BackdropFilter(
         filter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
         child: surface,
@@ -410,7 +419,7 @@ class _WarmGlassSheetScaffoldState extends State<_WarmGlassSheetScaffold> {
 
   @override
   Widget build(BuildContext context) {
-    final safeTop = MediaQuery.paddingOf(context).top;
+    final safeTop = MediaQuery.viewPaddingOf(context).top;
     final safeBottom = math.max(
       WarmGlassTokens.minBottomPadding,
       MediaQuery.viewPaddingOf(context).bottom,
@@ -441,12 +450,14 @@ class _WarmGlassSheetScaffoldState extends State<_WarmGlassSheetScaffold> {
             child: reduced
                 ? WarmGlassBackdrop(
                     progress: 1.0,
+                    skipBlur: widget.lockFrameOnKeyboard,
                     onTap: widget.isDismissible ? _close : null,
                   )
                 : AnimatedBuilder(
                     animation: _progress,
                     builder: (_, _) => WarmGlassBackdrop(
                       progress: _progress.value,
+                      skipBlur: widget.lockFrameOnKeyboard,
                       onTap: widget.isDismissible ? _close : null,
                     ),
                   ),
@@ -469,10 +480,16 @@ class _RemoveBottomInsets extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => MediaQuery(
-    data: MediaQuery.of(context).removeViewInsets(removeBottom: true),
-    child: child,
-  );
+  Widget build(BuildContext context) {
+    final data = MediaQuery.of(context);
+    return MediaQuery(
+      data: data.copyWith(
+        viewInsets: data.viewInsets.copyWith(bottom: 0),
+        padding: data.padding.copyWith(bottom: data.viewPadding.bottom),
+      ),
+      child: child,
+    );
+  }
 }
 
 class _WarmGlassLockedSlot extends StatelessWidget {

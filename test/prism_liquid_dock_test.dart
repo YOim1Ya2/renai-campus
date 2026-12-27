@@ -15,7 +15,10 @@ void main() {
         Directionality(
           textDirection: TextDirection.ltr,
           child: MediaQuery(
-            data: const MediaQueryData(padding: EdgeInsets.only(bottom: 24)),
+            data: const MediaQueryData(
+              padding: EdgeInsets.only(bottom: 24),
+              viewPadding: EdgeInsets.only(bottom: 24),
+            ),
             child: Align(
               alignment: Alignment.bottomCenter,
               child: SizedBox(
@@ -359,6 +362,55 @@ void main() {
       await holdDisabled.up();
       await tester.pumpAndSettle();
       expect(tester.binding.transientCallbackCount, 0);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Prism dock stays locked at viewPadding.bottom across IME padding changes',
+    (tester) async {
+      const icon = IconData(0x2600);
+      const activeIcon = IconData(0x2605);
+      Widget buildAt({required double paddingBottom, required double viewInsetsBottom}) =>
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: MediaQuery(
+              data: MediaQueryData(
+                size: const Size(360, 800),
+                padding: EdgeInsets.only(bottom: paddingBottom),
+                viewPadding: const EdgeInsets.only(bottom: 24),
+                viewInsets: EdgeInsets.only(bottom: viewInsetsBottom),
+              ),
+              child: Align(
+                alignment: Alignment.bottomCenter,
+                child: SizedBox(
+                  width: 360,
+                  child: PrismLiquidDock(
+                    index: 0,
+                    items: const [
+                      (icon: icon, activeIcon: activeIcon, label: '今日'),
+                      (icon: icon, activeIcon: activeIcon, label: '课表'),
+                      (icon: icon, activeIcon: activeIcon, label: '校园'),
+                      (icon: icon, activeIcon: activeIcon, label: '设置'),
+                    ],
+                    onChanged: (_) {},
+                  ),
+                ),
+              ),
+            ),
+          );
+
+      await tester.pumpWidget(buildAt(paddingBottom: 24, viewInsetsBottom: 0));
+      final initialRect = tester.getRect(find.byType(PrismLiquidDock));
+      expect(initialRect.height, 64 + 12 + 24);
+
+      for (final (pad, inset) in const [(12.0, 12.0), (0.0, 120.0), (0.0, 308.0), (24.0, 0.0)]) {
+        await tester.pumpWidget(buildAt(paddingBottom: pad, viewInsetsBottom: inset));
+        final rect = tester.getRect(find.byType(PrismLiquidDock));
+        expect(rect.top, closeTo(initialRect.top, 0.01));
+        expect(rect.bottom, closeTo(initialRect.bottom, 0.01));
+        expect(rect.height, closeTo(initialRect.height, 0.01));
+      }
       expect(tester.takeException(), isNull);
     },
   );

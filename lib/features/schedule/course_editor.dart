@@ -40,31 +40,17 @@ class _CourseEditorState extends State<_CourseEditor> {
   final _roomFocus = FocusNode();
   final _teacherFocus = FocusNode();
   final _explicitFocus = FocusNode();
-  bool _hasInputFocus = false;
 
   @override
   void initState() {
     super.initState();
-    for (final node in _focusNodes) {
-      node.addListener(_onFocusChanged);
-    }
+    _explicitFocus.addListener(_onExplicitFocusChanged);
   }
 
-  List<FocusNode> get _focusNodes => [
-    _nameFocus,
-    _roomFocus,
-    _teacherFocus,
-    _explicitFocus,
-  ];
-
-  void _onFocusChanged() {
-    final anyFocused = _focusNodes.any((n) => n.hasFocus);
-    if (anyFocused != _hasInputFocus && mounted) {
-      setState(() => _hasInputFocus = anyFocused);
-    }
+  void _onExplicitFocusChanged() {
     if (!mounted) return;
     // Gently reveal lower inputs (especially "指定周次") once after focus
-    // settles without tracking viewInsets frame-by-frame.
+    // settles without tracking viewInsets frame-by-frame or calling setState.
     if (_explicitFocus.hasFocus) {
       final nodeContext = _explicitFocus.context;
       if (nodeContext != null) {
@@ -86,11 +72,11 @@ class _CourseEditorState extends State<_CourseEditor> {
 
   @override
   void dispose() {
-    for (final node in _focusNodes) {
-      node
-        ..removeListener(_onFocusChanged)
-        ..dispose();
-    }
+    _explicitFocus.removeListener(_onExplicitFocusChanged);
+    _nameFocus.dispose();
+    _roomFocus.dispose();
+    _teacherFocus.dispose();
+    _explicitFocus.dispose();
     _scrollController.dispose();
     super.dispose();
   }
@@ -200,7 +186,7 @@ class _CourseEditorState extends State<_CourseEditor> {
   Widget build(BuildContext context) {
     final weeks = List.generate(widget.max, (i) => i + 1);
     final usableHeight =
-        MediaQuery.sizeOf(context).height - MediaQuery.paddingOf(context).top;
+        MediaQuery.sizeOf(context).height - MediaQuery.viewPaddingOf(context).top;
     // Keep the outer locked sheet height stable (~84% of usable height minus
     // WarmGlassSheet's 48px drag header and 16px bottom padding).
     final bodyHeight = (usableHeight * 0.84 - 64.0).clamp(240.0, 720.0);
@@ -331,10 +317,9 @@ class _CourseEditorState extends State<_CourseEditor> {
                     Text(error!, style: const TextStyle(color: Colors.red)),
                   const SizedBox(height: 12),
                   FilledButton(onPressed: _submit, child: const Text('下一步')),
-                  // Static focus-driven bottom spacer so lower fields can be
-                  // scrolled above the IME without feeding viewInsets to the
-                  // outer locked sheet frame.
-                  if (_hasInputFocus) const SizedBox(height: 280),
+                  // Permanent bottom spacer so lower fields can be scrolled above
+                  // the IME without triggering a focus-change setState rebuild.
+                  const SizedBox(height: 280),
                 ],
               ),
             ),

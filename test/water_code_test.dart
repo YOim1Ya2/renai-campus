@@ -334,7 +334,7 @@ void main() {
           of: find.byType(WarmGlassBackdrop),
           matching: find.byType(BackdropFilter),
         ),
-        findsOneWidget,
+        findsNothing,
       );
       expect(find.text('清除已存链接'), findsNothing);
       await t.enterText(find.byType(TextField), 'file:///test');
@@ -620,13 +620,14 @@ void main() {
     final sheetFinder = find.byType(WaterCodeEntrySheet);
     final fieldFinder = find.byType(TextField);
     expect(sheetFinder, findsOneWidget);
-    // Plan A single-layer blur: only outer WarmGlassBackdrop uses BackdropFilter.
+    // Plan 2A: keyboard-bearing water entry card skips full-screen real-time
+    // blur on both outer WarmGlassBackdrop and card surface.
     expect(
       find.descendant(
         of: find.byType(WarmGlassBackdrop),
         matching: find.byType(BackdropFilter),
       ),
-      findsOneWidget,
+      findsNothing,
     );
     expect(
       find.descendant(

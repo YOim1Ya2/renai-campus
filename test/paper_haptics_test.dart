@@ -212,5 +212,14 @@ void main() {
       ),
     );
     expect(find.byType(BackdropFilter), findsNothing);
+
+    await t.pumpWidget(
+      const MaterialApp(
+        home: WarmGlassBackdrop(progress: 1.0, skipBlur: true),
+      ),
+    );
+    expect(find.byType(BackdropFilter), findsNothing);
+    final scrim = t.widget<ColoredBox>(find.byType(ColoredBox).last);
+    expect(scrim.color, const Color(0x521C1917));
   });
 }
