@@ -20,9 +20,10 @@ object CdsRadius {
     val lg: Dp get() = StylePreference.pick(8.dp, 8.dp, 10.dp, 14.dp)
     val panel: Dp get() = StylePreference.pick(10.dp, 10.dp, 14.dp, 16.dp)
     val xl: Dp get() = StylePreference.pick(12.dp, 12.dp, 16.dp, 20.dp)
-    val xxl: Dp get() = StylePreference.pick(16.dp, 16.dp, 20.dp, 24.dp)
-    val bubble: Dp get() = StylePreference.pick(18.dp, 18.dp, 22.dp, 26.dp)
-    val composer: Dp get() = StylePreference.pick(20.dp, 20.dp, 24.dp, 28.dp)
+    val xxl: Dp get() = StylePreference.pick(16.dp, 16.dp, 20.dp, 22.dp)
+    val bubble: Dp get() = StylePreference.pick(18.dp, 18.dp, 22.dp, 24.dp)
+    val composer: Dp get() = StylePreference.pick(20.dp, 20.dp, 24.dp, 26.dp)
+    val sheet: Dp = 28.dp
     val pill: Dp = 999.dp
 
     /** 课表课程卡片：密集网格，单独一档，任何风格都不超过 12 */

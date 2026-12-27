@@ -21,7 +21,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.schedule.rachelding.ui.theme.IsDark
 
-/** CDS 暖纸骨架屏 */
+/** CDS 暖纸柔光骨架屏（浅 #ECE9E1 → #F7F5EE / 深 #242320 → #302F2B，1300ms 克制周期） */
 @Composable
 fun CdsSkeleton(
     height: Dp,
@@ -34,28 +34,29 @@ fun CdsSkeleton(
         initialValue = -1f,
         targetValue = 2f,
         animationSpec = infiniteRepeatable(
-            animation = tween(1600, easing = LinearEasing),
+            animation = tween(1300, easing = LinearEasing),
         ),
         label = "cds-skeleton-phase",
     )
-    val p = if (CdsReduceMotion.enabled) 0.5f else phase
 
-    val base = if (IsDark) Color(0xFF242320) else Color(0xFFECEAE3)
-    val shine = if (IsDark) {
-        Color(0xFFF2F0EB).copy(alpha = 0.08f)
+    val dark = IsDark
+    val base = if (dark) Color(0xFF242320) else Color(0xFFECE9E1)
+    val highlight = if (dark) Color(0xFF302F2B) else Color(0xFFF7F5EE)
+    val bgModifier = if (CdsReduceMotion.enabled) {
+        Modifier.background(base)
     } else {
-        Color(0xFFFCFBF8).copy(alpha = 0.85f)
+        val brush = Brush.linearGradient(
+            colors = listOf(base, highlight, base),
+            start = Offset(phase * 520f - 260f, 0f),
+            end = Offset(phase * 520f + 60f, 160f),
+        )
+        Modifier.background(brush)
     }
-    val brush = Brush.linearGradient(
-        colors = listOf(base, shine, base),
-        start = Offset(p * 600f - 300f, 0f),
-        end = Offset(p * 600f + 60f, 200f),
-    )
     Box(
         modifier
             .then(if (width != null) Modifier.width(width) else Modifier)
             .height(height)
             .clip(RoundedCornerShape(radius))
-            .background(brush),
+            .then(bgModifier),
     )
 }

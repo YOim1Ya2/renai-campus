@@ -127,7 +127,7 @@ fun IdCodeScreen(vm: MainViewModel) {
         title = "身份码",
         subtitle = "取件时出示 · 双击条码可放大",
         action = {
-            IconButton(onClick = { vm.refreshAll(force = true) }) {
+            AggHeaderIconButton(onClick = { vm.refreshAll(force = true) }) {
                 if (state.loading) {
                     CircularProgressIndicator(
                         Modifier.size(22.dp),

@@ -81,8 +81,8 @@ fun CdsCard(
     } else {
         CdsShadow.sm(shape)
     }
-    val resolvedBorderWidth = borderWidth ?: if (IsDark) 0.8.dp else 0.5.dp
-    val resolvedBorderColor = borderColor ?: CdsBorder.hairline
+    val resolvedBorderWidth = borderWidth ?: if (IsDark) 0.8.dp else 0.6.dp
+    val resolvedBorderColor = borderColor ?: if (IsDark) Color(0x1AFFFFFF) else Color(0xFFE8E4DA)
 
     CompositionLocalProvider(LocalContentColor provides CdsText.primary) {
         Column(

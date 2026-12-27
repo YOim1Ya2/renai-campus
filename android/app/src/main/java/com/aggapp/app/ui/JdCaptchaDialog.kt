@@ -5,27 +5,31 @@ import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.schedule.rachelding.ui.common.CdsDialogContainerColor
+import com.schedule.rachelding.ui.common.SyncSystemBarIcons
+import com.schedule.rachelding.ui.theme.IsDark
 import com.schedule.rachelding.ui.theme.cds.CdsButton
 import com.schedule.rachelding.ui.theme.cds.CdsButtonSize
 import com.schedule.rachelding.ui.theme.cds.CdsButtonVariant
-import com.schedule.rachelding.ui.theme.cds.CdsRadius
 import com.schedule.rachelding.ui.theme.cds.CdsSpace
-import com.schedule.rachelding.ui.theme.cds.CdsSurface
 import com.schedule.rachelding.ui.theme.cds.CdsText
 import com.schedule.rachelding.ui.theme.cds.CdsType
 
@@ -54,12 +58,20 @@ fun JdCaptchaDialog(
             dismissOnClickOutside = false,
         ),
     ) {
+        SyncSystemBarIcons()
+        val dark = IsDark
+        val dialogShape = RoundedCornerShape(26.dp)
         androidx.compose.foundation.layout.Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = CdsSpace.md)
-                .clip(androidx.compose.foundation.shape.RoundedCornerShape(CdsRadius.xxl))
-                .background(CdsSurface.s2),
+                .clip(dialogShape)
+                .background(CdsDialogContainerColor)
+                .border(
+                    width = if (dark) 0.8.dp else 0.6.dp,
+                    color = if (dark) Color(0x1AFFFFFF) else Color(0xFFE8E4DA),
+                    shape = dialogShape,
+                ),
         ) {
             Column(Modifier.padding(horizontal = CdsSpace.lg).padding(bottom = CdsSpace.lg)) {
                 Row(

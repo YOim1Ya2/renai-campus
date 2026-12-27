@@ -46,7 +46,9 @@ import androidx.compose.ui.unit.dp
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
+import com.schedule.rachelding.ui.common.CdsSheetContainerColor
 import com.schedule.rachelding.ui.common.CdsSheetHandle
+import com.schedule.rachelding.ui.common.CdsSheetShape
 import com.schedule.rachelding.ui.common.SyncSystemBarIcons
 import com.schedule.rachelding.ui.theme.cds.CdsBorder
 import com.schedule.rachelding.ui.theme.cds.CdsBrand
@@ -106,8 +108,8 @@ fun PddQrLoginDialog(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = CdsSurface.s2,
-        shape = RoundedCornerShape(topStart = CdsRadius.xxl, topEnd = CdsRadius.xxl),
+        containerColor = CdsSheetContainerColor,
+        shape = CdsSheetShape,
         dragHandle = { CdsSheetHandle() },
     ) {
         SyncSystemBarIcons()
@@ -143,12 +145,19 @@ fun PddQrLoginDialog(
             // 进入二次验证（短信/答题）后不再显示登录二维码，聚焦验证操作
             if (!state.pddSmsVerifySent && state.pddQuiz == null) {
                 qrBitmap?.let { bmp ->
-                    Image(
-                        bitmap = bmp.asImageBitmap(),
-                        contentDescription = "登录二维码",
-                        modifier = Modifier.size(240.dp).background(androidx.compose.ui.graphics.Color.White),
-                        contentScale = ContentScale.Fit,
-                    )
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(androidx.compose.ui.graphics.Color.White)
+                            .padding(8.dp),
+                    ) {
+                        Image(
+                            bitmap = bmp.asImageBitmap(),
+                            contentDescription = "登录二维码",
+                            modifier = Modifier.size(224.dp),
+                            contentScale = ContentScale.Fit,
+                        )
+                    }
                     Spacer(Modifier.height(CdsSpace.md))
                     CdsButton(
                         text = "保存到相册",
@@ -276,9 +285,24 @@ fun PddQrLoginDialog(
                                 .padding(vertical = CdsSpace.sm, horizontal = CdsSpace.xs),
                         ) {
                             if (multi) {
-                                androidx.compose.material3.Checkbox(checked = checked, onCheckedChange = null)
+                                androidx.compose.material3.Checkbox(
+                                    checked = checked,
+                                    onCheckedChange = null,
+                                    colors = androidx.compose.material3.CheckboxDefaults.colors(
+                                        checkedColor = CdsBrand.fill,
+                                        checkmarkColor = CdsBrand.onFill,
+                                        uncheckedColor = CdsText.muted,
+                                    ),
+                                )
                             } else {
-                                RadioButton(selected = checked, onClick = null)
+                                RadioButton(
+                                    selected = checked,
+                                    onClick = null,
+                                    colors = androidx.compose.material3.RadioButtonDefaults.colors(
+                                        selectedColor = CdsBrand.fill,
+                                        unselectedColor = CdsText.muted,
+                                    ),
+                                )
                             }
                             Spacer(Modifier.width(CdsSpace.sm))
                             if (text.startsWith("http")) {

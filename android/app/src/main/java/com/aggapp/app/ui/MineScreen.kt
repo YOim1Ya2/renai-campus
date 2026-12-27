@@ -10,7 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,11 +43,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -59,6 +58,7 @@ import com.schedule.rachelding.ui.theme.cds.CdsBorder
 import com.schedule.rachelding.ui.theme.cds.CdsBrand
 import com.schedule.rachelding.ui.theme.cds.CdsButtonVariant
 import com.schedule.rachelding.ui.theme.cds.CdsCard
+import com.schedule.rachelding.ui.theme.cds.CdsField
 import com.schedule.rachelding.ui.theme.cds.CdsFill
 import com.schedule.rachelding.ui.theme.cds.CdsRadius
 import com.schedule.rachelding.ui.theme.cds.CdsSpace
@@ -220,31 +220,36 @@ fun MineScreen(vm: MineViewModel = androidx.lifecycle.viewmodel.compose.viewMode
                                 fontSize = CdsType.bodySm,
                                 color = CdsText.secondary,
                             )
-                            Spacer(Modifier.height(8.dp))
-                            MineField(
+                            Spacer(Modifier.height(10.dp))
+                            CdsField(
                                 value = phone,
                                 onValueChange = { phone = it },
                                 placeholder = "手机号",
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                                tabularNums = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
-                            Spacer(Modifier.height(8.dp))
+                            Spacer(Modifier.height(10.dp))
                             Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                                MineField(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                CdsField(
                                     value = smsCode,
                                     onValueChange = { smsCode = it },
                                     placeholder = "验证码",
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    tabularNums = true,
                                     modifier = Modifier.weight(1f),
                                 )
                                 Button(
                                     onClick = { vm.sendTaobaoSms(phone) },
-                                    modifier = Modifier.height(56.dp),
-enabled = !state.busy,
+                                    modifier = Modifier.height(46.dp),
+                                    shape = RoundedCornerShape(14.dp),
+                                    enabled = !state.busy,
                                 ) { Text("获取验证码") }
                             }
-                            Spacer(Modifier.height(8.dp))
+                            Spacer(Modifier.height(10.dp))
                             Button(
                                 onClick = { vm.loginTaobao(smsCode) },
                                 enabled = !state.busy && state.smsSent && smsCode.isNotBlank(),
@@ -252,7 +257,7 @@ enabled = !state.busy,
                             ) { Text("登录") }
                             LogoutRow(state.loginStates[Platform.TAOBAO]) { vm.logout(Platform.TAOBAO) }
 
-                            Spacer(Modifier.height(4.dp))
+                            Spacer(Modifier.height(8.dp))
                             OutlinedButton(
                                 onClick = { vm.openTbWebLogin() },
                                 enabled = !state.busy,
@@ -281,28 +286,32 @@ enabled = !state.busy,
                                 fontSize = CdsType.bodySm,
                                 color = CdsText.secondary,
                             )
-                            Spacer(Modifier.height(8.dp))
-                            MineField(
+                            Spacer(Modifier.height(10.dp))
+                            CdsField(
                                 value = phone,
                                 onValueChange = { phone = it },
                                 placeholder = "手机号",
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                                tabularNums = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
-                            Spacer(Modifier.height(8.dp))
+                            Spacer(Modifier.height(10.dp))
                             Button(
                                 onClick = { vm.jdPrepareSms(phone) },
                                 enabled = !state.busy && phone.length == 11,
                                 modifier = Modifier.fillMaxWidth(),
                             ) { Text("获取验证码") }
                             if (state.jdSmsSent) {
-                                Spacer(Modifier.height(8.dp))
-                                MineField(
+                                Spacer(Modifier.height(10.dp))
+                                CdsField(
                                     value = smsCode,
                                     onValueChange = { smsCode = it },
                                     placeholder = "短信验证码",
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    tabularNums = true,
                                     modifier = Modifier.fillMaxWidth(),
                                 )
-                                Spacer(Modifier.height(8.dp))
+                                Spacer(Modifier.height(10.dp))
                                 Button(
                                     onClick = { vm.jdVerifySms(smsCode) },
                                     enabled = !state.busy && smsCode.isNotBlank(),
@@ -326,7 +335,7 @@ enabled = !state.busy,
                                 Text(if (showJdPaste) "收起粘贴登录" else "粘贴 pt_key/pin 兜底")
                             }
                             if (showJdPaste) {
-                                MineField(
+                                CdsField(
                                     value = jdPtKey,
                                     onValueChange = { jdPtKey = it },
                                     placeholder = "pt_key",
@@ -334,10 +343,10 @@ enabled = !state.busy,
                                 )
                                 Spacer(Modifier.height(8.dp))
                                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                                    MineField(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    CdsField(
                                         value = jdPin,
                                         onValueChange = { jdPin = it },
                                         placeholder = "pin",
@@ -346,6 +355,8 @@ enabled = !state.busy,
                                     Button(
                                         onClick = { vm.loginJd(jdPtKey, jdPin) },
                                         enabled = !state.busy,
+                                        modifier = Modifier.height(46.dp),
+                                        shape = RoundedCornerShape(14.dp),
                                     ) { Text("保存") }
                                 }
                             }
@@ -368,31 +379,36 @@ enabled = !state.busy,
                                 fontSize = CdsType.bodySm,
                                 color = CdsText.secondary,
                             )
-                            Spacer(Modifier.height(8.dp))
-                            MineField(
+                            Spacer(Modifier.height(10.dp))
+                            CdsField(
                                 value = phone,
                                 onValueChange = { phone = it },
                                 placeholder = "手机号",
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                                tabularNums = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
-                            Spacer(Modifier.height(8.dp))
+                            Spacer(Modifier.height(10.dp))
                             Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                                MineField(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                CdsField(
                                     value = smsCode,
                                     onValueChange = { smsCode = it },
                                     placeholder = "验证码",
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    tabularNums = true,
                                     modifier = Modifier.weight(1f),
                                 )
                                 Button(
                                     onClick = { vm.sfStartCaptcha(phone) },
                                     enabled = !state.busy,
-                                    modifier = Modifier.height(56.dp),
+                                    modifier = Modifier.height(46.dp),
+                                    shape = RoundedCornerShape(14.dp),
                                 ) { Text("获取验证码") }
                             }
-                            Spacer(Modifier.height(8.dp))
+                            Spacer(Modifier.height(10.dp))
                             Button(
                                 onClick = { vm.loginSfSms(smsCode) },
                                 enabled = !state.busy && state.sfSmsSent && smsCode.isNotBlank(),
@@ -404,7 +420,7 @@ enabled = !state.busy,
                                 Text(if (showSfPaste) "收起粘贴登录" else "粘贴 YJY-Auth 兜底（旧驿收发链路）")
                             }
                             if (showSfPaste) {
-                                MineField(
+                                CdsField(
                                     value = sfToken,
                                     onValueChange = { sfToken = it },
                                     placeholder = "YJY-Auth",
@@ -476,14 +492,16 @@ enabled = !state.busy,
                                 fontSize = CdsType.bodySm,
                                 color = CdsText.secondary,
                             )
-                            Spacer(Modifier.height(8.dp))
-                            MineField(
+                            Spacer(Modifier.height(10.dp))
+                            CdsField(
                                 value = phone,
                                 onValueChange = { phone = it },
                                 placeholder = "手机号",
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                                tabularNums = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
-                            Spacer(Modifier.height(8.dp))
+                            Spacer(Modifier.height(10.dp))
                             // 图形验证码：点图换一张（发短信前置，README §3.2）
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 state.ryllVcodeBase64?.let { dataUrl ->
@@ -494,7 +512,8 @@ enabled = !state.busy,
                                             contentDescription = "图形验证码",
                                             modifier = Modifier
                                                 .width(132.dp)
-                                                .height(44.dp)
+                                                .height(46.dp)
+                                                .clip(RoundedCornerShape(10.dp))
                                                 .androidClickable { vm.ryllFetchVcode() },
                                         )
                                     } else {
@@ -504,31 +523,35 @@ enabled = !state.busy,
                                     OutlinedButton(
                                         onClick = { vm.ryllFetchVcode() },
                                         enabled = !state.busy,
+                                        modifier = Modifier.height(46.dp),
+                                        shape = RoundedCornerShape(14.dp),
                                     ) { Text("获取图形码") }
                                 }
                                 Spacer(Modifier.width(8.dp))
-                                MineField(
+                                CdsField(
                                     value = ryllCaptcha,
                                     onValueChange = { ryllCaptcha = it },
                                     placeholder = "图形验证码",
                                     modifier = Modifier.weight(1f),
                                 )
                             }
-                            Spacer(Modifier.height(8.dp))
+                            Spacer(Modifier.height(10.dp))
                             Button(
                                 onClick = { vm.ryllSendSms(phone, ryllCaptcha) },
                                 enabled = !state.busy && phone.length == 11 && ryllCaptcha.isNotBlank(),
                                 modifier = Modifier.fillMaxWidth(),
                             ) { Text("发送短信验证码") }
                             if (state.ryllSmsSent) {
-                                Spacer(Modifier.height(8.dp))
-                                MineField(
+                                Spacer(Modifier.height(10.dp))
+                                CdsField(
                                     value = smsCode,
                                     onValueChange = { smsCode = it },
                                     placeholder = "短信验证码",
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    tabularNums = true,
                                     modifier = Modifier.fillMaxWidth(),
                                 )
-                                Spacer(Modifier.height(8.dp))
+                                Spacer(Modifier.height(10.dp))
                                 Button(
                                     onClick = { vm.ryllLogin(smsCode) },
                                     enabled = !state.busy && smsCode.isNotBlank(),
@@ -840,39 +863,6 @@ enabled = !state.busy,
 
             }
         }
-    }
-}
-
-/** 扁平输入框：跟作业模块同一套（s1 底 + 发丝边 + 占位文字），没有 Material 的浮动标签。 */
-@Composable
-private fun MineField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    placeholder: String,
-    modifier: Modifier = Modifier,
-) {
-    val shape = RoundedCornerShape(CdsRadius.lg)
-    val fieldBg = if (IsDark) CdsSurface.groove else CdsSurface.softBg
-    Box(
-        modifier
-            .height(46.dp)
-            .clip(shape)
-            .background(fieldBg)
-            .border(if (IsDark) 0.8.dp else 0.5.dp, CdsBorder.normal, shape)
-            .padding(horizontal = CdsSpace.md),
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        if (value.isEmpty()) {
-            Text(placeholder, fontSize = CdsType.body, color = CdsText.muted)
-        }
-        BasicTextField(
-            value = value,
-            onValueChange = onValueChange,
-            singleLine = true,
-            textStyle = TextStyle(color = CdsText.primary, fontSize = CdsType.body),
-            cursorBrush = SolidColor(CdsBrand.fill),
-            modifier = Modifier.fillMaxWidth(),
-        )
     }
 }
 

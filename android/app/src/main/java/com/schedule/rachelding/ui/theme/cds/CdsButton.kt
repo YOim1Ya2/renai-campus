@@ -33,10 +33,10 @@ import com.schedule.rachelding.ui.theme.IsDark
 
 /** 按钮四级尺寸 */
 enum class CdsButtonSize(val minHeight: Dp, val hPad: Dp, val fontSize: Int) {
-    XS(26.dp, 8.dp, 11),
-    SM(30.dp, 10.dp, 12),
-    MD(34.dp, 12.dp, 13),
-    LG(40.dp, 16.dp, 14),
+    XS(28.dp, 10.dp, 11),
+    SM(32.dp, 12.dp, 12),
+    MD(40.dp, 14.dp, 13),
+    LG(46.dp, 16.dp, 14),
 }
 
 /** 按钮五种变体 */
@@ -64,29 +64,41 @@ fun CdsButton(
         label = "cds-btn-scale",
     )
 
-    val disabledBg = if (IsDark) Color(0xFF242320) else Color(0xFFECEAE3)
+    val dark = IsDark
+    val disabledBg = if (variant == CdsButtonVariant.Ghost) {
+        Color.Transparent
+    } else if (dark) {
+        Color(0xFF262522)
+    } else {
+        Color(0xFFECEAE3)
+    }
+    val disabledFg = if (dark) Color(0xFF6E6A63) else Color(0xFF9E9A92)
+    val secondaryBg = if (dark) Color(0xFF262522) else Color(0xFFF7F5EF)
+    val secondaryBorder = if (dark) Color(0x1FFFFFFF) else Color(0xFFDED9CE)
     val (bg, fg, bd) = when (variant) {
         CdsButtonVariant.Primary -> Triple(CdsBrand.fill, CdsBrand.onFill, Color.Transparent)
-        CdsButtonVariant.Secondary -> Triple(
-            CdsSurface.softBg,
-            CdsText.primary,
-            if (IsDark) Color(0x1AFFFFFF) else Color(0xFFE6E2D8),
-        )
+        CdsButtonVariant.Secondary -> Triple(secondaryBg, CdsText.primary, secondaryBorder)
         CdsButtonVariant.Ghost -> Triple(Color.Transparent, CdsText.secondary, Color.Transparent)
-        CdsButtonVariant.Outline -> Triple(Color.Transparent, CdsText.primary, CdsBorder.strong)
+        CdsButtonVariant.Outline -> Triple(secondaryBg, CdsText.primary, secondaryBorder)
         CdsButtonVariant.Danger -> Triple(CdsFill.danger, CdsOn.danger, Color.Transparent)
     }
-    val radius = if (size == CdsButtonSize.XS) CdsRadius.md else CdsRadius.lg
+    val radius = when (size) {
+        CdsButtonSize.XS -> 10.dp
+        CdsButtonSize.SM -> 12.dp
+        CdsButtonSize.MD -> 13.dp
+        CdsButtonSize.LG -> 14.dp
+    }
+    val shape = RoundedCornerShape(radius)
 
     Box(
         modifier
-            .scale(if (CdsReduceMotion.enabled) scale else 1f)
+            .scale(if (CdsReduceMotion.enabled) 1f else scale)
             .defaultMinSize(minHeight = size.minHeight)
-            .clip(RoundedCornerShape(radius))
+            .clip(shape)
             .background(if (enabled) bg else disabledBg)
             .then(
-                if (bd != Color.Transparent) {
-                    Modifier.border(if (IsDark) 0.8.dp else 0.6.dp, bd, RoundedCornerShape(radius))
+                if (enabled && bd != Color.Transparent) {
+                    Modifier.border(0.8.dp, bd, shape)
                 } else {
                     Modifier
                 },
@@ -102,14 +114,14 @@ fun CdsButton(
                 CircularProgressIndicator(
                     color = fg,
                     strokeWidth = 1.6.dp,
-                    modifier = Modifier.size(size.minHeight * 0.45f),
+                    modifier = Modifier.size(size.minHeight * 0.42f),
                 )
             } else {
                 if (icon != null) {
                     Icon(
                         icon,
                         null,
-                        tint = if (enabled) fg else CdsText.disabled,
+                        tint = if (enabled) fg else disabledFg,
                         modifier = Modifier.size(CdsSize.iconSm),
                     )
                     Spacer(Modifier.size(6.dp))
@@ -118,7 +130,7 @@ fun CdsButton(
                     text,
                     fontSize = size.fontSize.sp,
                     fontWeight = FontWeight.Medium,
-                    color = if (enabled) fg else CdsText.disabled,
+                    color = if (enabled) fg else disabledFg,
                 )
             }
         }

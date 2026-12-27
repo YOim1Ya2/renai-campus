@@ -24,9 +24,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,7 +37,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.TextStyle
@@ -44,7 +45,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.schedule.rachelding.ui.theme.GlassEdge
+import com.schedule.rachelding.ui.theme.IsDark
 import com.schedule.rachelding.ui.theme.cds.CdsBorder
 import com.schedule.rachelding.ui.theme.cds.CdsButton
 import com.schedule.rachelding.ui.theme.cds.CdsButtonSize
@@ -58,6 +59,15 @@ import com.schedule.rachelding.ui.theme.cds.CdsSpace
 import com.schedule.rachelding.ui.theme.cds.CdsSurface
 import com.schedule.rachelding.ui.theme.cds.CdsText
 import com.schedule.rachelding.ui.theme.cds.CdsType
+
+/** 统一弹窗 / 底表暖纸双态容器底色（浅 #FAF8F2 / 深 #1F1F1D）。 */
+val CdsDialogContainerColor: Color get() = if (IsDark) Color(0xFF1F1F1D) else Color(0xFFFAF8F2)
+
+/** 统一 ModalBottomSheet 暖纸双态容器底色（浅 #FAF8F2 / 深 #1F1F1D）。 */
+val CdsSheetContainerColor: Color get() = CdsDialogContainerColor
+
+/** 统一 ModalBottomSheet 顶部 28dp 圆角壳层。 */
+val CdsSheetShape: Shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
 
 /**
  * App 自己的弹窗，全 App 居中弹窗只走这一个。
@@ -82,8 +92,8 @@ fun CdsDialog(
     icon: (@Composable () -> Unit)? = null,
     title: (@Composable () -> Unit)? = null,
     text: (@Composable () -> Unit)? = null,
-    shape: Shape = CdsRadius.shapeComposer,
-    containerColor: Color = CdsSurface.s2,
+    shape: Shape = RoundedCornerShape(26.dp),
+    containerColor: Color = CdsDialogContainerColor,
     iconContentColor: Color = CdsText.secondary,
     titleContentColor: Color = CdsText.primary,
     textContentColor: Color = CdsText.secondary,
@@ -146,18 +156,23 @@ fun CdsDialog(
                 enter = fadeIn(enterSpec) + scaleIn(initialScale = 0.96f, animationSpec = enterSpec),
                 exit = fadeOut(exitSpec) + scaleOut(targetScale = 0.96f, animationSpec = exitSpec),
             ) {
+                val dark = IsDark
+                val resolvedBg = if (containerColor == CdsSurface.s2) CdsDialogContainerColor else containerColor
+                val dialogBorder = if (dark) {
+                    BorderStroke(0.8.dp, Color(0x1AFFFFFF))
+                } else {
+                    BorderStroke(0.6.dp, Color(0xFFE8E4DA))
+                }
+                val shadowMod = if (dark) Modifier else CdsShadow.popover(shape)
                 Surface(
                     shape = shape,
-                    color = containerColor,
-                    border = BorderStroke(
-                        0.5.dp,
-                        Brush.verticalGradient(listOf(GlassEdge, CdsBorder.hairline)),
-                    ),
+                    color = resolvedBg,
+                    border = dialogBorder,
                     modifier = modifier
                         .widthIn(max = 480.dp)
                         .fillMaxWidth()
                         .heightIn(max = maxHeight.coerceAtMost(640.dp))
-                        .then(CdsShadow.popover(shape)),
+                        .then(shadowMod),
                 ) {
                     Column {
                         Column(
@@ -168,24 +183,30 @@ fun CdsDialog(
                             verticalArrangement = Arrangement.spacedBy(CdsSpace.md),
                         ) {
                             icon?.let {
-                                ProvideTextStyle(TextStyle(color = iconContentColor)) { it() }
+                                CompositionLocalProvider(LocalContentColor provides iconContentColor) {
+                                    ProvideTextStyle(TextStyle(color = iconContentColor)) { it() }
+                                }
                             }
                             title?.let {
-                                ProvideTextStyle(
-                                    TextStyle(
-                                        color = titleContentColor,
-                                        fontSize = CdsType.titleLg,
-                                        fontWeight = FontWeight.SemiBold,
-                                    ),
-                                ) { it() }
+                                CompositionLocalProvider(LocalContentColor provides titleContentColor) {
+                                    ProvideTextStyle(
+                                        TextStyle(
+                                            color = titleContentColor,
+                                            fontSize = CdsType.titleLg,
+                                            fontWeight = FontWeight.SemiBold,
+                                        ),
+                                    ) { it() }
+                                }
                             }
                             text?.let {
-                                ProvideTextStyle(
-                                    TextStyle(color = textContentColor, fontSize = CdsType.bodySm),
-                                ) { it() }
+                                CompositionLocalProvider(LocalContentColor provides textContentColor) {
+                                    ProvideTextStyle(
+                                        TextStyle(color = textContentColor, fontSize = CdsType.bodySm),
+                                    ) { it() }
+                                }
                             }
                         }
-                        HorizontalDivider(color = CdsBorder.normal, thickness = 0.5.dp)
+                        HorizontalDivider(color = CdsBorder.divider, thickness = 0.5.dp)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -211,14 +232,14 @@ fun CdsDialogButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    variant: CdsButtonVariant = CdsButtonVariant.Secondary,
+    variant: CdsButtonVariant = CdsButtonVariant.Ghost,
     enabled: Boolean = true,
     loading: Boolean = false,
 ) {
     CdsButton(
         text = text,
         onClick = onClick,
-        modifier = modifier.heightIn(min = CdsLayout.touchMin),
+        modifier = modifier.heightIn(min = 42.dp),
         size = CdsButtonSize.MD,
         variant = variant,
         enabled = enabled,
@@ -227,23 +248,22 @@ fun CdsDialogButton(
 }
 
 /**
- * 底部弹层的拖拽把手。
- *
- * 走 CDS 口径的细短条，不用 Material 的圆角胶囊 —— 全 App 的 sheet 顶部都长这一个样。
+ * 底部弹层的居中暖灰拖拽胶囊（36×4dp，浅 #D8D3C8 / 深 #3D3B37）。
  */
 @Composable
 fun CdsSheetHandle(modifier: Modifier = Modifier) {
+    val handleColor = if (IsDark) Color(0xFF3D3B37) else Color(0xFFD8D3C8)
     Box(
         modifier
             .fillMaxWidth()
-            .padding(top = CdsSpace.sm, bottom = CdsSpace.xs),
+            .padding(top = 10.dp, bottom = 6.dp),
         contentAlignment = Alignment.Center,
     ) {
         Box(
             Modifier
                 .size(width = 36.dp, height = 4.dp)
                 .clip(RoundedCornerShape(CdsRadius.pill))
-                .background(CdsBorder.normal),
+                .background(handleColor),
         )
     }
 }

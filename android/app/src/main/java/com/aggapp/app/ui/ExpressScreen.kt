@@ -26,7 +26,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -52,12 +52,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -69,13 +68,15 @@ import com.aggapp.core.model.ExpressItem
 import com.aggapp.core.model.ExpressStatus
 import com.aggapp.core.model.Platform
 import com.aggapp.core.model.TrackPoint
+import com.schedule.rachelding.ui.common.CdsSheetContainerColor
 import com.schedule.rachelding.ui.common.CdsSheetHandle
+import com.schedule.rachelding.ui.common.CdsSheetShape
 import com.schedule.rachelding.ui.common.SyncSystemBarIcons
-import com.schedule.rachelding.ui.theme.IsDark
 import com.schedule.rachelding.ui.theme.cds.CdsBorder
 import com.schedule.rachelding.ui.theme.cds.CdsBrand
 import com.schedule.rachelding.ui.theme.cds.CdsCard
 import com.schedule.rachelding.ui.theme.cds.CdsEmptyState
+import com.schedule.rachelding.ui.theme.cds.CdsField
 import com.schedule.rachelding.ui.theme.cds.CdsFill
 import com.schedule.rachelding.ui.theme.cds.CdsRadius
 import com.schedule.rachelding.ui.theme.cds.CdsSegmented
@@ -141,7 +142,7 @@ fun ExpressScreen(
         title = "快递",
         subtitle = "包裹动态与取件码查询",
         action = {
-            IconButton(
+            AggHeaderIconButton(
                 onClick = { viewModel.refresh(force = true) },
                 enabled = !ui.loading,
             ) {
@@ -180,10 +181,11 @@ fun ExpressScreen(
             // ============ 运单号查询卡 ============
             CdsCard(Modifier.fillMaxWidth()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    ExpressField(
+                    CdsField(
                         value = waybillInput,
                         onValueChange = { waybillInput = it },
                         placeholder = "运单号",
+                        tabularNums = true,
                         modifier = Modifier.weight(1f),
                     )
                     Spacer(Modifier.width(CdsSpace.sm))
@@ -193,6 +195,8 @@ fun ExpressScreen(
                             waybillInput = "" // 查询后清空输入框（结果已在下方展示/加入跟踪）
                         },
                         enabled = waybillInput.isNotBlank() && !ui.searching,
+                        modifier = Modifier.height(46.dp),
+                        shape = RoundedCornerShape(14.dp),
                     ) {
                         if (ui.searching) {
                             CircularProgressIndicator(
@@ -267,18 +271,22 @@ fun ExpressScreen(
                     }
                     Spacer(Modifier.height(CdsSpace.sm))
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        ExpressField(
+                        CdsField(
                             value = suffixInput,
                             onValueChange = {
                                 if (it.length <= 4 && it.all { c -> c.isDigit() }) suffixInput = it
                             },
                             placeholder = "手机后 4 位",
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            tabularNums = true,
                             modifier = Modifier.weight(1f),
                         )
                         Spacer(Modifier.width(CdsSpace.sm))
                         Button(
                             onClick = { viewModel.lookupWithSuffix(suffixInput) },
                             enabled = suffixInput.length == 4 && !ui.searching,
+                            modifier = Modifier.height(46.dp),
+                            shape = RoundedCornerShape(14.dp),
                         ) { Text("验证查询") }
                     }
                 }
@@ -417,8 +425,8 @@ fun ExpressScreen(
     if (detailItem != null) {
         ModalBottomSheet(
             onDismissRequest = viewModel::dismissDetail,
-            containerColor = CdsSurface.s2,
-            shape = RoundedCornerShape(topStart = CdsRadius.xxl, topEnd = CdsRadius.xxl),
+            containerColor = CdsSheetContainerColor,
+            shape = CdsSheetShape,
             dragHandle = { CdsSheetHandle() },
         ) {
             SyncSystemBarIcons()
@@ -441,39 +449,6 @@ private fun filterGroups(groups: List<StationGroup>, platform: Platform?): List<
     return groups.mapNotNull { group ->
         val scoped = group.items.filter { it.platform == platform }
         if (scoped.isEmpty()) null else group.copy(items = scoped)
-    }
-}
-
-/** 扁平输入框：跟作业模块同一套（s1 底 + 发丝边 + 占位文字），没有 Material 的浮动标签。 */
-@Composable
-private fun ExpressField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    placeholder: String,
-    modifier: Modifier = Modifier,
-) {
-    val shape = RoundedCornerShape(CdsRadius.lg)
-    val fieldBg = if (IsDark) CdsSurface.groove else CdsSurface.softBg
-    Box(
-        modifier
-            .height(44.dp)
-            .clip(shape)
-            .background(fieldBg)
-            .border(if (IsDark) 0.8.dp else 0.5.dp, CdsBorder.normal, shape)
-            .padding(horizontal = CdsSpace.md),
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        if (value.isEmpty()) {
-            Text(placeholder, fontSize = CdsType.body, color = CdsText.muted)
-        }
-        BasicTextField(
-            value = value,
-            onValueChange = onValueChange,
-            singleLine = true,
-            textStyle = TextStyle(color = CdsText.primary, fontSize = CdsType.body),
-            cursorBrush = SolidColor(CdsBrand.fill),
-            modifier = Modifier.fillMaxWidth(),
-        )
     }
 }
 
@@ -517,12 +492,12 @@ private fun ExpressListSkeleton() {
                     CdsSkeleton(48.dp, Modifier.size(48.dp), radius = CdsRadius.lg)
                     Spacer(Modifier.width(CdsSpace.sm))
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(CdsSpace.xs)) {
-                        CdsSkeleton(14.dp, Modifier.fillMaxWidth(0.55f))
-                        CdsSkeleton(12.dp, Modifier.fillMaxWidth(0.8f))
+                        CdsSkeleton(14.dp, Modifier.fillMaxWidth(0.55f), radius = 6.dp)
+                        CdsSkeleton(12.dp, Modifier.fillMaxWidth(0.8f), radius = 6.dp)
                     }
                 }
                 Spacer(Modifier.height(CdsSpace.sm))
-                CdsSkeleton(12.dp, Modifier.fillMaxWidth(0.35f))
+                CdsSkeleton(12.dp, Modifier.fillMaxWidth(0.35f), radius = 6.dp)
             }
         }
     }
@@ -1015,8 +990,8 @@ private fun DetailSkeleton() {
                 CdsSkeleton(9.dp, Modifier.size(9.dp), radius = CdsRadius.pill)
                 Spacer(Modifier.width(CdsSpace.sm))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(CdsSpace.xs)) {
-                    CdsSkeleton(13.dp, Modifier.fillMaxWidth(0.4f))
-                    CdsSkeleton(12.dp, Modifier.fillMaxWidth(0.75f))
+                    CdsSkeleton(13.dp, Modifier.fillMaxWidth(0.4f), radius = 6.dp)
+                    CdsSkeleton(12.dp, Modifier.fillMaxWidth(0.75f), radius = 6.dp)
                 }
             }
         }

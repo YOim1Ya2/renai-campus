@@ -29,24 +29,28 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.schedule.rachelding.ui.theme.IsDark
-import com.schedule.rachelding.ui.theme.cds.CdsBorder
 import com.schedule.rachelding.ui.theme.cds.CdsBrand
 import com.schedule.rachelding.ui.theme.cds.CdsFill
-import com.schedule.rachelding.ui.theme.cds.CdsRadius
+import com.schedule.rachelding.ui.theme.cds.CdsMotion
+import com.schedule.rachelding.ui.theme.cds.CdsReduceMotion
 import com.schedule.rachelding.ui.theme.cds.CdsText
 
+/** 全宽按钮默认圆角 15dp，同行配对输入框按钮传 RoundedCornerShape(14.dp) + height(46.dp)。 */
+private val AggFullButtonShape = RoundedCornerShape(15.dp)
+
 /**
- * 快递模块按钮（暖纸墨黑 × 深色柔暖白主操作，禁用态清晰中性暖灰层次）。
+ * 快递模块主按钮（默认高度 48dp / 圆角 15dp；浅色墨黑 #1B1A18 / 深色柔暖白 #F2F0EB；禁用态统一暖灰层次）。
  */
 @Composable
 fun Button(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    shape: Shape = RoundedCornerShape(CdsRadius.md),
+    shape: Shape = AggFullButtonShape,
     colors: ButtonColors = ButtonDefaults.buttonColors(),
     elevation: androidx.compose.material3.ButtonElevation? = null,
     border: BorderStroke? = null,
@@ -54,16 +58,27 @@ fun Button(
     interactionSource: MutableInteractionSource? = null,
     content: @Composable RowScope.() -> Unit,
 ) {
+    val dark = IsDark
     val interaction = interactionSource ?: remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed && enabled) 0.98f else 1f, label = "aggBtnPress")
-    val disabledBg = if (IsDark) Color(0xFF242320) else Color(0xFFECEAE3)
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.98f else 1f,
+        animationSpec = CdsMotion.fast(),
+        label = "aggBtnPress",
+    )
+    val disabledBg = if (dark) Color(0xFF262522) else Color(0xFFECEAE3)
+    val disabledFg = if (dark) Color(0xFF6E6A63) else Color(0xFF9E9A92)
+    val activeBg = if (pressed && enabled) CdsFill.brandHover else CdsBrand.fill
     Box(
         modifier
-            .graphicsLayer { scaleX = scale; scaleY = scale }
-            .heightIn(min = 44.dp)
-            .clip(RoundedCornerShape(CdsRadius.md))
-            .background(if (enabled) CdsBrand.fill else disabledBg)
+            .graphicsLayer {
+                val s = if (CdsReduceMotion.enabled) 1f else scale
+                scaleX = s
+                scaleY = s
+            }
+            .heightIn(min = 48.dp)
+            .clip(shape)
+            .background(if (enabled) activeBg else disabledBg)
             .clickable(
                 enabled = enabled,
                 interactionSource = interaction,
@@ -74,7 +89,11 @@ fun Button(
         contentAlignment = Alignment.Center,
     ) {
         CompositionLocalProvider(
-            LocalContentColor provides if (enabled) CdsBrand.onFill else CdsText.disabled,
+            LocalContentColor provides if (enabled) CdsBrand.onFill else disabledFg,
+            LocalTextStyle provides LocalTextStyle.current.copy(
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+            ),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -84,12 +103,15 @@ fun Button(
     }
 }
 
+/**
+ * 快递模块次级描边按钮（浅 #F7F5EF 微底 + 0.8dp #DED9CE 暖边 / 深 #262522 微底 + 0.8dp 0x1FFFFFFF 边）。
+ */
 @Composable
 fun OutlinedButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    shape: Shape = RoundedCornerShape(CdsRadius.md),
+    shape: Shape = AggFullButtonShape,
     colors: ButtonColors = ButtonDefaults.outlinedButtonColors(),
     elevation: androidx.compose.material3.ButtonElevation? = null,
     border: BorderStroke? = null,
@@ -97,19 +119,37 @@ fun OutlinedButton(
     interactionSource: MutableInteractionSource? = null,
     content: @Composable RowScope.() -> Unit,
 ) {
+    val dark = IsDark
     val interaction = interactionSource ?: remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed && enabled) 0.98f else 1f, label = "aggOutlinePress")
-    val btnShape = RoundedCornerShape(CdsRadius.md)
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.98f else 1f,
+        animationSpec = CdsMotion.fast(),
+        label = "aggOutlinePress",
+    )
+    val activeBg = when {
+        pressed && enabled -> if (dark) Color(0xFF302F2B) else Color(0xFFEDE9DF)
+        else -> if (dark) Color(0xFF262522) else Color(0xFFF7F5EF)
+    }
+    val disabledBg = if (dark) Color(0xFF262522) else Color(0xFFECEAE3)
+    val disabledFg = if (dark) Color(0xFF6E6A63) else Color(0xFF9E9A92)
+    val strokeColor = if (dark) Color(0x1FFFFFFF) else Color(0xFFDED9CE)
     Box(
         modifier
-            .graphicsLayer { scaleX = scale; scaleY = scale }
-            .heightIn(min = 44.dp)
-            .clip(btnShape)
-            .border(
-                width = if (IsDark) 0.8.dp else 1.dp,
-                color = if (enabled) CdsBorder.strong else CdsBorder.normal,
-                shape = btnShape,
+            .graphicsLayer {
+                val s = if (CdsReduceMotion.enabled) 1f else scale
+                scaleX = s
+                scaleY = s
+            }
+            .heightIn(min = 48.dp)
+            .clip(shape)
+            .background(if (enabled) activeBg else disabledBg)
+            .then(
+                if (enabled) {
+                    Modifier.border(width = 0.8.dp, color = strokeColor, shape = shape)
+                } else {
+                    Modifier
+                },
             )
             .clickable(
                 enabled = enabled,
@@ -121,7 +161,11 @@ fun OutlinedButton(
         contentAlignment = Alignment.Center,
     ) {
         CompositionLocalProvider(
-            LocalContentColor provides if (enabled) CdsText.primary else CdsText.disabled,
+            LocalContentColor provides if (enabled) CdsText.primary else disabledFg,
+            LocalTextStyle provides LocalTextStyle.current.copy(
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+            ),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -136,7 +180,7 @@ fun TextButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    shape: Shape = RoundedCornerShape(CdsRadius.md),
+    shape: Shape = RoundedCornerShape(10.dp),
     colors: ButtonColors = ButtonDefaults.textButtonColors(),
     elevation: androidx.compose.material3.ButtonElevation? = null,
     border: BorderStroke? = null,
@@ -144,10 +188,12 @@ fun TextButton(
     interactionSource: MutableInteractionSource? = null,
     content: @Composable RowScope.() -> Unit,
 ) {
+    val dark = IsDark
     val interaction = interactionSource ?: remember { MutableInteractionSource() }
+    val disabledFg = if (dark) Color(0xFF6E6A63) else Color(0xFF9E9A92)
     Box(
         modifier
-            .clip(RoundedCornerShape(CdsRadius.md))
+            .clip(shape)
             .clickable(
                 enabled = enabled,
                 interactionSource = interaction,
@@ -158,7 +204,7 @@ fun TextButton(
         contentAlignment = Alignment.Center,
     ) {
         CompositionLocalProvider(
-            LocalContentColor provides if (enabled) CdsText.secondary else CdsText.disabled,
+            LocalContentColor provides if (enabled) CdsText.secondary else disabledFg,
             LocalTextStyle provides LocalTextStyle.current.copy(fontSize = 13.sp),
         ) {
             Row(

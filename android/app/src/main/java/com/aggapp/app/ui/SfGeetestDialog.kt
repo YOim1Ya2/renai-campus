@@ -21,7 +21,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.schedule.rachelding.ui.common.CdsSheetContainerColor
 import com.schedule.rachelding.ui.common.CdsSheetHandle
+import com.schedule.rachelding.ui.common.CdsSheetShape
 import com.schedule.rachelding.ui.common.SyncSystemBarIcons
 import com.schedule.rachelding.ui.theme.cds.CdsButton
 import com.schedule.rachelding.ui.theme.cds.CdsButtonSize
@@ -51,8 +53,8 @@ fun SfGeetestDialog(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = CdsSurface.s2,
-        shape = RoundedCornerShape(topStart = CdsRadius.xxl, topEnd = CdsRadius.xxl),
+        containerColor = CdsSheetContainerColor,
+        shape = CdsSheetShape,
         dragHandle = { CdsSheetHandle() },
     ) {
         SyncSystemBarIcons()
