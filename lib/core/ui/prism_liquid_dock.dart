@@ -25,11 +25,17 @@ const _restingRadius = _trackHeight / 2; // 28.0 (concentric: 32 - 4)
 const _restingPill = BorderRadius.all(Radius.circular(_restingRadius));
 const _trackTime = Duration(milliseconds: 65);
 const _dockCurve = Cubic(0.22, 1.0, 0.36, 1.0);
-const _breakoutY = 2.0; // Base +2px; becomes ~3.2px past dock rim with hold swell
-const _dragHeight = _dockHeight + _breakoutY * 2; // 68.0 (~70.4px at steady hold)
+const _breakoutY = 1.55; // Converged ~14.6% total overflow (5.45 vs 6.38px local) to hug the 1.04x dock
+const _dragHeight = _dockHeight + _breakoutY * 2; // 67.1 (~69.45px local / ~72.23px on-screen at 1.04x)
 const _dragWidthFactor = 1.22; // 1.18 ~ 1.24 * slotWidth
 const _dragAspectFloor = 1.62; // Elongated iOS 26 pill ratio (1.60 : 1 ~ 1.75 : 1)
 const _edgeOverflowX = 4.0; // Smooth rim limit past outer dock left/right edge
+
+// Outer dock synchronized breathing & elastic follow drift.
+const _dockHoldScale = 1.04; // 1.038 ~ 1.042 during hold / drag
+const _dockTapPeakScale = 1.018; // Restrained single-tap pulse: 1.0 -> 1.018 -> 1.0
+const _dockTapPulseDuration = Duration(milliseconds: 195);
+const _maxDockDriftX = 2.5; // Smoothly damped ±2.0 ~ 3.0px horizontal follow drift
 
 // Jelly physics: restrained underdamped 2nd-order spring (ζ ≈ 0.51 for wobble).
 const _jellySpring = SpringDescription(mass: 1.0, stiffness: 420.0, damping: 21.0);
@@ -98,7 +104,30 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
     value: 0.0,
     animationBehavior: AnimationBehavior.normal,
   );
-  late final _motion = Listenable.merge([_position, _lens, _jelly]);
+  // Synchronized outer dock scale & horizontal elastic drift.
+  late final _dockScale = AnimationController.unbounded(
+    vsync: this,
+    value: 1.0,
+    animationBehavior: AnimationBehavior.normal,
+  );
+  late final _dockDriftX = AnimationController.unbounded(
+    vsync: this,
+    value: 0.0,
+    animationBehavior: AnimationBehavior.normal,
+  );
+  late final _tapPulse = AnimationController(
+    vsync: this,
+    duration: _dockTapPulseDuration,
+  )..addListener(_onTapPulseTick);
+  Animation<double>? _tapPulseAnim;
+  late final _dockMotion = Listenable.merge([_dockScale, _dockDriftX]);
+  late final _motion = Listenable.merge([
+    _position,
+    _lens,
+    _jelly,
+    _dockScale,
+    _dockDriftX,
+  ]);
   int? _pointer;
   int _nearest = 0;
   double _target = 0;
@@ -106,6 +135,7 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
   bool _disableAnimations = false;
   bool _reducedGlass = false;
   bool _hadDragMotion = false;
+  double? _dragStartX;
   double? _lastPointerX;
   Duration? _lastPointerTime;
   double _lastDragDir = 0.0;
@@ -114,6 +144,10 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
   Rect? _lastDockRectPx;
   bool _rectSyncScheduled = false;
   bool get _held => _pointer != null;
+  double get _currentDockScale =>
+      _disableAnimations ? 1.0 : _dockScale.value.clamp(0.985, 1.055);
+  double get _currentDockDriftX =>
+      _disableAnimations ? 0.0 : _dockDriftX.value.clamp(-3.2, 3.2);
   bool get _useShader =>
       ui.ImageFilter.isShaderFilterSupported &&
       _cachedProgram != null &&
@@ -155,11 +189,82 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
     if (_disableAnimations) {
       _dragIdleTimer?.cancel();
       _dragIdleTimer = null;
+      _tapPulse.stop();
+      _tapPulseAnim = null;
       _hadDragMotion = false;
+      _dragStartX = null;
       _smoothedSpeed = 0.0;
       _position.value = widget.index.toDouble();
       _lens.value = 0;
       _jelly.value = 0;
+      _dockScale.value = 1.0;
+      _dockDriftX.value = 0.0;
+    }
+  }
+
+  void _onTapPulseTick() {
+    final anim = _tapPulseAnim;
+    if (anim == null || _disableAnimations) return;
+    _dockScale.value = _tapPulse.isCompleted ? 1.0 : anim.value;
+    if (_tapPulse.isCompleted) _tapPulseAnim = null;
+  }
+
+  void _triggerTapPulse() {
+    if (_disableAnimations) {
+      _dockScale.value = 1.0;
+      return;
+    }
+    _tapPulse.stop();
+    final start = _dockScale.value;
+    if (start >= _dockTapPeakScale) {
+      // If a brief press already lifted past 1.018, settle smoothly without a double-bump.
+      _tapPulseAnim = Tween(begin: start, end: 1.0)
+          .chain(CurveTween(curve: Curves.easeOutCubic))
+          .animate(_tapPulse);
+    } else {
+      _tapPulseAnim = TweenSequence<double>([
+        TweenSequenceItem(
+          tween: Tween(begin: start, end: _dockTapPeakScale)
+              .chain(CurveTween(curve: Curves.easeOutCubic)),
+          weight: 38,
+        ),
+        TweenSequenceItem(
+          tween: Tween(begin: _dockTapPeakScale, end: 1.0)
+              .chain(CurveTween(curve: Curves.easeInOutCubic)),
+          weight: 62,
+        ),
+      ]).animate(_tapPulse);
+    }
+    _tapPulse.forward(from: 0.0);
+  }
+
+  void _updateDockDrift(double localX, double slotWidth, {bool isMove = false}) {
+    if (_disableAnimations) return;
+    final trackW = slotWidth * widget.items.length;
+    if (trackW <= 0) return;
+    final centerRatio = ((localX / trackW) * 2.0 - 1.0).clamp(-1.0, 1.0);
+    final startX = _dragStartX;
+    final dragRatio = isMove && startX != null
+        ? ((localX - startX) / (trackW * 0.35)).clamp(-1.0, 1.0)
+        : 0.0;
+    final raw = isMove
+        ? centerRatio * 0.35 + dragRatio * 0.85
+        : centerRatio * 0.32;
+    // Soft hyperbolic saturation keeps outer glass drift gracefully inside ±2.5px.
+    final target = _maxDockDriftX * (raw / (1.0 + raw.abs() * 0.25)).clamp(-1.0, 1.0);
+    if (isMove) {
+      if (_dockDriftX.isAnimating) _dockDriftX.stop();
+      _dockDriftX.value = ui.lerpDouble(_dockDriftX.value, target, 0.32)!;
+    } else {
+      _dockDriftX.animateWith(
+        SpringSimulation(
+          _lensLiftSpring,
+          _dockDriftX.value,
+          target,
+          _dockDriftX.velocity,
+          tolerance: _springTolerance,
+        ),
+      );
     }
   }
 
@@ -177,6 +282,10 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
   void dispose() {
     _dragIdleTimer?.cancel();
     widget.selection?.removeListener(_onSelection);
+    _tapPulse.removeListener(_onTapPulseTick);
+    _tapPulse.dispose();
+    _dockScale.dispose();
+    _dockDriftX.dispose();
     _position.dispose();
     _lens.dispose();
     _jelly.dispose();
@@ -282,7 +391,10 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
       _nearest = n.round();
       PaperHaptics.tick();
     }
-    if (isMove) _driveDragJelly(event, crossedTab: crossedTab);
+    if (isMove) {
+      _driveDragJelly(event, crossedTab: crossedTab);
+      _updateDockDrift(event.localPosition.dx, width, isMove: true);
+    }
     if (_disableAnimations) return;
     _target = n;
     // Coalesce high-frequency pointer events. Restarting the controller
@@ -304,9 +416,12 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
   void _start(PointerDownEvent event, double width) {
     if (_held || event.buttons != kPrimaryButton) return;
     _dragIdleTimer?.cancel();
+    _tapPulse.stop();
+    _tapPulseAnim = null;
     _pointer = event.pointer;
     _nearest = widget.index;
     _hadDragMotion = false;
+    _dragStartX = event.localPosition.dx;
     _lastPointerX = event.localPosition.dx;
     _lastPointerTime = event.timeStamp;
     _lastDragDir = 0.0;
@@ -322,6 +437,16 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
         tolerance: _springTolerance,
       ),
     );
+    _dockScale.animateWith(
+      SpringSimulation(
+        _lensLiftSpring,
+        _dockScale.value,
+        _dockHoldScale,
+        _dockScale.velocity,
+        tolerance: _springTolerance,
+      ),
+    );
+    _updateDockDrift(event.localPosition.dx, width);
   }
 
   void _end(PointerEvent event, double width, {bool cancel = false}) {
@@ -334,11 +459,22 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
         ? -3.6 * math.max(_smoothedSpeed, _jelly.value.clamp(0.0, 1.0))
         : 0.0;
     _pointer = null;
+    _dragStartX = null;
     _lastPointerX = null;
     _lastPointerTime = null;
     _lastDragDir = 0.0;
     _smoothedSpeed = 0.0;
+    final target = cancel ? widget.index : _nearest;
     if (!_disableAnimations) {
+      _dockDriftX.animateWith(
+        SpringSimulation(
+          _lensLiftSpring,
+          _dockDriftX.value,
+          0.0,
+          _dockDriftX.velocity,
+          tolerance: _springTolerance,
+        ),
+      );
       if (wasDrag) {
         _lens.animateWith(
           SpringSimulation(
@@ -349,6 +485,15 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
             tolerance: _springTolerance,
           ),
         );
+        _dockScale.animateWith(
+          SpringSimulation(
+            _lensLiftSpring,
+            _dockScale.value,
+            1.0,
+            _dockScale.velocity,
+            tolerance: _springTolerance,
+          ),
+        );
         _reboundJelly(impulseVelocity: releaseKick);
       } else {
         // Quick tap: immediately collapse lens and keep jelly strain at zero
@@ -356,9 +501,21 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
         _lens.value = 0.0;
         _jelly.value = 0.0;
         _hadDragMotion = false;
+        if (!cancel && target != widget.index) {
+          _triggerTapPulse();
+        } else {
+          _dockScale.animateWith(
+            SpringSimulation(
+              _lensLiftSpring,
+              _dockScale.value,
+              1.0,
+              _dockScale.velocity,
+              tolerance: _springTolerance,
+            ),
+          );
+        }
       }
     }
-    final target = cancel ? widget.index : _nearest;
     if (target == widget.index) {
       _snap(target);
     } else {
@@ -438,6 +595,16 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
     return ui.ImageFilter.shader(shader, filterQuality: ui.FilterQuality.low);
   }
 
+  Rect? _transformedPhysicalRect(Rect? basePx, double dockScale, double driftX, double dpr) {
+    if (basePx == null) return null;
+    final center = Offset(basePx.center.dx + driftX * dpr, basePx.center.dy);
+    return Rect.fromCenter(
+      center: center,
+      width: basePx.width * dockScale,
+      height: basePx.height * dockScale,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final dark = widget.brightness == Brightness.dark;
@@ -447,119 +614,142 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
     MediaQuery.paddingOf(context);
     MediaQuery.sizeOf(context);
     final dpr = MediaQuery.devicePixelRatioOf(context);
-    final dockRectPx = _useShader ? _globalPhysicalRect(_dockKey, dpr) : null;
+    final baseDockRectPx = _useShader ? _globalPhysicalRect(_dockKey, dpr) : null;
     if (_useShader) {
-      _lastDockRectPx = dockRectPx;
+      _lastDockRectPx = baseDockRectPx;
       _scheduleDockRectSync(dpr);
     }
-    final dockFilter = _buildShaderFilter(
-      rectPx: dockRectPx,
-      mode: 0.0,
-      dpr: dpr,
-      dark: dark,
-      strength: 1.0,
-      cornerRadiusPx: (_dockHeight / 2) * dpr,
+
+    final trackLayer = Padding(
+      padding: const EdgeInsets.all(_trackInset),
+      child: LayoutBuilder(
+        builder: (context, bounds) {
+          final width = bounds.maxWidth / widget.items.length;
+          return Listener(
+            key: _trackKey,
+            behavior: HitTestBehavior.opaque,
+            onPointerDown: (event) => _start(event, width),
+            onPointerMove: (event) => _track(event, width, isMove: true),
+            onPointerUp: (event) => _end(event, width),
+            onPointerCancel: (event) => _end(event, width, cancel: true),
+            child: AnimatedBuilder(
+              animation: _motion,
+              builder: (context, _) => _trackView(
+                width: width,
+                dark: dark,
+                dpr: dpr,
+              ),
+            ),
+          );
+        },
+      ),
+    );
+
+    final shadowLayer = Positioned.fill(
+      child: RepaintBoundary(
+        child: IgnorePointer(
+          child: CustomPaint(
+            key: const ValueKey('dock-outer-shadow'),
+            painter: _OuterDockShadowPainter(dark: dark),
+          ),
+        ),
+      ),
     );
 
     return SafeArea(
       top: false,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-        // Attach _dockKey strictly inside margin so _globalPhysicalRect matches
-        // the exact ClipRRect glass bounds (width without 40px horizontal margin,
-        // height = 64px without 12px bottom margin).
+        // Attach _dockKey to the untransformed layout box strictly inside
+        // margin so shader rects are derived analytically from the exact
+        // transformed bounds without one-frame lag.
         child: SizedBox(
           key: _dockKey,
           height: _dockHeight,
-          // Never clip the outer Stack so the breakout crystal lens can overflow
-          // above and below the dock frame during drag interactions.
-          child: Stack(
-            fit: StackFit.expand,
-            clipBehavior: Clip.none,
-            children: [
-              // Layer 0: Outer ambient shadow clipped strictly OUTSIDE the dock
-              // capsule so BackdropFilter never samples dark shadow bleed into
-              // the glass interior.
-              Positioned.fill(
-                child: RepaintBoundary(
-                  child: IgnorePointer(
-                    child: CustomPaint(
-                      key: const ValueKey('dock-outer-shadow'),
-                      painter: _OuterDockShadowPainter(dark: dark),
-                    ),
-                  ),
-                ),
-              ),
-              // Layer 1: Dock body transparent refractive glass (Mode A),
-              // individually clipped to the outer capsule shape.
-              ClipRRect(
-                borderRadius: _pill,
-                child: _reducedGlass
-                    ? CustomPaint(
-                        foregroundPainter: _DockRim(dark: dark),
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: dark
-                                ? const Color(0xEC1F1F1D)
-                                : const Color(0xF0FCFBF8),
-                          ),
-                        ),
-                      )
-                    : BackdropFilter(
-                        filter:
-                            dockFilter ??
-                            ui.ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-                        child: CustomPaint(
-                          foregroundPainter: _DockRim(dark: dark),
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              gradient: dockFilter != null
-                                  ? null
-                                  : LinearGradient(
-                                      begin: Alignment.topCenter,
-                                      end: Alignment.bottomCenter,
-                                      colors: dark
-                                          ? const [
-                                              Color(0x661E1E1C),
-                                              Color(0x571E1E1C),
-                                            ]
-                                          : const [
-                                              Color(0x52FCFBF8),
-                                              Color(0x42FCFBF8),
-                                            ],
-                                    ),
+          child: AnimatedBuilder(
+            animation: _dockMotion,
+            child: trackLayer,
+            builder: (context, child) {
+              final dockScale = _currentDockScale;
+              final driftX = _currentDockDriftX;
+              final dockRectPx = _transformedPhysicalRect(
+                baseDockRectPx,
+                dockScale,
+                driftX,
+                dpr,
+              );
+              final dockFilter = _buildShaderFilter(
+                rectPx: dockRectPx,
+                mode: 0.0,
+                dpr: dpr,
+                dark: dark,
+                strength: 1.0,
+                cornerRadiusPx: (_dockHeight / 2) * dpr * dockScale,
+              );
+              final matrix = Matrix4.identity()
+                ..translateByDouble(driftX, 0.0, 0.0, 1.0)
+                ..scaleByDouble(dockScale, dockScale, 1.0, 1.0);
+              return Transform(
+                alignment: Alignment.center,
+                transform: matrix,
+                // Never clip the outer Stack so the breakout crystal lens can
+                // overflow above and below the dock frame during drag.
+                child: Stack(
+                  fit: StackFit.expand,
+                  clipBehavior: Clip.none,
+                  children: [
+                    // Layer 0: Outer ambient shadow clipped strictly OUTSIDE
+                    // the dock capsule so BackdropFilter never samples dark
+                    // shadow bleed into the glass interior.
+                    shadowLayer,
+                    // Layer 1: Dock body transparent refractive glass (Mode A),
+                    // individually clipped to the outer capsule shape.
+                    ClipRRect(
+                      borderRadius: _pill,
+                      child: _reducedGlass
+                          ? CustomPaint(
+                              foregroundPainter: _DockRim(dark: dark),
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: dark
+                                      ? const Color(0xEC1F1F1D)
+                                      : const Color(0xF0FCFBF8),
+                                ),
+                              ),
+                            )
+                          : BackdropFilter(
+                              filter:
+                                  dockFilter ??
+                                  ui.ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+                              child: CustomPaint(
+                                foregroundPainter: _DockRim(dark: dark),
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    gradient: dockFilter != null
+                                        ? null
+                                        : LinearGradient(
+                                            begin: Alignment.topCenter,
+                                            end: Alignment.bottomCenter,
+                                            colors: dark
+                                                ? const [
+                                                    Color(0x661E1E1C),
+                                                    Color(0x571E1E1C),
+                                                  ]
+                                                : const [
+                                                    Color(0x52FCFBF8),
+                                                    Color(0x42FCFBF8),
+                                                  ],
+                                          ),
+                                  ),
+                                ),
+                              ),
                             ),
-                          ),
-                        ),
-                      ),
-              ),
-              Padding(
-                padding: const EdgeInsets.all(_trackInset),
-                child: LayoutBuilder(
-                  builder: (context, bounds) {
-                    final width = bounds.maxWidth / widget.items.length;
-                    return Listener(
-                      key: _trackKey,
-                      behavior: HitTestBehavior.opaque,
-                      onPointerDown: (event) => _start(event, width),
-                      onPointerMove: (event) =>
-                          _track(event, width, isMove: true),
-                      onPointerUp: (event) => _end(event, width),
-                      onPointerCancel: (event) =>
-                          _end(event, width, cancel: true),
-                      child: AnimatedBuilder(
-                        animation: _motion,
-                        builder: (context, _) => _trackView(
-                          width: width,
-                          dark: dark,
-                          dpr: dpr,
-                        ),
-                      ),
-                    );
-                  },
+                    ),
+                    child!,
+                  ],
                 ),
-              ),
-            ],
+              );
+            },
           ),
         ),
       ),
@@ -648,16 +838,28 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
     );
     final scaledRadius = scaledH / 2;
 
-    // Compute physical screen rect for Mode B crystal lens shader when active.
+    // Compute physical screen rect for Mode B crystal lens shader when active,
+    // derived analytically through the outer dock breathing transform so the
+    // lens refraction stays pixel-locked with zero one-frame lag.
     ui.ImageFilter? lensFilter;
     if (lensT > 0.01 && _useShader) {
-      final trackRectPx = _globalPhysicalRect(_trackKey, dpr);
-      if (trackRectPx != null) {
-        final lensRectPx = Rect.fromLTWH(
-          trackRectPx.left + scaledLensRect.left * dpr,
-          trackRectPx.top + scaledLensRect.top * dpr,
-          scaledLensRect.width * dpr,
-          scaledLensRect.height * dpr,
+      final baseDockRectPx = _globalPhysicalRect(_dockKey, dpr);
+      if (baseDockRectPx != null) {
+        final dockScale = _currentDockScale;
+        final driftX = _currentDockDriftX;
+        final dockCenterX = baseDockRectPx.center.dx + driftX * dpr;
+        final dockCenterY = baseDockRectPx.center.dy;
+        final lensLocalCenterX =
+            (_trackInset + scaledLensRect.center.dx) * dpr;
+        final lensLocalCenterY =
+            (_trackInset + scaledLensRect.center.dy) * dpr;
+        final lensRectPx = Rect.fromCenter(
+          center: Offset(
+            dockCenterX + (lensLocalCenterX - baseDockRectPx.width / 2) * dockScale,
+            dockCenterY + (lensLocalCenterY - baseDockRectPx.height / 2) * dockScale,
+          ),
+          width: scaledLensRect.width * dpr * dockScale,
+          height: scaledLensRect.height * dpr * dockScale,
         );
         lensFilter = _buildShaderFilter(
           rectPx: lensRectPx,
@@ -665,7 +867,7 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
           dpr: dpr,
           dark: dark,
           strength: curvedT,
-          cornerRadiusPx: (scaledLensRect.height / 2) * dpr,
+          cornerRadiusPx: (scaledLensRect.height / 2) * dpr * dockScale,
           velocityNorm: _held ? (_position.velocity / 12).clamp(-1.0, 1.0) : 0.0,
         );
       }
