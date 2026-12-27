@@ -1,5 +1,10 @@
 package com.schedule.rachelding.ui.common
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.os.Build
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Modifier
@@ -10,47 +15,40 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.view.ViewCompat
-import com.schedule.rachelding.ui.theme.IsDark
 import com.schedule.rachelding.ui.theme.cds.CdsRadius
 import com.schedule.rachelding.ui.theme.cds.CdsSurface
 import com.schedule.rachelding.ui.theme.cds.CdsText
 
+private fun Context.findActivityWindow() = generateSequence(this) {
+    (it as? ContextWrapper)?.baseContext
+}.filterIsInstance<Activity>().firstOrNull()?.window
+
 /**
- * 让弹层的状态栏 / 导航栏图标跟随深色模式。
+ * 同步主窗口与弹层窗口的状态栏/导航栏图标亮暗与边缘通透度。
  *
- * ★ 为什么需要单独一份
- *
- *   Activity 主窗口的同步在 `Theme.kt` 的 `LaunchedEffect(dark)` 里做，
- *   但 Compose 的 `Dialog`、`AlertDialog`、`ModalBottomSheet` **各自持有一个新 Window**，
- *   它们不继承 Activity 的 insets controller 状态 ——
- *   于是深色模式下弹层顶部仍然是黑色图标，压在深色底上看不清。
- *
- * ★ 取 controller 的方式
- *
- *   `ViewCompat.getWindowInsetsController(view)` 会返回**这个 View 所在窗口**的控制器，
- *   所以在弹层内部调用拿到的就是弹层自己的那个。
- *   不用 `android.view.DialogWindowProvider`：它在当前 compileSdk 的公开 SDK 里不可见，
- *   引用会直接编译失败（实测 Actions 报 Unresolved reference）。
- *
- * 用法：放在 `Dialog { }` / `ModalBottomSheet { }` 的 content 第一行。
- * 关闭弹层时不需要恢复：它改的是弹层自己的 Window，随窗口一起销毁。
+ * 浅色暖纸（#F6F5F0）下使用深色系统栏图标，深色暖炭（#141413）下使用浅色系统栏图标；
+ * API 29+ 关闭系统强加导航栏/状态栏对比度遮罩，保证边缘无色差。
  */
 @Composable
 fun SyncSystemBarIcons() {
     val view = LocalView.current
-    val dark = IsDark
+    val dark = isSystemInDarkTheme()
     SideEffect {
-        val controller = ViewCompat.getWindowInsetsController(view) ?: return@SideEffect
-        controller.isAppearanceLightStatusBars = !dark
-        controller.isAppearanceLightNavigationBars = !dark
+        val controller = ViewCompat.getWindowInsetsController(view)
+        if (controller != null) {
+            controller.isAppearanceLightStatusBars = !dark
+            controller.isAppearanceLightNavigationBars = !dark
+        }
+        val window = view.context.findActivityWindow()
+        if (window != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+            window.isStatusBarContrastEnforced = false
+        }
     }
 }
 
 /**
- * 与 Material3 `AlertDialog` 参数一致的包装，默认值走 CDS 令牌。
- *
- * ★ 默认值不能写 `AlertDialogDefaults.*`：那会把 Material 的底色与圆角透传给
- *   [CdsDialog]，把它换好的 CDS 材质整个覆盖掉（这是之前弹窗看起来不统一的原因）。
+ * 与 Material3 `AlertDialog` 参数一致的包装，默认值走暖纸双态 CDS 令牌。
  */
 @Composable
 fun AppAlertDialog(

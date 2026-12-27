@@ -16,9 +16,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonColors
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -26,27 +26,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.schedule.rachelding.ui.theme.cds.CdsBrand
+import com.schedule.rachelding.ui.theme.IsDark
 import com.schedule.rachelding.ui.theme.cds.CdsBorder
+import com.schedule.rachelding.ui.theme.cds.CdsBrand
 import com.schedule.rachelding.ui.theme.cds.CdsFill
 import com.schedule.rachelding.ui.theme.cds.CdsRadius
 import com.schedule.rachelding.ui.theme.cds.CdsText
 
 /**
- * 快递模块里的按钮 —— 与 SchedR 的 CDS 按钮同一套外观。
- *
- * 做法：把 Material3 的 `Button / OutlinedButton / TextButton` 在本包内同名重声明，
- * 签名与 M3 保持兼容，于是三页里几十处调用点一行不用改，全部变成 CDS 外观：
- *   · 主按钮：品牌色填充 + `CdsRadius.md` 圆角 + 按压 0.98 缩放（不是 Material 的涟漪）；
- *   · 次按钮：发丝描边 + 透明底；
- *   · 文字按钮：无底无框，文字用次级色。
- *
- * 调用方传进来的 `colors` / `shape` 会被忽略 —— 颜色统一由 CDS 令牌决定，
- * 避免同一种按钮在不同页面出现深浅不一的蓝。
+ * 快递模块按钮（暖纸墨黑 × 深色柔暖白主操作，禁用态清晰中性暖灰层次）。
  */
 @Composable
 fun Button(
@@ -64,12 +57,13 @@ fun Button(
     val interaction = interactionSource ?: remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed && enabled) 0.98f else 1f, label = "aggBtnPress")
+    val disabledBg = if (IsDark) Color(0xFF242320) else Color(0xFFECEAE3)
     Box(
         modifier
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .heightIn(min = 44.dp)
             .clip(RoundedCornerShape(CdsRadius.md))
-            .background(if (enabled) CdsBrand.fill else CdsBorder.normal)
+            .background(if (enabled) CdsBrand.fill else disabledBg)
             .clickable(
                 enabled = enabled,
                 interactionSource = interaction,
@@ -80,7 +74,7 @@ fun Button(
         contentAlignment = Alignment.Center,
     ) {
         CompositionLocalProvider(
-            LocalContentColor provides if (enabled) CdsFill.onBrand else CdsText.disabled,
+            LocalContentColor provides if (enabled) CdsBrand.onFill else CdsText.disabled,
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -106,12 +100,17 @@ fun OutlinedButton(
     val interaction = interactionSource ?: remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed && enabled) 0.98f else 1f, label = "aggOutlinePress")
+    val btnShape = RoundedCornerShape(CdsRadius.md)
     Box(
         modifier
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .heightIn(min = 44.dp)
-            .clip(RoundedCornerShape(CdsRadius.md))
-            .border(1.dp, if (enabled) CdsBorder.strong else CdsBorder.normal, RoundedCornerShape(CdsRadius.md))
+            .clip(btnShape)
+            .border(
+                width = if (IsDark) 0.8.dp else 1.dp,
+                color = if (enabled) CdsBorder.strong else CdsBorder.normal,
+                shape = btnShape,
+            )
             .clickable(
                 enabled = enabled,
                 interactionSource = interaction,
@@ -158,8 +157,6 @@ fun TextButton(
             .padding(contentPadding),
         contentAlignment = Alignment.Center,
     ) {
-        // 文字按钮多是「登出该账号 / 从剪贴板粘贴」这类兜底动作：
-        // 字号收到 13sp，别抢主操作的注意力。
         CompositionLocalProvider(
             LocalContentColor provides if (enabled) CdsText.secondary else CdsText.disabled,
             LocalTextStyle provides LocalTextStyle.current.copy(fontSize = 13.sp),
@@ -172,7 +169,6 @@ fun TextButton(
     }
 }
 
-/** 按钮里的文字统一用这个取色，避免各页面自己写颜色。 */
-val buttonTextOnBrand: androidx.compose.ui.graphics.Color get() = CdsFill.onBrand
+val buttonTextOnBrand: Color get() = CdsFill.onBrand
 
-val buttonTextSecondary: androidx.compose.ui.graphics.Color get() = CdsText.secondary
+val buttonTextSecondary: Color get() = CdsText.secondary

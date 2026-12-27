@@ -18,13 +18,10 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import com.schedule.rachelding.ui.theme.IsDark
 
 /**
- * CDS 输入框。
- *
- * Material 的 `OutlinedTextField` 在弹层里太重（描边 + 标签占位 + 内边距大），
- * 和 CDS 的卡片密度不是一个体系。这里是「浅底 + 发丝边 + 光标走品牌色」的紧凑款，
- * 弹层与页面里的单行输入都用它。
+ * CDS 暖纸输入框（浅色轻凹槽 #F2F0E9 / 深色凹槽 #171715 深于卡片，光标走暖墨/暖白）。
  */
 @Composable
 fun CdsField(
@@ -40,17 +37,18 @@ fun CdsField(
     maxLines: Int = 1,
 ) {
     val shape = RoundedCornerShape(CdsRadius.lg)
+    val bg = if (IsDark) CdsSurface.groove else CdsSurface.softBg
     Box(
         modifier
             .heightIn(min = 46.dp)
             .clip(shape)
-            .background(CdsSurface.s1)
-            .border(0.5.dp, CdsBorder.normal, shape)
+            .background(bg)
+            .border(if (IsDark) 0.8.dp else 0.5.dp, CdsBorder.normal, shape)
             .padding(horizontal = CdsSpace.md, vertical = CdsSpace.sm),
         contentAlignment = Alignment.CenterStart,
     ) {
         if (value.isEmpty()) {
-            Text(placeholder, fontSize = CdsType.body, color = CdsText.disabled)
+            Text(placeholder, fontSize = CdsType.body, color = CdsText.muted)
         }
         BasicTextField(
             value = value,

@@ -71,10 +71,12 @@ import com.aggapp.core.model.Platform
 import com.aggapp.core.model.TrackPoint
 import com.schedule.rachelding.ui.common.CdsSheetHandle
 import com.schedule.rachelding.ui.common.SyncSystemBarIcons
+import com.schedule.rachelding.ui.theme.IsDark
 import com.schedule.rachelding.ui.theme.cds.CdsBorder
 import com.schedule.rachelding.ui.theme.cds.CdsBrand
 import com.schedule.rachelding.ui.theme.cds.CdsCard
 import com.schedule.rachelding.ui.theme.cds.CdsEmptyState
+import com.schedule.rachelding.ui.theme.cds.CdsFill
 import com.schedule.rachelding.ui.theme.cds.CdsRadius
 import com.schedule.rachelding.ui.theme.cds.CdsSegmented
 import com.schedule.rachelding.ui.theme.cds.CdsSkeleton
@@ -144,12 +146,16 @@ fun ExpressScreen(
                 enabled = !ui.loading,
             ) {
                 if (ui.loading) {
-                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    CircularProgressIndicator(
+                        Modifier.size(20.dp),
+                        color = CdsText.secondary,
+                        strokeWidth = 2.dp,
+                    )
                 } else {
                     Icon(
                         Icons.Filled.Refresh,
                         "刷新",
-                        tint = com.schedule.rachelding.ui.theme.cds.CdsText.secondary,
+                        tint = CdsText.secondary,
                     )
                 }
             }
@@ -191,7 +197,7 @@ fun ExpressScreen(
                         if (ui.searching) {
                             CircularProgressIndicator(
                                 Modifier.size(18.dp),
-                                color = Color.White,
+                                color = CdsBrand.onFill,
                                 strokeWidth = 2.dp,
                             )
                         } else {
@@ -224,7 +230,7 @@ fun ExpressScreen(
                                 fontSize = CdsType.numLg,
                                 fontWeight = FontWeight.Bold,
                                 fontFamily = FontFamily.Monospace,
-                                color = CdsBrand.fill,
+                                color = CdsText.primary,
                             )
                         }
                     }
@@ -317,7 +323,7 @@ fun ExpressScreen(
                     Text(
                         "查看全部",
                         fontSize = CdsType.caption,
-                        color = CdsBrand.fill,
+                        color = CdsFill.accent,
                         modifier = Modifier
                             .clip(RoundedCornerShape(CdsRadius.pill))
                             .clickable { activeFilter = null }
@@ -447,17 +453,18 @@ private fun ExpressField(
     modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(CdsRadius.lg)
+    val fieldBg = if (IsDark) CdsSurface.groove else CdsSurface.softBg
     Box(
         modifier
             .height(44.dp)
             .clip(shape)
-            .background(CdsSurface.s1)
-            .border(0.5.dp, CdsBorder.normal, shape)
+            .background(fieldBg)
+            .border(if (IsDark) 0.8.dp else 0.5.dp, CdsBorder.normal, shape)
             .padding(horizontal = CdsSpace.md),
         contentAlignment = Alignment.CenterStart,
     ) {
         if (value.isEmpty()) {
-            Text(placeholder, fontSize = CdsType.body, color = CdsText.disabled)
+            Text(placeholder, fontSize = CdsType.body, color = CdsText.muted)
         }
         BasicTextField(
             value = value,
@@ -481,7 +488,7 @@ private fun ExpressGroupHeader(title: String, note: String? = null) {
             Icons.Filled.LocationOn,
             null,
             Modifier.size(16.dp),
-            tint = CdsBrand.fill,
+            tint = CdsText.secondary,
         )
         Spacer(Modifier.width(CdsSpace.xs))
         Text(
@@ -551,14 +558,14 @@ private fun SmsPickupRow(
                 Modifier
                     .size(48.dp)
                     .clip(RoundedCornerShape(CdsRadius.lg))
-                    .background(CdsBrand.soft),
+                    .background(CdsSurface.softBg),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     (p.carrier.ifBlank { "短信" }).first().toString(),
                     fontSize = CdsType.titleLg,
                     fontWeight = FontWeight.Bold,
-                    color = CdsBrand.onSoft,
+                    color = CdsText.primary,
                 )
             }
             Spacer(Modifier.width(CdsSpace.sm))
@@ -617,7 +624,7 @@ private fun SmsPickupRow(
                     fontWeight = FontWeight.Bold,
                     fontFamily = FontFamily.Monospace,
                     modifier = Modifier.clickable { copy(p.code) },
-                    color = CdsBrand.fill,
+                    color = CdsText.primary,
                 )
                 TextButton(
                     onClick = onPicked,
@@ -760,7 +767,7 @@ private fun ExpressItemRow(
                             fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.Monospace,
                             modifier = Modifier.clickable { copy(it) },
-                            color = CdsBrand.fill,
+                            color = CdsText.primary,
                         )
                         // 互补查询命中时标注取件码来源渠道（如「来自淘宝」）
                         item.pickupCodeSource?.let { src ->
@@ -826,7 +833,7 @@ private fun RyllDetailCard(d: com.aggapp.platform.ryll.RyllOrderDetail) {
             Text(
                 "驿站 $it",
                 fontSize = CdsType.bodySm,
-                color = CdsBrand.fill,
+                color = CdsText.primary,
                 fontWeight = FontWeight.Medium,
             )
         }
@@ -837,7 +844,7 @@ private fun RyllDetailCard(d: com.aggapp.platform.ryll.RyllOrderDetail) {
                 fontSize = CdsType.titleLg,
                 fontWeight = FontWeight.Bold,
                 fontFamily = FontFamily.Monospace,
-                color = CdsBrand.fill,
+                color = CdsText.primary,
             )
         }
         Spacer(Modifier.height(CdsSpace.sm))

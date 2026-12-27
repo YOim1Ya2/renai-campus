@@ -16,20 +16,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.schedule.rachelding.ui.theme.IsDark
 
-/**
- * CDS 骨架屏。
- *
- * ── 原版规格 ────────────────────────────────────────────────────
- * 105° 倾斜扫光带，周期 1.4-2s。
- * 105° 而不是 90°：垂直扫光像「加载条」，斜扫才像「光掠过表面」。
- *
- * ── 骨架高度必须与真实内容一致（0px 高差）──────────────────────
- * 原版明确要求骨架和落地内容同高，否则加载完会「跳一下」。
- * 所以这里 height 必须显式传入，不给默认值。
- */
+/** CDS 暖纸骨架屏 */
 @Composable
 fun CdsSkeleton(
     height: Dp,
@@ -46,14 +38,13 @@ fun CdsSkeleton(
         ),
         label = "cds-skeleton-phase",
     )
-    // 关闭动效时停在中间态，不闪
     val p = if (CdsReduceMotion.enabled) 0.5f else phase
 
-    val base = alpha1
-    val shine = if (com.schedule.rachelding.ui.theme.IsDark) {
-        androidx.compose.ui.graphics.Color.White.copy(alpha = 0.10f)
+    val base = if (IsDark) Color(0xFF242320) else Color(0xFFECEAE3)
+    val shine = if (IsDark) {
+        Color(0xFFF2F0EB).copy(alpha = 0.08f)
     } else {
-        androidx.compose.ui.graphics.Color.White.copy(alpha = 0.85f)
+        Color(0xFFFCFBF8).copy(alpha = 0.85f)
     }
     val brush = Brush.linearGradient(
         colors = listOf(base, shine, base),

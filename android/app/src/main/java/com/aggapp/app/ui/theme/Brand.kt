@@ -7,37 +7,35 @@ import com.schedule.rachelding.ui.theme.cds.CdsFill
 import com.schedule.rachelding.ui.theme.cds.CdsRole
 
 /**
- * 品牌令牌 —— 已并入 SchedR 的 CDS 体系。
+ * 品牌令牌 —— 对齐暖纸白 × 深暖炭双态 CDS 体系。
  *
- * 保留原有的成员名（Indigo / Violet / Amber / Blue / Cyan / Gradient），
- * 但取值全部指向 CDS：主色深蓝、accent 蓝、警示黄，明暗自动翻转。
- * 三页里几十处 `Brand.Indigo` 这类引用因此一次到位，不用逐个改。
- * 平台品牌色（拼多多红 / 淘宝橙 / 京东红 / 顺丰蓝）不动，只做点缀。
+ * 保留既有成员名，主操作与强调色全部收敛到暖墨/柔暖白中性色；
+ * 各平台品牌色（拼多多红 / 淘宝橙 / 京东红 / 顺丰蓝）仅保留用于小圆点与头像点缀。
  */
 object Brand {
-    /** 主操作色（CDS brand fill） */
+    /** 主操作色（浅墨黑 / 深柔暖白） */
     val Indigo: Color get() = CdsBrand.fill
 
-    /** 次级强调（CDS accent） */
+    /** 次级强调（文字操作链中性色） */
     val Violet: Color get() = CdsFill.accent
 
     /** 提示 / 警示 */
     val Amber: Color get() = CdsRole.warning
 
-    /** 深一档的品牌文字色 */
+    /** 深一档的文字色 */
     val IndigoDeep: Color get() = CdsBrand.ink
 
-    /** 辅助蓝 */
+    /** 辅助文字色 */
     val Blue: Color get() = CdsFill.accent
 
-    /** 浅品牌底 */
+    /** 选中高亮淡底 */
     val Cyan: Color get() = CdsBrand.soft
 
-    /** 品牌渐变（主 → accent），头部与主按钮共用 */
+    /** 兼容旧渐变成员 */
     val Gradient: Brush get() = Brush.horizontalGradient(listOf(CdsBrand.fill, CdsFill.accent))
     val GradientVertical: Brush get() = Brush.verticalGradient(listOf(CdsBrand.fill, CdsFill.accent))
 
-    /** 各平台品牌色（胶囊选中底色、登录态标识）—— 保持原样，只做点缀 */
+    /** 各平台语义圆点色（保持品牌识别，仅作点缀） */
     val PlatformColor = mapOf(
         com.aggapp.core.model.Platform.PDD to Color(0xFFE02E24),
         com.aggapp.core.model.Platform.TAOBAO to Color(0xFFFF6A00),

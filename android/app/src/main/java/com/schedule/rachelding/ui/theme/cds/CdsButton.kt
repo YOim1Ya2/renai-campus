@@ -1,13 +1,14 @@
 package com.schedule.rachelding.ui.theme.cds
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -26,9 +27,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.unit.sp
+import com.schedule.rachelding.ui.theme.IsDark
 
 /** 按钮四级尺寸 */
 enum class CdsButtonSize(val minHeight: Dp, val hPad: Dp, val fontSize: Int) {
@@ -42,17 +43,7 @@ enum class CdsButtonSize(val minHeight: Dp, val hPad: Dp, val fontSize: Int) {
 enum class CdsButtonVariant { Primary, Secondary, Ghost, Outline, Danger }
 
 /**
- * CDS 标准按钮。
- *
- * ── 与 Material Button 的差别 ────────────────────────────────────
- * 1. 按压时整体缩到 0.98（`active:scale-[0.98]` 的物理触觉），
- *    不是 Material 的涟漪。原版明确用缩放表达按压。
- * 2. 圆角按尺寸走矩阵：XS 用 6px，SM/MD/LG 用 8px。
- * 3. 高度比 Material 紧凑（30dp 而非 40dp），这是 CDS 密度特征。
- *
- * ── 为什么用 scale 而非 ripple ──────────────────────────────────
- * 涟漪是「水面扩散」隐喻，缩放是「按下去」隐喻。
- * CDS 全站后者，混用会显得两个系统拼在一起。
+ * CDS 暖纸标准按钮（浅色墨黑 #1B1A18 + 暖白字 / 深色柔暖白 #F2F0EB + 墨黑字）。
  */
 @Composable
 fun CdsButton(
@@ -73,9 +64,14 @@ fun CdsButton(
         label = "cds-btn-scale",
     )
 
+    val disabledBg = if (IsDark) Color(0xFF242320) else Color(0xFFECEAE3)
     val (bg, fg, bd) = when (variant) {
-        CdsButtonVariant.Primary -> Triple(CdsFill.brand, CdsOn.brand, Color.Transparent)
-        CdsButtonVariant.Secondary -> Triple(alpha2, CdsText.primary, Color.Transparent)
+        CdsButtonVariant.Primary -> Triple(CdsBrand.fill, CdsBrand.onFill, Color.Transparent)
+        CdsButtonVariant.Secondary -> Triple(
+            CdsSurface.softBg,
+            CdsText.primary,
+            if (IsDark) Color(0x1AFFFFFF) else Color(0xFFE6E2D8),
+        )
         CdsButtonVariant.Ghost -> Triple(Color.Transparent, CdsText.secondary, Color.Transparent)
         CdsButtonVariant.Outline -> Triple(Color.Transparent, CdsText.primary, CdsBorder.strong)
         CdsButtonVariant.Danger -> Triple(CdsFill.danger, CdsOn.danger, Color.Transparent)
@@ -87,11 +83,13 @@ fun CdsButton(
             .scale(if (CdsReduceMotion.enabled) scale else 1f)
             .defaultMinSize(minHeight = size.minHeight)
             .clip(RoundedCornerShape(radius))
-            .background(if (enabled) bg else alpha1)
+            .background(if (enabled) bg else disabledBg)
             .then(
                 if (bd != Color.Transparent) {
-                    Modifier.border(1.dp, bd, RoundedCornerShape(radius))
-                } else Modifier
+                    Modifier.border(if (IsDark) 0.8.dp else 0.6.dp, bd, RoundedCornerShape(radius))
+                } else {
+                    Modifier
+                },
             )
             .androidxClickable(interaction, enabled && !loading, onClick),
         contentAlignment = Alignment.Center,
@@ -108,9 +106,13 @@ fun CdsButton(
                 )
             } else {
                 if (icon != null) {
-                    Icon(icon, null, tint = if (enabled) fg else CdsText.disabled,
-                        modifier = Modifier.size(CdsSize.iconSm))
-                    androidx.compose.foundation.layout.Spacer(Modifier.size(6.dp))
+                    Icon(
+                        icon,
+                        null,
+                        tint = if (enabled) fg else CdsText.disabled,
+                        modifier = Modifier.size(CdsSize.iconSm),
+                    )
+                    Spacer(Modifier.size(6.dp))
                 }
                 Text(
                     text,
@@ -123,7 +125,6 @@ fun CdsButton(
     }
 }
 
-/** 统一的点击封装：无涟漪 + 启用态判断 */
 private fun Modifier.androidxClickable(
     interaction: MutableInteractionSource,
     enabled: Boolean,
@@ -134,5 +135,5 @@ private fun Modifier.androidxClickable(
         indication = null,
         enabled = enabled,
         onClick = onClick,
-    )
+    ),
 )

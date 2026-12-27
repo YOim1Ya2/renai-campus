@@ -6,7 +6,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 
 /**
- * 从 SchedR 迁移快递原生模块时保留的最小主题令牌。
+ * 快递原生模块主题令牌（暖纸白 × 深暖炭双态，跟随系统深浅）。
  *
  * 只服务快递模块里的共享 Compose 组件，不接入教务主题或认证逻辑。
  */
@@ -36,19 +36,21 @@ object StylePreference {
     }
 }
 
-val SageBg: Color get() = if (themeDark) Color(0xFF0B0B0B) else Color(0xFFEDEDF1)
-val CardWhite: Color get() = if (themeDark) Color(0xFF1A1A19) else Color.White
-val Hairline: Color get() = if (themeDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.08f)
-val InkDark: Color get() = if (themeDark) Color(0xFFEFEFF2) else Color(0xFF0B0B0B)
-val InkMid: Color get() = if (themeDark) Color(0xFFC2C2C8) else Color(0xFF525259)
-val InkGray: Color get() = Color(0xFF8A8A92)
-val BrandGreen: Color get() = Color(0xFF174B8E)
-val GlassSurfaceColor: Color get() = if (themeDark) Color(0xC21A1A19) else Color.White.copy(alpha = 0.72f)
-val GlassControlColor: Color get() = if (themeDark) Color.White.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.44f)
-val GlassElevatedColor: Color get() = if (themeDark) Color(0xF020201F) else Color.White.copy(alpha = 0.88f)
-val GlassSelectedColor: Color get() = if (themeDark) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.84f)
-val GlassEdge: Color get() = if (themeDark) Color.White.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.55f)
-val BarScrim: Color get() = if (themeDark) Color.Black.copy(alpha = 0.30f) else Color.White.copy(alpha = 0.42f)
-val BarCenterVeil: Color get() = if (themeDark) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.14f)
-val BarTopGlint: Color get() = if (themeDark) Color.White.copy(alpha = 0.20f) else Color.White.copy(alpha = 0.15f)
+val SageBg: Color get() = if (themeDark) Color(0xFF141413) else Color(0xFFF6F5F0)
+val CardWhite: Color get() = if (themeDark) Color(0xFF1F1F1D) else Color(0xFFFCFBF8)
+val Hairline: Color get() = if (themeDark) Color(0x1AFFFFFF) else Color(0xFFE6E2D8)
+val InkDark: Color get() = if (themeDark) Color(0xFFF2F0EB) else Color(0xFF1B1A18)
+val InkMid: Color get() = if (themeDark) Color(0xFFA6A299) else Color(0xFF6E6B64)
+val InkGray: Color get() = if (themeDark) Color(0xFF78746D) else Color(0xFF96928A)
+val BrandGreen: Color get() = if (themeDark) Color(0xFFF2F0EB) else Color(0xFF1B1A18)
+
+// 无色系水晶液态玻璃令牌（对齐主 App PrismLiquidDock，绝不泛冷蓝）
+val GlassSurfaceColor: Color get() = if (themeDark) Color(0xCC1F1F1D) else Color(0xC8FCFBF8)
+val GlassControlColor: Color get() = if (themeDark) Color(0x1FF2F0EB) else Color(0x99FCFBF8)
+val GlassElevatedColor: Color get() = if (themeDark) Color(0xF0242320) else Color(0xE8FCFBF8)
+val GlassSelectedColor: Color get() = if (themeDark) Color(0x2AF2F0EB) else Color(0xD9FCFBF8)
+val GlassEdge: Color get() = if (themeDark) Color(0x1FFFFFFF) else Color(0xCCFFFFFF)
+val BarScrim: Color get() = if (themeDark) Color(0xB81C1C1A) else Color(0xB3FAF8F3)
+val BarCenterVeil: Color get() = if (themeDark) Color(0x12F2F0EB) else Color(0x2EFCFBF8)
+val BarTopGlint: Color get() = if (themeDark) Color(0x22FFFFFF) else Color(0x66FFFFFF)
 val appBackground: Color get() = SageBg

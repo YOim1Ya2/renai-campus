@@ -3,6 +3,7 @@ package com.aggapp.app.ui
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -69,8 +70,17 @@ import com.schedule.rachelding.ui.common.AppAlertDialog
 import com.schedule.rachelding.ui.common.CdsDialogButton
 import com.schedule.rachelding.ui.common.emilEnter
 import com.schedule.rachelding.ui.common.rememberEmilEnter
+import com.schedule.rachelding.ui.theme.IsDark
+import com.schedule.rachelding.ui.theme.cds.CdsBorder
 import com.schedule.rachelding.ui.theme.cds.CdsButtonVariant
+import com.schedule.rachelding.ui.theme.cds.CdsCard
+import com.schedule.rachelding.ui.theme.cds.CdsFill
+import com.schedule.rachelding.ui.theme.cds.CdsRadius
+import com.schedule.rachelding.ui.theme.cds.CdsRole
+import com.schedule.rachelding.ui.theme.cds.CdsSegmented
 import com.schedule.rachelding.ui.theme.cds.CdsSpace
+import com.schedule.rachelding.ui.theme.cds.CdsSurface
+import com.schedule.rachelding.ui.theme.cds.CdsText
 import com.schedule.rachelding.ui.theme.cds.CdsType
 import com.aggapp.core.model.Platform
 
@@ -121,13 +131,14 @@ fun IdCodeScreen(vm: MainViewModel) {
                 if (state.loading) {
                     CircularProgressIndicator(
                         Modifier.size(22.dp),
+                        color = CdsText.secondary,
                         strokeWidth = 2.5.dp,
                     )
                 } else {
                     Icon(
                         Icons.Filled.Refresh,
                         "刷新",
-                        tint = com.schedule.rachelding.ui.theme.cds.CdsText.secondary,
+                        tint = CdsText.secondary,
                     )
                 }
             }
@@ -145,51 +156,20 @@ fun IdCodeScreen(vm: MainViewModel) {
                     .padding(horizontal = 20.dp)
                     .padding(bottom = pagePad.calculateBottomPadding()),
             ) {
-                // ===== 平台切换：分段控件（选中白底浮起）=====
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
-                            .padding(3.dp),
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                    ) {
-                        for (p in platforms) {
-                            val selected = p == state.selected
-                            val accent = Brand.PlatformColor[p] ?: MaterialTheme.colorScheme.primary
-                            Row(
-                                Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(9.dp))
-                                    .background(
-                                        if (selected) MaterialTheme.colorScheme.surface else Color.Transparent
-                                    )
-                                    .clickable { vm.select(p) }
-                                    .padding(vertical = 8.dp),
-                                horizontalArrangement = Arrangement.Center,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    p.label,
-                                    fontSize = 13.sp,
-                                    maxLines = 1,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (selected) {
-                                        MaterialTheme.colorScheme.onSurface
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
-                                )
-                            }
-                        }
-                    }
+                // ===== 平台切换：统一暖纸双态分段控件 =====
+                CdsSegmented(
+                    items = platforms.map { it.label },
+                    selectedIndex = platforms.indexOf(state.selected).coerceAtLeast(0),
+                    onSelect = { vm.select(platforms[it]) },
+                )
+                Spacer(Modifier.height(16.dp))
                 val code = state.codes[state.selected]
                 if (code == null) {
-                    Card(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(20.dp),
-                        shape = MaterialTheme.shapes.large,
+                    CdsCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { vm.refreshAll(force = true) },
+                        padding = 0.dp,
+                        radius = CdsRadius.xl,
                     ) {
                         Box(
                             Modifier.fillMaxWidth().height(220.dp),
@@ -198,15 +178,15 @@ fun IdCodeScreen(vm: MainViewModel) {
                             Text(
                                 "暂无身份码\n单击条码区域或下拉刷新",
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = CdsText.secondary,
                             )
                         }
                     }
                 } else {
                     Column(Modifier.fillMaxWidth()) {
-                        // ===== 身份码大卡 =====
-                        Card(
-                            Modifier
+                        // ===== 身份码大卡（外层走暖纸双态，仅条码渲染区保留纯白底保扫码识别率） =====
+                        CdsCard(
+                            modifier = Modifier
                                 .fillMaxWidth()
                                 .emilEnter(rememberEmilEnter(1, "codecard"))
                                 .pointerInput(code.content) {
@@ -215,9 +195,8 @@ fun IdCodeScreen(vm: MainViewModel) {
                                         onDoubleTap = { fullscreen = true },
                                     )
                                 },
-                            shape = MaterialTheme.shapes.large,
-                            elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
-                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                            padding = 0.dp,
+                            radius = CdsRadius.xl,
                         ) {
                             Column(
                                 Modifier
@@ -237,17 +216,33 @@ fun IdCodeScreen(vm: MainViewModel) {
                                         state.selected.label,
                                         fontSize = 15.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = Color(0xFF1A1B23),
+                                        color = CdsText.primary,
                                     )
                                 }
                                 Spacer(Modifier.height(16.dp))
 
-                                // 条码：缓存命中组合期直出，未命中后台渲染（v1.0.10 渲染管线）
-                                BarcodeImage(
-                                    content = code.content,
-                                    modifier = Modifier.fillMaxWidth().aspectRatio(10f / 3f),
-                                    contentDescription = "身份码条形码",
-                                )
+                                // 条码纯白安全留白容器：深浅模式下均保持纯白 #FFFFFF 底色，守住线下扫码识别率
+                                val barcodeShape = RoundedCornerShape(14.dp)
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clip(barcodeShape)
+                                        .background(Color.White)
+                                        .then(
+                                            if (IsDark) {
+                                                Modifier
+                                            } else {
+                                                Modifier.border(0.5.dp, CdsBorder.hairline, barcodeShape)
+                                            },
+                                        )
+                                        .padding(horizontal = 12.dp, vertical = 14.dp),
+                                ) {
+                                    BarcodeImage(
+                                        content = code.content,
+                                        modifier = Modifier.fillMaxWidth().aspectRatio(10f / 3f),
+                                        contentDescription = "身份码条形码",
+                                    )
+                                }
                                 Spacer(Modifier.height(16.dp))
                                 // 码号文字单独显示（对齐 H5 原版 displayValue:false）
                                 Text(
@@ -256,7 +251,7 @@ fun IdCodeScreen(vm: MainViewModel) {
                                     letterSpacing = 3.sp,
                                     fontFamily = FontFamily.Monospace,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF1A1B23),
+                                    color = CdsText.primary,
                                 )
                                 Spacer(Modifier.height(12.dp))
                                 Row(
@@ -269,7 +264,7 @@ fun IdCodeScreen(vm: MainViewModel) {
                                         Modifier
                                             .height(28.dp)
                                             .background(
-                                                com.schedule.rachelding.ui.theme.cds.CdsSurface.s1,
+                                                CdsSurface.softBg,
                                                 RoundedCornerShape(50),
                                             )
                                             .padding(horizontal = 12.dp),
@@ -279,7 +274,7 @@ fun IdCodeScreen(vm: MainViewModel) {
                                             "单击刷新 · 双击全屏",
                                             fontSize = 12.sp,
                                             maxLines = 1,
-                                            color = com.schedule.rachelding.ui.theme.cds.CdsText.secondary,
+                                            color = CdsText.secondary,
                                         )
                                     }
                                 }
@@ -292,7 +287,7 @@ fun IdCodeScreen(vm: MainViewModel) {
                             Text(
                                 "⚠ 该平台未登录，请到「我的」页登录后查看身份码",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error,
+                                color = CdsRole.danger,
                             )
                         }
 
@@ -335,13 +330,13 @@ fun IdCodeScreen(vm: MainViewModel) {
             Column(
                 Modifier
                     .fillMaxSize()
-                    .background(Color.Black)
+                    .background(Color(0xFF141413))
                     .pointerInput(Unit) { detectTapGestures(onTap = { showAllCodes = false }) }
                     .padding(vertical = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 if (state.loading) {
-                    CircularProgressIndicator(Modifier.padding(12.dp), color = Color.White)
+                    CircularProgressIndicator(Modifier.padding(12.dp), color = Color(0xFFF2F0EB))
                 }
                 // 每个平台均分剩余高度（weight），条码 ContentScale.Fit 自适应，
                 // 免 verticalScroll——任何屏幕都无需上下滑动即可看到全部五码
@@ -356,23 +351,31 @@ fun IdCodeScreen(vm: MainViewModel) {
                         Text(
                             p.label,
                             fontSize = 15.sp,
-                            color = Color.White,
+                            color = Color(0xFFF2F0EB),
                             fontWeight = FontWeight.Bold,
                         )
                         if (code != null) {
-                            BarcodeImage(
-                                content = code.content,
-                                modifier = Modifier
+                            Box(
+                                Modifier
                                     .weight(1f)
                                     .fillMaxWidth()
-                                    .padding(horizontal = 24.dp),
-                                contentDescription = "${p.label}身份码条形码",
-                            )
+                                    .padding(horizontal = 24.dp, vertical = 4.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color.White)
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                BarcodeImage(
+                                    content = code.content,
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentDescription = "${p.label}身份码条形码",
+                                )
+                            }
                             Text(
                                 code.content,
                                 fontSize = 13.sp,
                                 letterSpacing = 2.sp,
-                                color = Color.White,
+                                color = Color(0xFFF2F0EB),
                                 fontFamily = FontFamily.Monospace,
                                 maxLines = 1,
                             )
@@ -381,13 +384,13 @@ fun IdCodeScreen(vm: MainViewModel) {
                                 Text(
                                     "暂无身份码（未登录或拉取失败）",
                                     fontSize = 13.sp,
-                                    color = Color.Gray,
+                                    color = Color(0xFFA6A299),
                                 )
                             }
                         }
                     }
                 }
-                Text("单击屏幕退出", fontSize = 13.sp, color = Color.Gray)
+                Text("单击屏幕退出", fontSize = 13.sp, color = Color(0xFFA6A299))
             }
         }
     }
@@ -459,7 +462,7 @@ fun IdCodeScreen(vm: MainViewModel) {
                                     code.content,
                                     fontSize = 13.sp,
                                     letterSpacing = 1.sp,
-                                    color = Color(0xFF1A1B23),
+                                    color = Color(0xFF1B1A18),
                                     fontFamily = FontFamily.Monospace,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier
@@ -486,7 +489,7 @@ private fun CountdownBadge(vm: MainViewModel) {
         Box(
             Modifier
                 .height(28.dp)
-                .background(com.schedule.rachelding.ui.theme.cds.CdsSurface.s1, RoundedCornerShape(50))
+                .background(CdsSurface.softBg, RoundedCornerShape(50))
                 .padding(horizontal = 12.dp),
             contentAlignment = Alignment.Center,
         ) {
@@ -494,7 +497,7 @@ private fun CountdownBadge(vm: MainViewModel) {
                 "服务端对齐刷新 ${it / 60}:${(it % 60).toString().padStart(2, '0')}",
                 fontSize = 12.sp,
                 maxLines = 1,
-                color = com.schedule.rachelding.ui.theme.cds.CdsText.secondary,
+                color = CdsText.secondary,
             )
         }
     }
@@ -528,7 +531,7 @@ private fun CainiaoActivateDialog(onDismiss: () -> Unit, onNeverShow: () -> Unit
                 for ((label, url) in links) {
                     Text(
                         label,
-                        color = com.schedule.rachelding.ui.theme.cds.CdsBrand.fill,
+                        color = CdsFill.accent,
                         fontSize = CdsType.body,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier

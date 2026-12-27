@@ -54,10 +54,12 @@ import androidx.compose.ui.unit.sp
 import com.aggapp.core.model.Platform
 import com.schedule.rachelding.ui.common.AppAlertDialog
 import com.schedule.rachelding.ui.common.CdsDialogButton
+import com.schedule.rachelding.ui.theme.IsDark
 import com.schedule.rachelding.ui.theme.cds.CdsBorder
 import com.schedule.rachelding.ui.theme.cds.CdsBrand
 import com.schedule.rachelding.ui.theme.cds.CdsButtonVariant
 import com.schedule.rachelding.ui.theme.cds.CdsCard
+import com.schedule.rachelding.ui.theme.cds.CdsFill
 import com.schedule.rachelding.ui.theme.cds.CdsRadius
 import com.schedule.rachelding.ui.theme.cds.CdsSpace
 import com.schedule.rachelding.ui.theme.cds.CdsSurface
@@ -108,7 +110,8 @@ fun MineScreen(vm: MineViewModel = androidx.lifecycle.viewmodel.compose.viewMode
                 Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-            // ===== 顶部：5 平台登录态总览（点击展开对应登录表单）=====
+            // ===== 顶部：平台登录态总览（点击展开对应登录表单）=====
+            val dark = IsDark
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Platform.entries.filter { it.enabled }.forEach { p ->
                     val ls = state.loginStates[p]
@@ -120,12 +123,21 @@ fun MineScreen(vm: MineViewModel = androidx.lifecycle.viewmodel.compose.viewMode
                         onClick = { expanded = p },
                         padding = 0.dp,
                         radius = CdsRadius.panel,
+                        backgroundColor = if (selected) {
+                            if (dark) Color(0xFF2B2A27) else Color(0xFFEFECE4)
+                        } else {
+                            null
+                        },
+                        borderColor = if (selected) {
+                            if (dark) Color(0x3DFFFFFF) else Color(0xFF1B1A18)
+                        } else {
+                            null
+                        },
+                        borderWidth = if (selected) 1.dp else null,
                     ) {
                         Column(
                             Modifier
                                 .fillMaxWidth()
-                                // 选中态整块换成品牌淡底，卡片外框和按压手感仍走 CdsCard
-                                .background(if (selected) CdsBrand.soft else Color.Transparent)
                                 .padding(vertical = CdsSpace.md),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
@@ -197,7 +209,12 @@ fun MineScreen(vm: MineViewModel = androidx.lifecycle.viewmodel.compose.viewMode
                 Platform.TAOBAO -> {
                     CdsCard(Modifier.fillMaxWidth(), padding = 0.dp) {
                         Column(Modifier.padding(16.dp)) {
-                            Text("淘宝（菜鸟驿站）· 短信登录", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "淘宝（菜鸟驿站）· 短信登录",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = CdsText.primary,
+                            )
                             Text(
                                 "输入手机号获取短信验证码，协议直连登录",
                                 fontSize = CdsType.bodySm,
@@ -253,7 +270,12 @@ enabled = !state.busy,
                 Platform.JD -> {
                     CdsCard(Modifier.fillMaxWidth(), padding = 0.dp) {
                         Column(Modifier.padding(16.dp)) {
-                            Text("京东 · 短信验证码登录", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "京东 · 短信验证码登录",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = CdsText.primary,
+                            )
                             Text(
                                 "手机号 + 短信验证码协议直连登录（滑块验证后发码）；pt_key 有效期约 1 年",
                                 fontSize = CdsType.bodySm,
@@ -335,7 +357,12 @@ enabled = !state.busy,
                 Platform.SF -> {
                     CdsCard(Modifier.fillMaxWidth(), padding = 0.dp) {
                         Column(Modifier.padding(16.dp)) {
-                            Text("顺丰 · 短信验证码登录", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "顺丰 · 短信验证码登录",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = CdsText.primary,
+                            )
                             Text(
                                 "发码前需过极验滑块；身份码静态段一次获取、永久本地生成",
                                 fontSize = CdsType.bodySm,
@@ -412,7 +439,12 @@ enabled = !state.busy,
                 Platform.PDD -> {
                     CdsCard(Modifier.fillMaxWidth(), padding = 0.dp) {
                         Column(Modifier.padding(16.dp)) {
-                            Text("拼多多（多多驿站）· 扫码登录", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "拼多多（多多驿站）· 扫码登录",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = CdsText.primary,
+                            )
                             Text(
                                 "生成登录二维码保存到相册，拼多多 App 扫一扫相册识别（不踢 App 下线，token 约 1 年）",
                                 fontSize = CdsType.bodySm,
@@ -433,7 +465,12 @@ enabled = !state.busy,
                     var ryllCaptcha by remember { mutableStateOf("") }
                     CdsCard(Modifier.fillMaxWidth(), padding = 0.dp) {
                         Column(Modifier.padding(16.dp)) {
-                            Text("如意邻里（圆通）· 短信验证码登录", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "如意邻里（圆通）· 短信验证码登录",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = CdsText.primary,
+                            )
                             Text(
                                 "发短信需先输图形验证码；身份码为静态码，登录一次后永久本地生成",
                                 fontSize = CdsType.bodySm,
@@ -520,19 +557,32 @@ enabled = !state.busy,
                     }
                 }
             }
+            val warmSwitchColors = androidx.compose.material3.SwitchDefaults.colors(
+                checkedThumbColor = CdsBrand.onFill,
+                checkedTrackColor = CdsBrand.fill,
+                checkedBorderColor = Color.Transparent,
+                uncheckedThumbColor = if (dark) Color(0xFFA6A299) else Color(0xFFFCFBF8),
+                uncheckedTrackColor = if (dark) Color(0xFF2C2C2A) else Color(0xFFDAD6CC),
+                uncheckedBorderColor = if (dark) Color(0x26FFFFFF) else Color(0xFFD5D0C5),
+            )
             CdsCard(Modifier.fillMaxWidth(), padding = 0.dp) {
                 Column(
                     Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Text("快递", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "快递",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = CdsText.primary,
+                    )
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("取件码提醒", fontSize = 14.sp)
+                            Text("取件码提醒", fontSize = 14.sp, color = CdsText.primary)
                             Text(
                                 "每 60 分钟检查一次，只有出现新取件码才通知；夜间不打扰",
                                 fontSize = 12.sp,
-                                color = com.schedule.rachelding.ui.theme.cds.CdsText.muted,
+                                color = CdsText.muted,
                             )
                         }
                         androidx.compose.material3.Switch(
@@ -541,19 +591,16 @@ enabled = !state.busy,
                                 notifyOn = it
                                 com.aggapp.app.ExpressSettings.setNotifyEnabled(qctx, it)
                             },
-                            colors = androidx.compose.material3.SwitchDefaults.colors(
-                                checkedThumbColor = CdsBrand.onFill,
-                                checkedTrackColor = CdsBrand.fill,
-                            ),
+                            colors = warmSwitchColors,
                         )
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("从短信读取取件码", fontSize = 14.sp)
+                            Text("从短信读取取件码", fontSize = 14.sp, color = CdsText.primary)
                             Text(
                                 "读取近 3 天短信里的取件码与驿站，仅存本机",
                                 fontSize = 12.sp,
-                                color = com.schedule.rachelding.ui.theme.cds.CdsText.muted,
+                                color = CdsText.muted,
                             )
                         }
                         androidx.compose.material3.Switch(
@@ -577,10 +624,7 @@ enabled = !state.busy,
                                     com.aggapp.app.ExpressSettings.setSmsEnabled(qctx, false)
                                 }
                             },
-                            colors = androidx.compose.material3.SwitchDefaults.colors(
-                                checkedThumbColor = CdsBrand.onFill,
-                                checkedTrackColor = CdsBrand.fill,
-                            ),
+                            colors = warmSwitchColors,
                         )
                     }
                 }
@@ -621,7 +665,7 @@ enabled = !state.busy,
                                         Text(
                                             "登录次数最多",
                                             fontSize = CdsType.caption,
-                                            color = CdsBrand.fill,
+                                            color = CdsFill.accent,
                                         )
                                     } else if (acc.lastActiveTime.isNotEmpty()) {
                                         Text(
@@ -808,17 +852,18 @@ private fun MineField(
     modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(CdsRadius.lg)
+    val fieldBg = if (IsDark) CdsSurface.groove else CdsSurface.softBg
     Box(
         modifier
             .height(46.dp)
             .clip(shape)
-            .background(CdsSurface.s1)
-            .border(0.5.dp, CdsBorder.normal, shape)
+            .background(fieldBg)
+            .border(if (IsDark) 0.8.dp else 0.5.dp, CdsBorder.normal, shape)
             .padding(horizontal = CdsSpace.md),
         contentAlignment = Alignment.CenterStart,
     ) {
         if (value.isEmpty()) {
-            Text(placeholder, fontSize = CdsType.body, color = CdsText.disabled)
+            Text(placeholder, fontSize = CdsType.body, color = CdsText.muted)
         }
         BasicTextField(
             value = value,
