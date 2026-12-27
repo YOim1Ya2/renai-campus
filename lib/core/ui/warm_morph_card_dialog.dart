@@ -83,7 +83,10 @@ class WarmMorphSharedHeader {
     required this.titleStyle,
     this.sourceIconSize = 38.0,
     this.targetIconSize = 30.0,
+    this.sourceIconDimensions,
+    this.targetIconDimensions,
     this.defaultSourceTitleFontSize = 15.0,
+    this.titleMaxLines = 1,
   });
 
   /// Builds the source-sized badge (e.g. `38x38`), GPU-scaled smoothly down to
@@ -93,7 +96,18 @@ class WarmMorphSharedHeader {
   final TextStyle titleStyle;
   final double sourceIconSize;
   final double targetIconSize;
+
+  /// Optional non-square source/target icon dimensions (for example, a thin
+  /// vertical accent bar morphing to a dialog header bar). When null, falls
+  /// back to uniform square scaling using [sourceIconSize]/[targetIconSize].
+  final Size? sourceIconDimensions;
+  final Size? targetIconDimensions;
+
   final double defaultSourceTitleFontSize;
+
+  /// Maximum lines for the shared title hero. Defaults to `1`, keeping the
+  /// single-line non-wrapping behavior for existing callers.
+  final int titleMaxLines;
 }
 
 /// Vertical resting alignment for a [showWarmMorphCardDialog] card.
@@ -1196,35 +1210,95 @@ class _WarmMorphCardStageState extends State<_WarmMorphCardStage>
     final sourceIconRect = source.sourceIconRect!;
     final sourceTitleRect = source.sourceTitleRect!;
 
+    final useCustomIconDimensions =
+        sharedHeader.sourceIconDimensions != null ||
+        sharedHeader.targetIconDimensions != null;
+    final multiLineTitle = sharedHeader.titleMaxLines > 1;
+
+    final fallbackTargetIconSize =
+        sharedHeader.targetIconDimensions ??
+        Size.square(sharedHeader.targetIconSize);
     final targetIconLocal =
         _targetIconLocalRect ??
         Rect.fromLTWH(
-          24.0,
+          useCustomIconDimensions ? 22.0 : 24.0,
           22.0,
-          sharedHeader.targetIconSize,
-          sharedHeader.targetIconSize,
+          fallbackTargetIconSize.width,
+          fallbackTargetIconSize.height,
         );
     final targetTitleLocal =
         _targetTitleLocalRect ??
         Rect.fromLTWH(
-          24.0 + sharedHeader.targetIconSize + 10.0,
+          (useCustomIconDimensions ? 22.0 : 24.0) +
+              fallbackTargetIconSize.width +
+              10.0,
           22.0,
-          96.0,
-          sharedHeader.targetIconSize,
+          multiLineTitle
+              ? max(
+                  96.0,
+                  targetRect.width - 44.0 - fallbackTargetIconSize.width - 10.0,
+                )
+              : 96.0,
+          fallbackTargetIconSize.height,
         );
 
     final targetIconRect = targetIconLocal.shift(targetRect.topLeft);
     final targetTitleRect = targetTitleLocal.shift(targetRect.topLeft);
 
-    // 1) Icon: render at sourceIconSize (38x38) and GPU-scale down to
-    // targetIconSize / sourceIconSize (30 / 38 ≈ 0.7895), centered along
-    // Offset.lerp(sourceIconCenter, targetIconCenter, curvedT).
-    final sourceIconDim = sharedHeader.sourceIconSize;
-    final targetIconScale = targetIconRect.width / sourceIconDim;
-    final iconScale = lerpDouble(1.0, targetIconScale, curvedT)!;
     final iconCenter =
         Offset.lerp(sourceIconRect.center, targetIconRect.center, curvedT)! -
         currentRect.topLeft;
+
+    final Widget iconLayer;
+    if (useCustomIconDimensions) {
+      final srcSize =
+          sharedHeader.sourceIconDimensions ??
+          Size.square(sharedHeader.sourceIconSize);
+      final targetScaleX = targetIconRect.width / srcSize.width;
+      final targetScaleY = targetIconRect.height / srcSize.height;
+      final scaleX = lerpDouble(1.0, targetScaleX, curvedT)!;
+      final scaleY = lerpDouble(1.0, targetScaleY, curvedT)!;
+      iconLayer = Positioned(
+        left: iconCenter.dx - srcSize.width / 2.0,
+        top: iconCenter.dy - srcSize.height / 2.0,
+        width: srcSize.width,
+        height: srcSize.height,
+        child: IgnorePointer(
+          child: ExcludeSemantics(
+            child: Transform.scale(
+              key: const ValueKey('warm-morph-shared-icon'),
+              scaleX: scaleX,
+              scaleY: scaleY,
+              alignment: Alignment.center,
+              child: sharedHeader.iconBuilder(context),
+            ),
+          ),
+        ),
+      );
+    } else {
+      // 1) Icon: render at sourceIconSize (38x38) and GPU-scale down to
+      // targetIconSize / sourceIconSize (30 / 38 ≈ 0.7895), centered along
+      // Offset.lerp(sourceIconCenter, targetIconCenter, curvedT).
+      final sourceIconDim = sharedHeader.sourceIconSize;
+      final targetIconScale = targetIconRect.width / sourceIconDim;
+      final iconScale = lerpDouble(1.0, targetIconScale, curvedT)!;
+      iconLayer = Positioned(
+        left: iconCenter.dx - sourceIconDim / 2.0,
+        top: iconCenter.dy - sourceIconDim / 2.0,
+        width: sourceIconDim,
+        height: sourceIconDim,
+        child: IgnorePointer(
+          child: ExcludeSemantics(
+            child: Transform.scale(
+              key: const ValueKey('warm-morph-shared-icon'),
+              scale: iconScale,
+              alignment: Alignment.center,
+              child: sharedHeader.iconBuilder(context),
+            ),
+          ),
+        ),
+      );
+    }
 
     // 2) Title: render at final large titleStyle and GPU-scale from
     // sourceFontSize / targetFontSize -> 1.0 around Alignment.centerLeft,
@@ -1242,25 +1316,12 @@ class _WarmMorphCardStageState extends State<_WarmMorphCardStage>
         )! -
         currentRect.topLeft;
     final titleBoxHeight = max(targetTitleRect.height, 28.0);
-    final titleBoxWidth = max(targetTitleRect.width + 12.0, 96.0);
+    final titleBoxWidth = multiLineTitle
+        ? max(targetTitleRect.width, 48.0)
+        : max(targetTitleRect.width + 12.0, 96.0);
 
     return [
-      Positioned(
-        left: iconCenter.dx - sourceIconDim / 2.0,
-        top: iconCenter.dy - sourceIconDim / 2.0,
-        width: sourceIconDim,
-        height: sourceIconDim,
-        child: IgnorePointer(
-          child: ExcludeSemantics(
-            child: Transform.scale(
-              key: const ValueKey('warm-morph-shared-icon'),
-              scale: iconScale,
-              alignment: Alignment.center,
-              child: sharedHeader.iconBuilder(context),
-            ),
-          ),
-        ),
-      ),
+      iconLayer,
       Positioned(
         left: titleLeftCenter.dx,
         top: titleLeftCenter.dy - titleBoxHeight / 2.0,
@@ -1279,8 +1340,9 @@ class _WarmMorphCardStageState extends State<_WarmMorphCardStage>
                   child: Text(
                     sharedHeader.title,
                     style: sharedHeader.titleStyle,
-                    maxLines: 1,
-                    softWrap: false,
+                    maxLines: sharedHeader.titleMaxLines,
+                    softWrap: multiLineTitle,
+                    overflow: multiLineTitle ? TextOverflow.ellipsis : null,
                   ),
                 ),
               ),

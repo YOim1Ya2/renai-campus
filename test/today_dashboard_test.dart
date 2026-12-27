@@ -342,12 +342,12 @@ void main() {
       final card = find.byKey(const ValueKey('today-courses-card'));
       expect(card, findsOneWidget);
       expect(find.text('今日课程'), findsOneWidget);
-      expect(find.text('共 2 节'), findsOneWidget);
+      expect(find.text('剩余 2 / 共 2 门'), findsOneWidget);
       expect(find.text('下一节'), findsOneWidget);
       expect(find.text('进行中'), findsNothing);
       expect(find.text('08:20'), findsOneWidget);
       expect(find.text('09:55'), findsOneWidget);
-      expect(find.text('西楼 305 · 李老师'), findsOneWidget);
+      expect(find.text('1-2节 · 西楼 305 · 李老师'), findsOneWidget);
 
       final firstY = tester
           .getTopLeft(find.descendant(of: card, matching: find.text('高等数学')))
@@ -364,27 +364,28 @@ void main() {
       expect(find.text('下一节'), findsNothing);
 
       // After first class ends: first class stays visible with dimmed opacity,
-      // second class becomes 下一节, header shows 剩余 1 / 共 2 节.
+      // second class becomes 下一节, header shows 剩余 1 / 共 2 门.
       now = DateTime(2026, 12, 22, 9, 55);
       await tester.pump(const Duration(minutes: 1));
-      expect(find.text('剩余 1 / 共 2 节'), findsOneWidget);
+      expect(find.text('剩余 1 / 共 2 门'), findsOneWidget);
       expect(find.text('下一节'), findsOneWidget);
       final endedOpacity = tester.widget<Opacity>(
         find
             .ancestor(of: find.text('高等数学'), matching: find.byType(Opacity))
             .first,
       );
-      expect(endedOpacity.opacity, closeTo(0.46, 0.01));
+      expect(endedOpacity.opacity, closeTo(0.45, 0.01));
 
       // After all classes end: card smoothly switches to 明日课程预告.
       now = DateTime(2026, 12, 22, 10, 55);
       await tester.pump(const Duration(minutes: 1));
       expect(find.byKey(const ValueKey('today-courses-card')), findsOneWidget);
       expect(find.text('明日课程预告'), findsOneWidget);
-      expect(find.text('周三 · 共 1 节'), findsOneWidget);
-      expect(find.text('今日 2 节课已全部结束'), findsOneWidget);
+      expect(find.text('明早 08:20'), findsOneWidget);
+      expect(find.text('周三 · 共 1 门'), findsOneWidget);
+      expect(find.text('今日 2 门课已全部结束'), findsOneWidget);
       expect(find.text('明日英语'), findsOneWidget);
-      expect(find.text('北楼 201'), findsOneWidget);
+      expect(find.text('1节 · 北楼 201'), findsOneWidget);
     },
   );
 
@@ -413,11 +414,116 @@ void main() {
         ),
       ],
     );
-    await render(tester);
+    await render(tester, width: 520);
     expect(find.text('明日课程预告'), findsOneWidget);
-    expect(find.text('周一 · 共 1 节'), findsOneWidget);
+    expect(find.text('明早 08:00'), findsOneWidget);
+    expect(find.text('下周一 · 第$nextWeek周 · 1 门'), findsOneWidget);
     expect(find.text('下周一算法'), findsOneWidget);
+    expect(find.text('1-2节 · 信工 402'), findsOneWidget);
+
+    // Narrow width auto-collapses cross-week subtitle cleanly without overflow.
+    tester.view.physicalSize = const Size(360, 1000);
+    await tester.pumpAndSettle();
+    expect(find.text('下周一 · 1 门'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'tomorrow preview shows no-early-8 pill and opens/dismisses centered morph course detail card',
+    (tester) async {
+      // Tuesday has no courses; Wednesday starts at section 3 (09:50).
+      schedule(
+        courses: const [
+          Course(
+            name: '数据结构与算法',
+            room: '5教学楼306',
+            teacher: '张慧娜',
+            rawWeeks: '1-16周',
+            note: '带实验手册',
+            day: 3,
+            sections: [3, 4],
+            weeks: [],
+          ),
+        ],
+      );
+      await render(tester);
+
+      final card = find.byKey(const ValueKey('today-courses-card'));
+      expect(find.text('明日课程预告'), findsOneWidget);
+      expect(find.text('无早八 · 09:50'), findsOneWidget);
+      expect(find.text('周三 · 共 1 门'), findsOneWidget);
+      expect(find.text('09:50'), findsOneWidget);
+      expect(find.text('11:20'), findsOneWidget);
+      expect(find.text('3-4节 · 5教学楼306 · 张慧娜'), findsOneWidget);
+
+      final rowTitle = find.descendant(
+        of: card,
+        matching: find.text('数据结构与算法'),
+      );
+      expect(rowTitle, findsOneWidget);
+
+      // Tap course row -> centered morph floating detail card appears.
+      await tap(tester, rowTitle);
+      final detailCard = find.byKey(const ValueKey('today-course-detail-card'));
+      expect(detailCard, findsOneWidget);
+      expect(
+        find.descendant(of: detailCard, matching: find.text('数据结构与算法')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: detailCard,
+          matching: find.text('第3-4节 · 09:50-11:20'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: detailCard, matching: find.text('5教学楼306')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: detailCard, matching: find.text('张慧娜')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: detailCard, matching: find.text('1-16周')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: detailCard, matching: find.text('带实验手册')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: detailCard,
+          matching: find.byType(BackdropFilter),
+        ),
+        findsNothing,
+      );
+      expect(find.text('知道了'), findsNothing);
+      expect(find.text('在课表中查看'), findsNothing);
+
+      // Dismiss via dark backdrop tap -> card closes and source row restores opacity 1.0.
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+      expect(detailCard, findsNothing);
+      final afterBackdropOpacity = tester.widget<Opacity>(
+        find.ancestor(of: rowTitle, matching: find.byType(Opacity)).first,
+      );
+      expect(afterBackdropOpacity.opacity, 1.0);
+
+      // Reopen and dismiss via system back -> card closes and source row restores opacity 1.0.
+      await tap(tester, rowTitle);
+      expect(detailCard, findsOneWidget);
+      expect(await tester.binding.handlePopRoute(), isTrue);
+      await tester.pumpAndSettle();
+      expect(detailCard, findsNothing);
+      final afterBackOpacity = tester.widget<Opacity>(
+        find.ancestor(of: rowTitle, matching: find.byType(Opacity)).first,
+      );
+      expect(afterBackOpacity.opacity, 1.0);
+    },
+  );
 
   testWidgets('nearest future exam wins without sorting the shared list', (
     tester,
