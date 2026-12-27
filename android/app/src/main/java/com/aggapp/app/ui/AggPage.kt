@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.LocalContentColor
@@ -19,8 +20,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.schedule.rachelding.ui.common.emilEnter
-import com.schedule.rachelding.ui.common.rememberEmilEnter
 import com.schedule.rachelding.ui.theme.cds.CdsSpace
 import com.schedule.rachelding.ui.theme.cds.CdsSurface
 import com.schedule.rachelding.ui.theme.cds.CdsText
@@ -38,7 +37,6 @@ fun AggPage(
     action: (@Composable () -> Unit)? = null,
     content: @Composable (PaddingValues) -> Unit,
 ) {
-    val enter = rememberEmilEnter(0, title)
     CompositionLocalProvider(LocalContentColor provides CdsText.primary) {
         Column(
             Modifier
@@ -49,17 +47,15 @@ fun AggPage(
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .padding(start = CdsSpace.xl, end = CdsSpace.lg, top = CdsSpace.md, bottom = CdsSpace.sm),
+                    .padding(start = CdsSpace.xl, end = CdsSpace.lg, top = CdsSpace.md, bottom = CdsSpace.sm)
+                    .heightIn(min = 48.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(
-                    Modifier
-                        .weight(1f)
-                        .emilEnter(enter, riseDp = 6f),
-                ) {
+                Column(Modifier.weight(1f)) {
                     Text(
                         title,
                         fontSize = 26.sp,
+                        lineHeight = 32.sp,
                         fontWeight = FontWeight.Bold,
                         color = CdsText.primary,
                     )
@@ -68,6 +64,7 @@ fun AggPage(
                         Text(
                             subtitle,
                             fontSize = 13.sp,
+                            lineHeight = 18.sp,
                             color = CdsText.secondary,
                         )
                     }

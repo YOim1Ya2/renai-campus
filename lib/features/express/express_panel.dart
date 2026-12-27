@@ -358,7 +358,6 @@ class _ShortcutState extends State<_Shortcut> {
     final pressed = _pressed && widget.onTap != null;
     final pdd = item.platform == 'pdd';
     final ink = dark ? const Color(0xFFF5F5F5) : WarmPaper.ink;
-    final muted = dark ? const Color(0xFFCCCCCC) : WarmPaper.inkMuted;
     final badgeBg = pdd
         ? (dark ? const Color(0xFF3D2422) : const Color(0xFFF5E3E0))
         : (dark ? const Color(0xFF3B2D19) : const Color(0xFFF8EBD5));
@@ -455,42 +454,31 @@ class _ShortcutState extends State<_Shortcut> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SizedBox.square(
-                    dimension: 36,
-                    child: DecoratedBox(
-                      decoration: ShapeDecoration(
-                        color: badgeBg,
-                        shape: RoundedSuperellipseBorder(
-                          borderRadius: BorderRadius.circular(11),
-                          side: BorderSide(
-                            color: badgeFg.withValues(alpha: 0.14),
-                            width: 0.6,
-                          ),
-                        ),
-                      ),
-                      child: Center(
-                        child: widget.loading
-                            ? spinner
-                            : Icon(
-                                item.tab == 0
-                                    ? Icons.qr_code_2_rounded
-                                    : Icons.inventory_2_outlined,
-                                color: badgeFg,
-                                size: 20,
-                              ),
+              SizedBox.square(
+                dimension: 36,
+                child: DecoratedBox(
+                  decoration: ShapeDecoration(
+                    color: badgeBg,
+                    shape: RoundedSuperellipseBorder(
+                      borderRadius: BorderRadius.circular(11),
+                      side: BorderSide(
+                        color: badgeFg.withValues(alpha: 0.14),
+                        width: 0.6,
                       ),
                     ),
                   ),
-                  const Spacer(),
-                  Icon(
-                    Icons.north_east_rounded,
-                    size: 14,
-                    color: muted.withValues(alpha: 0.65),
+                  child: Center(
+                    child: widget.loading
+                        ? spinner
+                        : Icon(
+                            item.tab == 0
+                                ? Icons.qr_code_2_rounded
+                                : Icons.inventory_2_outlined,
+                            color: badgeFg,
+                            size: 20,
+                          ),
                   ),
-                ],
+                ),
               ),
               const SizedBox(height: 12),
               label,
