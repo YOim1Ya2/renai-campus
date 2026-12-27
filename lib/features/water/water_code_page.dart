@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math show exp, max;
 import 'dart:math' show Random;
 import 'dart:ui' show ImageFilter;
 
@@ -9,14 +10,19 @@ import 'package:flutter/services.dart';
 
 import '../../core/platform/assist_bridge.dart';
 import '../../core/platform/external_app_launcher.dart';
+import '../../core/ui/dot_matrix_loader.dart';
+import '../../core/ui/paper_haptics.dart';
+import '../../core/ui/paper_pressable.dart';
 import '../../core/ui/portal_widgets.dart';
 import '../../core/ui/reduced_glass.dart';
 import '../../core/ui/warm_glass_sheet.dart';
 import '../../core/ui/warm_morph_card_dialog.dart';
 import 'water_code.dart';
+import 'water_code_cache.dart';
 
 part 'water_code_entry_sheet.dart';
 part 'water_code_card.dart';
+part 'water_code_unified_card.dart';
 
 class _WaterColors {
   const _WaterColors({
@@ -28,6 +34,8 @@ class _WaterColors {
     required this.soft,
     required this.line,
     required this.groove,
+    required this.recess,
+    required this.recessBorder,
     required this.accent,
     required this.primaryBg,
     required this.primaryFg,
@@ -52,6 +60,8 @@ class _WaterColors {
   final Color soft;
   final Color line;
   final Color groove;
+  final Color recess;
+  final Color recessBorder;
   final Color accent;
   final Color primaryBg;
   final Color primaryFg;
@@ -94,6 +104,8 @@ class _WaterColors {
         soft: sub.withValues(alpha: 0.72),
         line: const Color(0x1AFFFFFF),
         groove: Colors.white.withValues(alpha: 0.08),
+        recess: const Color(0xFF171715),
+        recessBorder: const Color(0x14FFFFFF),
         accent: accent,
         primaryBg: const Color(0xFF23334B),
         primaryFg: const Color(0xFF8AB8FF),
@@ -139,6 +151,8 @@ class _WaterColors {
       soft: soft,
       line: line,
       groove: const Color(0xFFEFECE5),
+      recess: const Color(0xFFF0EDE6),
+      recessBorder: const Color(0x0D181816),
       accent: accent,
       primaryBg: accent,
       primaryFg: const Color(0xFFFCFBF8),
@@ -177,17 +191,140 @@ Future<bool> openWaterCode(
     saved = null;
   }
   if (!context.mounted) return true;
-  if (!isWaterUrl(saved) &&
-      await _entry(context, origin: origin) != _EntryResult.saved) {
-    return true;
+  await _openUnifiedWaterCard(
+    context,
+    initialHasUrl: isWaterUrl(saved),
+    origin: origin,
+  );
+  return true;
+}
+
+class _WaterActionButton extends StatefulWidget {
+  const _WaterActionButton({
+    super.key,
+    required this.label,
+    required this.onTap,
+    this.secondary = false,
+    this.showLoader = false,
+    this.dimOpacity = 1.0,
+    this.breathing,
+    this.haptic = true,
+  });
+
+  final String label;
+  final VoidCallback? onTap;
+  final bool secondary;
+  final bool showLoader;
+  final double dimOpacity;
+  final Animation<double>? breathing;
+  final bool haptic;
+
+  @override
+  State<_WaterActionButton> createState() => _WaterActionButtonState();
+}
+
+class _WaterActionButtonState extends State<_WaterActionButton> {
+  bool _pressed = false;
+
+  void _setPressed(bool value) {
+    if (_pressed != value && mounted) {
+      setState(() => _pressed = value);
+    }
   }
-  if (context.mounted) {
-    await Navigator.push<void>(
-      context,
-      MaterialPageRoute(builder: (_) => const WaterCodePage()),
+
+  void _handlePressed() {
+    if (widget.haptic) PaperHaptics.tap();
+    widget.onTap?.call();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final wc = _WaterColors.of(context);
+    final reduced = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final enabled = widget.onTap != null;
+    final bg = widget.secondary ? wc.card : wc.primaryBg;
+    final fg = widget.secondary ? wc.ink : wc.primaryFg;
+    final side = widget.secondary
+        ? BorderSide(color: wc.line, width: wc.dark ? 0.8 : 0.9)
+        : (wc.primaryBorder == Colors.transparent
+              ? BorderSide.none
+              : BorderSide(color: wc.primaryBorder, width: 0.85));
+
+    Widget labelWidget = Text(widget.label);
+    if (widget.breathing != null && !reduced) {
+      labelWidget = AnimatedBuilder(
+        animation: widget.breathing!,
+        child: labelWidget,
+        builder: (_, child) => Opacity(
+          opacity: 0.45 + 0.55 * widget.breathing!.value,
+          child: child,
+        ),
+      );
+    }
+
+    final Widget inner = SizedBox(
+      height: 22,
+      child: Center(
+        child: AnimatedSwitcher(
+          duration: reduced ? Duration.zero : const Duration(milliseconds: 180),
+          child: widget.showLoader
+              ? DotMatrixLoader(
+                  key: const ValueKey('water-btn-loader'),
+                  size: 18,
+                  color: fg,
+                )
+              : FittedBox(
+                  key: ValueKey('water-btn-label-${widget.label}'),
+                  fit: BoxFit.scaleDown,
+                  child: labelWidget,
+                ),
+        ),
+      ),
+    );
+
+    final button = FilledButton(
+      onPressed: enabled ? _handlePressed : null,
+      style: FilledButton.styleFrom(
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        minimumSize: const Size(0, 52),
+        backgroundColor: bg,
+        foregroundColor: fg,
+        disabledBackgroundColor: bg,
+        disabledForegroundColor: fg,
+        side: side,
+        shape: RoundedSuperellipseBorder(
+          borderRadius: BorderRadius.circular(17),
+        ),
+        textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+      ),
+      child: inner,
+    );
+
+    final scaled = reduced
+        ? button
+        : Listener(
+            behavior: HitTestBehavior.translucent,
+            onPointerDown: enabled ? (_) => _setPressed(true) : null,
+            onPointerUp: enabled ? (_) => _setPressed(false) : null,
+            onPointerCancel: enabled ? (_) => _setPressed(false) : null,
+            child: AnimatedScale(
+              scale: _pressed && enabled ? 0.965 : 1.0,
+              duration: _pressed
+                  ? const Duration(milliseconds: 75)
+                  : const Duration(milliseconds: 210),
+              curve: _pressed
+                  ? PaperPressable.curve
+                  : PaperPressable.releaseCurve,
+              child: button,
+            ),
+          );
+
+    return AnimatedOpacity(
+      opacity: widget.dimOpacity,
+      duration: reduced ? Duration.zero : const Duration(milliseconds: 180),
+      child: scaled,
     );
   }
-  return true;
 }
 
 Widget _button(
@@ -195,29 +332,12 @@ Widget _button(
   String label,
   VoidCallback? onTap, {
   bool secondary = false,
-}) {
-  final wc = _WaterColors.of(context);
-  final side = secondary
-      ? BorderSide(color: wc.line, width: wc.dark ? 0.8 : 0.9)
-      : (wc.primaryBorder == Colors.transparent
-            ? BorderSide.none
-            : BorderSide(color: wc.primaryBorder, width: 0.85));
-  return FilledButton(
-    onPressed: onTap,
-    style: FilledButton.styleFrom(
-      padding: const EdgeInsets.symmetric(horizontal: 10),
-      minimumSize: const Size(0, 52),
-      backgroundColor: secondary ? wc.card : wc.primaryBg,
-      foregroundColor: secondary ? wc.ink : wc.primaryFg,
-      disabledBackgroundColor: secondary ? wc.card : wc.disabledBg,
-      disabledForegroundColor: secondary ? wc.soft : wc.disabledFg,
-      side: side,
-      shape: RoundedSuperellipseBorder(borderRadius: BorderRadius.circular(17)),
-      textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-    ),
-    child: FittedBox(fit: BoxFit.scaleDown, child: Text(label)),
-  );
-}
+}) => _WaterActionButton(
+  label: label,
+  onTap: onTap,
+  secondary: secondary,
+  dimOpacity: onTap == null ? 0.72 : 1.0,
+);
 
 Widget _glass(
   BuildContext context,
@@ -480,7 +600,12 @@ class _WaterCodePageState extends State<WaterCodePage>
     final seconds = _seconds;
     switch (_state.status) {
       case WaterStatus.loading:
-        return const SizedBox(height: 52);
+        return _WaterActionButton(
+          label: '获取用水码',
+          onTap: null,
+          haptic: false,
+          dimOpacity: 0.78,
+        );
       case WaterStatus.active:
         return Row(
           children: [
@@ -639,9 +764,6 @@ class _WaterCodePageState extends State<WaterCodePage>
   @override
   Widget build(BuildContext context) {
     final wc = _WaterColors.of(context);
-    final reduced = MediaQuery.disableAnimationsOf(context);
-    final loading =
-        _state.status == WaterStatus.loading || _actionTimer != null;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: wc.dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
       child: Scaffold(
@@ -756,23 +878,6 @@ class _WaterCodePageState extends State<WaterCodePage>
                       ),
                     ),
                   ),
-                Positioned(
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  child: AnimatedSwitcher(
-                    duration: reduced
-                        ? Duration.zero
-                        : const Duration(milliseconds: 220),
-                    child: loading
-                        ? LinearProgressIndicator(
-                            minHeight: 2.5,
-                            color: wc.accent,
-                            backgroundColor: Colors.transparent,
-                          )
-                        : const SizedBox.shrink(),
-                  ),
-                ),
               ],
             ),
           ),

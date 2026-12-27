@@ -6,9 +6,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:renai_campus/app.dart';
 import 'package:renai_campus/core/app_state.dart';
 import 'package:renai_campus/core/platform/external_app_launcher.dart';
+import 'package:renai_campus/core/ui/dot_matrix_loader.dart';
 import 'package:renai_campus/core/ui/warm_glass_sheet.dart';
 import 'package:renai_campus/core/ui/warm_morph_card_dialog.dart';
 import 'package:renai_campus/features/water/water_code.dart';
+import 'package:renai_campus/features/water/water_code_cache.dart';
 import 'package:renai_campus/features/water/water_code_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -32,8 +34,15 @@ Map<String, Object> _active({int seed = 0, int uses = 50, int cooldown = 0}) =>
 class _HomeState extends AppState {
   _HomeState(super.prefs);
 
+  bool _signedIn = true;
+
   @override
-  bool get hasSession => true;
+  bool get hasSession => _signedIn;
+
+  void simulateLogout() {
+    _signedIn = false;
+    notifyListeners();
+  }
 }
 
 void main() {
@@ -145,6 +154,7 @@ void main() {
   );
 
   setUp(() {
+    WaterCodeSessionCache.instance.resetForTest();
     SharedPreferences.setMockInitialValues({});
     calls.clear();
     views.clear();
@@ -322,11 +332,11 @@ void main() {
   });
 
   testWidgets(
-    'first tap validates, pastes, saves, and routes from the unchanged home tile',
+    'first tap validates, pastes, saves, and transitions in-card from the unchanged home tile',
     (t) async {
       await home(t);
       await t.pumpAndSettle();
-      expect(find.byType(WaterCodeEntrySheet), findsOneWidget);
+      expect(find.byType(WaterCodeUnifiedCard), findsOneWidget);
       expect(find.byType(BottomSheet), findsNothing);
       expect(find.byType(WarmGlassSheet), findsNothing);
       expect(find.byType(WarmGlassDragHandle), findsNothing);
@@ -348,15 +358,27 @@ void main() {
       expect(calls.last.arguments, {'packageName': yixiaoyuanPackageName});
       await t.tap(find.text('粘贴'));
       await t.pump();
+      final topBeforeSave = t.getTopLeft(
+        find.byKey(const ValueKey('water-morph-container')),
+      ).dy;
       await t.tap(find.text('保存并打开'));
       await t.pump();
-      await t.pump(const Duration(seconds: 1));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 450));
       expect(saved, _url);
-      expect(find.byType(WaterCodePage), findsOneWidget);
+      // Unified morph card stays open in-place without pushing WaterCodePage.
+      expect(find.byType(WaterCodePage), findsNothing);
+      expect(find.byType(WaterCodeUnifiedCard), findsOneWidget);
       expect(calls.last.method, 'startSession');
+      final topAfterSave = t.getTopLeft(
+        find.byKey(const ValueKey('water-morph-container')),
+      ).dy;
+      expect(topAfterSave, greaterThan(topBeforeSave));
       await send(t, {'status': 'ended'});
       await t.pumpAndSettle();
-      await t.tap(find.byIcon(Icons.close));
+      // Dismiss by tapping outside scrim (no close [x] button on unified card).
+      expect(find.byIcon(Icons.close), findsNothing);
+      await t.tapAt(const Offset(195, 24));
       await t.pumpAndSettle();
       expect(entry, findsOneWidget);
       expect(cancelled, isTrue);
@@ -399,7 +421,7 @@ void main() {
     'pure digits settle in order, count changes do not restart decoding, copy uses all digits',
     (t) async {
       await page(t);
-      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      expect(find.byType(LinearProgressIndicator), findsNothing);
       expect(find.text('用水码'), findsNothing);
       await send(t, _active(cooldown: 39));
       final prefix = find.text(_digits(0).substring(0, 2));
@@ -498,8 +520,9 @@ void main() {
       expect(calls.last.arguments, {'action': 'end'});
       await send(t, {..._active(), 'status': 'ready'});
       await t.pumpAndSettle();
-      expect(find.text('--'), findsOneWidget);
-      expect(find.text('----'), findsOneWidget);
+      for (var i = 0; i < 6; i++) {
+        expect(find.byKey(ValueKey('water-placeholder-$i')), findsOneWidget);
+      }
       expect(find.text('轻触复制'), findsNothing);
       expect(calls.where((c) => c.method == 'openRawWebView'), isEmpty);
       // Right after ending, acquire enters a 3-second cooldown before becoming clickable.
@@ -618,7 +641,7 @@ void main() {
   ) async {
     await home(t);
     await t.pumpAndSettle();
-    final sheetFinder = find.byType(WaterCodeEntrySheet);
+    final sheetFinder = find.byType(WaterCodeUnifiedCard);
     final fieldFinder = find.byType(TextField);
     expect(sheetFinder, findsOneWidget);
     // Plan 2A: keyboard-bearing water entry card skips full-screen real-time
@@ -718,13 +741,16 @@ void main() {
 
       // Mid-flight (~120ms): morph rect is strictly between source and target,
       // shared GPU icon+title hero is active while real header holds layout at
-      // opacity 0, and WaterCodeEntrySheet stays at full target width (zero reflow).
+      // opacity 0, and WaterCodeUnifiedCard stays at full target width (zero reflow).
       await t.pump(const Duration(milliseconds: 120));
       expect(t.widget<Opacity>(sourceOpacityFinder).opacity, 0.0);
       final midRect = t.getRect(morphFinder);
       expect(midRect.width, greaterThan(sourceRect.width));
       expect(midRect.width, lessThan(350.0));
-      expect(t.getSize(find.byType(WaterCodeEntrySheet)).width, closeTo(350.0, 0.5));
+      expect(
+        t.getSize(find.byType(WaterCodeUnifiedCard)).width,
+        closeTo(350.0, 0.5),
+      );
       expect(find.byKey(const ValueKey('warm-morph-shared-icon')), findsOneWidget);
       expect(find.byKey(const ValueKey('warm-morph-shared-title')), findsOneWidget);
       final realHeaderOpacity = find
@@ -772,12 +798,12 @@ void main() {
             of: find.byType(WarmMorphBodySlot),
             matching: find.byType(Opacity),
           )
-          .first;
+          .last;
       expect(t.widget<Opacity>(bodyOpacityFinder).opacity, 0.0);
 
       // After reverse animation finishes, source tile cleanly takes over.
       await t.pumpAndSettle();
-      expect(find.byType(WaterCodeEntrySheet), findsNothing);
+      expect(find.byType(WaterCodeUnifiedCard), findsNothing);
       expect(t.widget<Opacity>(sourceOpacityFinder).opacity, 1.0);
       expect(t.takeException(), isNull);
     },
@@ -803,7 +829,7 @@ void main() {
       expect(t.widget<Opacity>(sourceOpacityFinder).opacity, 0.0);
 
       await t.pumpAndSettle();
-      expect(find.byType(WaterCodeEntrySheet), findsNothing);
+      expect(find.byType(WaterCodeUnifiedCard), findsNothing);
       expect(t.widget<Opacity>(sourceOpacityFinder).opacity, 1.0);
       expect(t.takeException(), isNull);
     },
@@ -840,12 +866,12 @@ void main() {
       expect(find.byKey(const ValueKey('water-morph-container')), findsOneWidget);
 
       await t.pumpAndSettle();
-      expect(find.byType(WaterCodeEntrySheet), findsOneWidget);
+      expect(find.byType(WaterCodeUnifiedCard), findsOneWidget);
       expect(t.widget<Opacity>(rowOpacityFinder).opacity, 0.0);
 
       await t.tapAt(const Offset(195, 760));
       await t.pumpAndSettle();
-      expect(find.byType(WaterCodeEntrySheet), findsNothing);
+      expect(find.byType(WaterCodeUnifiedCard), findsNothing);
       expect(t.widget<Opacity>(rowOpacityFinder).opacity, 1.0);
       expect(t.takeException(), isNull);
     },
@@ -877,9 +903,488 @@ void main() {
       await t.tap(entry);
       await t.pumpAndSettle();
 
-      expect(find.byType(WaterCodeEntrySheet), findsOneWidget);
+      expect(find.byType(WaterCodeUnifiedCard), findsOneWidget);
       expect(find.byKey(const ValueKey('water-morph-container')), findsNothing);
       expect(t.widget<Opacity>(sourceOpacityFinder).opacity, 1.0);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'saved link morphs directly to visual center, pre-starts sync outside clip, renders 6 equal placeholders, and softens all 3 loading phases',
+    (t) async {
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(390, 844);
+      t.view.padding = const FakeViewPadding(top: 44, bottom: 34);
+      t.view.viewPadding = const FakeViewPadding(top: 44, bottom: 34);
+      addTearDown(t.view.resetDevicePixelRatio);
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetPadding);
+      addTearDown(t.view.resetViewPadding);
+
+      saved = _url;
+      final state = _HomeState(await SharedPreferences.getInstance());
+      await t.pumpWidget(RenaiApp(state: state));
+      await t.pumpAndSettle();
+      calls.clear();
+
+      await t.ensureVisible(entry);
+      final sourceOpacityFinder = find
+          .ancestor(of: entry, matching: find.byType(Opacity))
+          .first;
+
+      await t.tap(entry);
+      await t.pump();
+      await t.pump();
+
+      // Frame 0: AndroidView pre-starts outside the morph ClipPath & container.
+      final hostFinder = find.byKey(const ValueKey('water-background-host'));
+      final morphFinder = find.byKey(const ValueKey('water-morph-container'));
+      expect(hostFinder, findsOneWidget);
+      expect(
+        find.ancestor(of: hostFinder, matching: morphFinder),
+        findsNothing,
+      );
+      expect(calls.map((c) => c.method), ['getSavedUrl', 'startSession']);
+
+      // Frame 0 full skeleton lock: 6 placeholders + primary "获取用水码" button
+      // rendered immediately, zero LinearProgressIndicator, zero CircularProgressIndicator.
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.text('获取用水码'), findsOneWidget);
+      expect(find.byIcon(Icons.close), findsNothing);
+      expect(find.byKey(const ValueKey('water-more-button')), findsOneWidget);
+
+      // Let 340ms morph land at visual center; still within 300ms silent grace.
+      await t.pump(const Duration(milliseconds: 400));
+      final settledRect = t.getRect(morphFinder);
+      expect(settledRect.left, closeTo(20.0, 0.5));
+      expect(settledRect.right, closeTo(370.0, 0.5));
+      expect(settledRect.center.dy, closeTo(844.0 / 2.0, 4.0));
+      expect(find.text('正在同步用水码…'), findsNothing);
+
+      // Verify 6 strictly equal-width, evenly spaced, centered placeholders.
+      final slotRects = List.generate(
+        6,
+        (i) => t.getRect(find.byKey(ValueKey('water-placeholder-$i'))),
+      );
+      for (var i = 0; i < 6; i++) {
+        expect(slotRects[i].width, closeTo(38.0, 0.5));
+        if (i > 0) {
+          expect(
+            slotRects[i].center.dx - slotRects[i - 1].center.dx,
+            closeTo(38.0, 0.5),
+          );
+        }
+      }
+      final placeholderMid = (slotRects.first.left + slotRects.last.right) / 2;
+      expect(placeholderMid, closeTo(settledRect.center.dx, 1.5));
+
+      // After >300ms post-landing (still loading): calm status transitions to
+      // "正在同步用水码…" and primary button softly dims to 0.78 without greying.
+      await t.pump(const Duration(milliseconds: 350));
+      expect(find.text('正在同步用水码…'), findsOneWidget);
+      final slowOpacity = t.widget<AnimatedOpacity>(
+        find
+            .ancestor(
+              of: find.widgetWithText(FilledButton, '获取用水码'),
+              matching: find.byType(AnimatedOpacity),
+            )
+            .first,
+      );
+      expect(slowOpacity.opacity, closeTo(0.78, 0.01));
+
+      // Ready arrives -> seamless recovery to opacity 1.0.
+      await send(t, {'status': 'ready'});
+      await t.pumpAndSettle();
+      expect(find.text('用水码已就绪'), findsOneWidget);
+
+      // Load 2: tap "获取用水码" -> 250ms silent grace (no loader before 250ms),
+      // then in-place DotMatrixLoader after >250ms while keeping primary blue!
+      final acquireBtnFinder = find.widgetWithText(FilledButton, '获取用水码');
+      final acquireSizeBefore = t.getSize(acquireBtnFinder);
+      await t.tap(find.text('获取用水码'));
+      await t.pump();
+      expect(calls.last.arguments, {'action': 'acquire'});
+      await t.pump(const Duration(milliseconds: 180));
+      expect(find.byType(DotMatrixLoader), findsNothing);
+      await t.pump(const Duration(milliseconds: 120));
+      expect(find.byType(DotMatrixLoader), findsOneWidget);
+      final loaderBtnFinder = find.ancestor(
+        of: find.byType(DotMatrixLoader),
+        matching: find.byType(FilledButton),
+      );
+      expect(t.getSize(loaderBtnFinder), equals(acquireSizeBefore));
+      expect(
+        t.widget<FilledButton>(loaderBtnFinder).style!.backgroundColor!.resolve({}),
+        const Color(0xFF356AC3),
+      );
+
+      // Code arrives -> loader clears, 6 digits roll in, dual actions appear.
+      await send(t, _active(cooldown: 0));
+      await t.pumpAndSettle();
+      expect(find.byType(DotMatrixLoader), findsNothing);
+      expect(find.text('重新获取'), findsOneWidget);
+      expect(find.text('立即结束'), findsOneWidget);
+
+      // Load 3: tap "立即结束" -> NO spinner, digits immediately dim to 0.55,
+      // and when backend confirms ready, card stays open in standby!
+      await t.tap(find.text('立即结束'));
+      await t.pump();
+      expect(calls.last.arguments, {'action': 'end'});
+      expect(find.byType(DotMatrixLoader), findsNothing);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      final digitsOpacity = t.widget<AnimatedOpacity>(
+        find.byKey(const ValueKey('water-code-active')),
+      );
+      expect(digitsOpacity.opacity, closeTo(0.55, 0.01));
+
+      await send(t, {'status': 'ready'});
+      await t.pumpAndSettle();
+      // Stays in unified card (NOT dismissed), back to 6 placeholders + single button.
+      expect(find.byType(WaterCodeUnifiedCard), findsOneWidget);
+      expect(find.byKey(const ValueKey('water-placeholder-0')), findsOneWidget);
+      expect(find.text('获取用水码 3s'), findsOneWidget);
+
+      // Open [...] menu -> "更换链接" glides card UP to keyboardSafe setup mode.
+      final centeredTop = t.getRect(morphFinder).top;
+      await t.tap(find.byKey(const ValueKey('water-more-button')));
+      await t.pump();
+      expect(find.byKey(const ValueKey('water-unified-menu')), findsOneWidget);
+      await t.tap(find.text('更换链接'));
+      await t.pumpAndSettle();
+      expect(find.text('保存并打开'), findsOneWidget);
+      expect(find.text('清除已存链接'), findsOneWidget);
+      expect(t.getRect(morphFinder).top, lessThan(centeredTop));
+      expect(views, hasLength(1));
+
+      // Dismiss by tapping scrim -> morphs cleanly back and restores source tile.
+      await t.tapAt(const Offset(195, 760));
+      await t.pumpAndSettle();
+      expect(find.byType(WaterCodeUnifiedCard), findsNothing);
+      expect(t.widget<Opacity>(sourceOpacityFinder).opacity, 1.0);
+      expect(cancelled, isTrue);
+      expect(calls.last.method, 'stopSession');
+      expect(t.takeException(), isNull);
+      expect(t.binding.transientCallbackCount, 0);
+    },
+  );
+
+  test(
+    'WaterCodeSessionCache tracks hot window, live cooldown, generation guard, and clear',
+    () {
+      var fakeNow = DateTime(2026, 12, 27, 18, 0, 0);
+      final cache = WaterCodeSessionCache.instance;
+      cache.resetForTest(clock: () => fakeNow);
+
+      final gen0 = cache.generation;
+      expect(
+        cache.recordSyncResult(
+          WaterCodeState.fromEvent(_active(cooldown: 60)),
+          generation: gen0,
+        ),
+        isTrue,
+      );
+      expect(cache.isHot, isTrue);
+      expect(cache.snapshot!.remainingCooldownSeconds(fakeNow), 60);
+
+      fakeNow = fakeNow.add(const Duration(seconds: 10));
+      expect(cache.isHot, isTrue);
+      expect(cache.snapshot!.remainingCooldownSeconds(fakeNow), 50);
+
+      fakeNow = fakeNow.add(const Duration(seconds: 6));
+      expect(cache.isHot, isFalse);
+      expect(cache.snapshot!.remainingCooldownSeconds(fakeNow), 44);
+
+      fakeNow = fakeNow.add(const Duration(seconds: 50));
+      expect(cache.snapshot!.remainingCooldownSeconds(fakeNow), 0);
+
+      // Generation guard drops stale read-only writes.
+      final gen1 = cache.bumpGeneration();
+      expect(
+        cache.recordSyncResult(
+          const WaterCodeState(WaterStatus.ready),
+          generation: gen0,
+        ),
+        isFalse,
+      );
+      expect(cache.snapshot!.state.status, WaterStatus.active);
+      expect(
+        cache.recordSyncResult(
+          const WaterCodeState(WaterStatus.ready),
+          generation: gen1,
+        ),
+        isTrue,
+      );
+      expect(cache.snapshot!.state.code, isNull);
+
+      cache.clearAndBumpGeneration();
+      expect(cache.snapshot, isNull);
+      expect(cache.generation, greaterThan(gen1));
+    },
+  );
+
+  testWidgets(
+    'reopening within 15s hot window shows cached code statically on frame 0 without replay or startSession, and executes lazy end on tap',
+    (t) async {
+      var fakeNow = DateTime(2026, 12, 27, 18, 0, 0);
+      WaterCodeSessionCache.instance.resetForTest(clock: () => fakeNow);
+
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(390, 844);
+      t.view.padding = const FakeViewPadding(top: 44, bottom: 34);
+      t.view.viewPadding = const FakeViewPadding(top: 44, bottom: 34);
+      addTearDown(t.view.resetDevicePixelRatio);
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetPadding);
+      addTearDown(t.view.resetViewPadding);
+
+      saved = _url;
+      final state = _HomeState(await SharedPreferences.getInstance());
+      await t.pumpWidget(RenaiApp(state: state));
+      await t.pumpAndSettle();
+      calls.clear();
+
+      // First open: receive active code with 40s cooldown, then close card.
+      await t.ensureVisible(entry);
+      await t.tap(entry);
+      await t.pump();
+      await t.pump();
+      await send(t, _active(cooldown: 40));
+      await t.pumpAndSettle();
+      await t.tapAt(const Offset(195, 760));
+      await t.pumpAndSettle();
+      expect(WaterCodeSessionCache.instance.snapshot?.state.code, _digits(0));
+
+      // Advance 10s (still within 15s hot window), clear method logs, and reopen.
+      fakeNow = fakeNow.add(const Duration(seconds: 10));
+      calls.clear();
+      views.clear();
+
+      await t.tap(entry);
+      await t.pump();
+      await t.pump();
+
+      // Frame 0: cached 6-digit code rendered statically (exact final digits
+      // immediately without rolling animation), live remaining cooldown 30s,
+      // NO AndroidView mounted and NO startSession called!
+      expect(calls.map((c) => c.method), ['getSavedUrl']);
+      expect(views, isEmpty);
+      expect(find.byKey(const ValueKey('water-background-host')), findsNothing);
+      for (var i = 0; i < 4; i++) {
+        final slot = t.widget<Text>(find.byKey(ValueKey('water-slot-$i')));
+        expect(slot.data, _digits(0)[i + 2]);
+      }
+      expect(find.text('重新获取 30s'), findsOneWidget);
+      expect(find.text('立即结束'), findsOneWidget);
+
+      await t.pumpAndSettle();
+
+      // Tap "立即结束" while in hot window -> lazily mounts host, starts
+      // session, receives live active state, and automatically triggers 'end'.
+      await t.tap(find.text('立即结束'));
+      await t.pump();
+      await t.pump();
+      expect(calls.where((c) => c.method == 'startSession'), hasLength(1));
+      await send(t, _active(cooldown: 29));
+      await t.pump();
+      expect(calls.last.method, 'triggerAction');
+      expect(calls.last.arguments, {'action': 'end'});
+
+      await send(t, {'status': 'ready'});
+      await t.pumpAndSettle();
+      // Cache immediately reflects standby (no stale 6-digit code).
+      expect(WaterCodeSessionCache.instance.snapshot?.state.code, isNull);
+      expect(
+        WaterCodeSessionCache.instance.snapshot?.state.status,
+        WaterStatus.ready,
+      );
+
+      await t.tapAt(const Offset(195, 760));
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'stale snapshot (>15s) displays immediately at frame 0, revalidates silently via SWR, ignores silent errors, and fades back when expired',
+    (t) async {
+      var fakeNow = DateTime(2026, 12, 27, 18, 0, 0);
+      final cache = WaterCodeSessionCache.instance;
+      cache.resetForTest(clock: () => fakeNow);
+
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(390, 844);
+      t.view.padding = const FakeViewPadding(top: 44, bottom: 34);
+      t.view.viewPadding = const FakeViewPadding(top: 44, bottom: 34);
+      addTearDown(t.view.resetDevicePixelRatio);
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetPadding);
+      addTearDown(t.view.resetViewPadding);
+
+      // Pre-seed stale active snapshot from 25s ago.
+      cache.recordSyncResult(
+        WaterCodeState.fromEvent(_active(cooldown: 10)),
+        generation: cache.generation,
+      );
+      fakeNow = fakeNow.add(const Duration(seconds: 25));
+      expect(cache.isHot, isFalse);
+
+      saved = _url;
+      final state = _HomeState(await SharedPreferences.getInstance());
+      await t.pumpWidget(RenaiApp(state: state));
+      await t.pumpAndSettle();
+      calls.clear();
+
+      // Open card -> frame 0 shows cached code statically with clickable
+      // "重新获取" (cooldown already expired), NO dashes, NO "正在同步用水码…",
+      // while SWR quietly fires startSession in background.
+      await t.ensureVisible(entry);
+      await t.tap(entry);
+      await t.pump();
+      await t.pump();
+      expect(calls.map((c) => c.method), ['getSavedUrl', 'startSession']);
+      expect(find.text('正在同步用水码…'), findsNothing);
+      expect(find.byKey(const ValueKey('water-placeholder-0')), findsNothing);
+      expect(find.text('重新获取'), findsOneWidget);
+      for (var i = 0; i < 4; i++) {
+        expect(
+          t.widget<Text>(find.byKey(ValueKey('water-slot-$i'))).data,
+          _digits(0)[i + 2],
+        );
+      }
+
+      // Silent SWR error does NOT wipe the displayed snapshot or show error UI.
+      await send(t, {'status': 'error'});
+      await t.pumpAndSettle();
+      expect(find.text('重新获取'), findsOneWidget);
+      expect(find.text('重试'), findsNothing);
+
+      // Dismiss, reopen stale, and receive 'ready' (expired elsewhere) ->
+      // smoothly falls back to 6 equal placeholders + clickable "获取用水码".
+      await t.tapAt(const Offset(195, 760));
+      await t.pumpAndSettle();
+      fakeNow = fakeNow.add(const Duration(seconds: 25));
+      await t.tap(entry);
+      await t.pump();
+      await t.pump();
+      await send(t, {'status': 'ready'});
+      await t.pumpAndSettle();
+      expect(find.byKey(const ValueKey('water-placeholder-0')), findsOneWidget);
+      expect(find.text('获取用水码'), findsOneWidget);
+
+      await t.tapAt(const Offset(195, 760));
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'cold-start triggers a single silent read-only warmup 800ms after Today first frame and adopts in-flight warmup without duplicate startSession',
+    (t) async {
+      var fakeNow = DateTime(2026, 12, 27, 18, 0, 0);
+      final cache = WaterCodeSessionCache.instance;
+      cache.resetForTest(clock: () => fakeNow);
+
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(390, 844);
+      t.view.padding = const FakeViewPadding(top: 44, bottom: 34);
+      t.view.viewPadding = const FakeViewPadding(top: 44, bottom: 34);
+      addTearDown(t.view.resetDevicePixelRatio);
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetPadding);
+      addTearDown(t.view.resetViewPadding);
+
+      saved = _url;
+      final state = _HomeState(await SharedPreferences.getInstance());
+      await t.pumpWidget(RenaiApp(state: state));
+      // Clear ColdStartReveal (280ms), still well before the 800ms delay.
+      await t.pump(const Duration(milliseconds: 400));
+      expect(calls.where((c) => c.method == 'startSession'), isEmpty);
+      expect(find.byKey(const ValueKey('water-warmup-host')), findsNothing);
+
+      // Advance past 800ms -> single silent warmup mounts host & starts session.
+      await t.pump(const Duration(milliseconds: 500));
+      await t.pump();
+      expect(find.byKey(const ValueKey('water-warmup-host')), findsOneWidget);
+      expect(calls.where((c) => c.method == 'startSession'), hasLength(1));
+      expect(calls.where((c) => c.method == 'triggerAction'), isEmpty);
+
+      // Complete warmup -> snapshot cached and temporary warmup host unmounts.
+      await send(t, _active(cooldown: 30));
+      await t.pump();
+      expect(cache.snapshot?.state.code, _digits(0));
+      expect(find.byKey(const ValueKey('water-warmup-host')), findsNothing);
+      expect(calls.last.method, 'stopSession');
+
+      // Opening card within 15s serves the warmed-up snapshot with 0 new syncs.
+      calls.clear();
+      await t.ensureVisible(entry);
+      await t.tap(entry);
+      await t.pump();
+      await t.pump();
+      expect(calls.map((c) => c.method), ['getSavedUrl']);
+      expect(find.text('重新获取 30s'), findsOneWidget);
+      await t.pumpAndSettle();
+      await t.tapAt(const Offset(195, 760));
+      await t.pumpAndSettle();
+
+      // Account logout immediately clears snapshot and advances generation.
+      final genBeforeLogout = cache.generation;
+      state.simulateLogout();
+      await t.pump();
+      expect(cache.snapshot, isNull);
+      expect(cache.generation, greaterThan(genBeforeLogout));
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'tapping water tile while cold-start warmup is in-flight adopts single sync without duplicate startSession',
+    (t) async {
+      final cache = WaterCodeSessionCache.instance;
+      cache.resetForTest();
+
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(390, 844);
+      t.view.padding = const FakeViewPadding(top: 44, bottom: 34);
+      t.view.viewPadding = const FakeViewPadding(top: 44, bottom: 34);
+      addTearDown(t.view.resetDevicePixelRatio);
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetPadding);
+      addTearDown(t.view.resetViewPadding);
+
+      saved = _url;
+      final state = _HomeState(await SharedPreferences.getInstance());
+      await t.pumpWidget(RenaiApp(state: state));
+      await t.pumpAndSettle();
+      // Trigger the 800ms cold-start warmup and leave it in-flight.
+      await t.pump(const Duration(milliseconds: 850));
+      await t.pump();
+      expect(cache.hasInFlightWarmup, isTrue);
+      expect(calls.where((c) => c.method == 'startSession'), hasLength(1));
+      expect(views, hasLength(1));
+
+      // User taps water tile mid-warmup: adopts existing host & in-flight sync!
+      await t.ensureVisible(entry);
+      await t.tap(entry);
+      await t.pump();
+      await t.pump();
+      expect(calls.where((c) => c.method == 'startSession'), hasLength(1));
+      expect(views, hasLength(1));
+      expect(find.byKey(const ValueKey('water-background-host')), findsNothing);
+
+      // In-flight warmup emits ready -> card updates directly and stays alive.
+      await send(t, {'status': 'ready'});
+      await t.pumpAndSettle();
+      expect(find.text('用水码已就绪'), findsOneWidget);
+      expect(find.text('获取用水码'), findsOneWidget);
+
+      // Closing card stops the adopted session and unmounts warmup host.
+      await t.tapAt(const Offset(195, 760));
+      await t.pumpAndSettle();
+      expect(find.byKey(const ValueKey('water-warmup-host')), findsNothing);
+      expect(calls.last.method, 'stopSession');
       expect(t.takeException(), isNull);
     },
   );

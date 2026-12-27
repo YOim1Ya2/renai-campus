@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 
 import '../../core/platform/assist_bridge.dart';
+import 'water_code_cache.dart';
 
 String? waterLinkCaptureMessage(WaterLinkCaptureResult result) {
   switch (result.status) {
@@ -173,9 +174,18 @@ abstract final class WaterCodeBridge {
     }
   }
 
-  static Future<bool> saveUrl(String url) async =>
-      isWaterUrl(url) && await _call('saveUrl', {'url': url.trim()});
-  static Future<bool> clearUrl() => _call('clearUrl');
+  static Future<bool> saveUrl(String url) async {
+    if (!isWaterUrl(url)) return false;
+    final ok = await _call('saveUrl', {'url': url.trim()});
+    if (ok) WaterCodeSessionCache.instance.clearAndBumpGeneration();
+    return ok;
+  }
+
+  static Future<bool> clearUrl() async {
+    final ok = await _call('clearUrl');
+    if (ok) WaterCodeSessionCache.instance.clearAndBumpGeneration();
+    return ok;
+  }
   static Future<bool> startSession() => _call('startSession');
   static Future<bool> stopSession() => _call('stopSession');
   static Future<bool> refresh() => _call('refresh');

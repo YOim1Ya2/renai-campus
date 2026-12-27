@@ -17,6 +17,7 @@ import '../grades/grades_screen.dart';
 import '../schedule/timetable_screen.dart';
 import '../schedule/today_screen.dart';
 import '../settings/settings_screen.dart';
+import '../water/water_code_cache.dart';
 import 'onboarding_overview_sheet.dart';
 
 part 'exam_reminder.dart';
@@ -44,12 +45,14 @@ class _HomeShellState extends State<HomeShell> {
   late final AppLifecycleListener _lifecycle;
   bool _expiryDialogOpen = false;
   bool _onboardingTriggered = false;
+  late bool _hadSession;
 
   AppState get state => widget.state;
 
   @override
   void initState() {
     super.initState();
+    _hadSession = state.hasSession;
     state.addListener(_onState);
     _lifecycle = AppLifecycleListener(
       onResume: () {
@@ -98,6 +101,10 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   void _onState() {
+    if (state.hasSession != _hadSession) {
+      _hadSession = state.hasSession;
+      WaterCodeSessionCache.instance.clearAndBumpGeneration();
+    }
     if (state.sessionExpired && !_expiryDialogOpen && mounted) {
       _expiryDialogOpen = true;
       WidgetsBinding.instance.addPostFrameCallback((_) => _showExpiredDialog());
@@ -235,7 +242,13 @@ class _HomeShellState extends State<HomeShell> {
       key: _reminder,
       state: state,
       onOpenExams: () => _openTodayDestination(TodayDestination.exams),
-      child: shell,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          const Positioned.fill(child: WaterWarmupHost()),
+          shell,
+        ],
+      ),
     );
   }
 }

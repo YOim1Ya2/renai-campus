@@ -89,21 +89,25 @@ class _WaterRemoveBottomInsets extends StatelessWidget {
   }
 }
 
-class WaterCodeEntrySheet extends StatefulWidget {
-  const WaterCodeEntrySheet({
+/// Shared URL configuration form body used both inside [WaterCodeUnifiedCard]
+/// (setup/edit mode) and standalone [WaterCodeEntrySheet] (legacy fallback).
+class _WaterEntryForm extends StatefulWidget {
+  const _WaterEntryForm({
     super.key,
-    this.editing = false,
-    this.decorateSurface = true,
+    required this.editing,
+    required this.onSaved,
+    required this.onCleared,
   });
 
   final bool editing;
-  final bool decorateSurface;
+  final VoidCallback onSaved;
+  final VoidCallback onCleared;
 
   @override
-  State<WaterCodeEntrySheet> createState() => _WaterCodeEntrySheetState();
+  State<_WaterEntryForm> createState() => _WaterEntryFormState();
 }
 
-class _WaterCodeEntrySheetState extends State<WaterCodeEntrySheet>
+class _WaterEntryFormState extends State<_WaterEntryForm>
     with WidgetsBindingObserver {
   final _controller = TextEditingController();
   final _pasteFocus = FocusNode(canRequestFocus: false, skipTraversal: true);
@@ -168,7 +172,8 @@ class _WaterCodeEntrySheetState extends State<WaterCodeEntrySheet>
       );
       if (!mounted) return;
       if (result.saved) {
-        Navigator.pop(context, _EntryResult.saved);
+        FocusManager.instance.primaryFocus?.unfocus();
+        widget.onSaved();
         return;
       }
       final msg = waterLinkCaptureMessage(result);
@@ -255,7 +260,12 @@ class _WaterCodeEntrySheetState extends State<WaterCodeEntrySheet>
         : await WaterCodeBridge.saveUrl(_controller.text);
     if (!mounted) return;
     if (ok) {
-      Navigator.pop(context, clear ? _EntryResult.cleared : _EntryResult.saved);
+      FocusManager.instance.primaryFocus?.unfocus();
+      if (clear) {
+        widget.onCleared();
+      } else {
+        widget.onSaved();
+      }
     } else {
       setState(() {
         _busy = false;
@@ -267,16 +277,124 @@ class _WaterCodeEntrySheetState extends State<WaterCodeEntrySheet>
   @override
   Widget build(BuildContext context) {
     final wc = _WaterColors.of(context);
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(24, 0, 24, 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          DecoratedBox(
+            decoration: ShapeDecoration(
+              color: wc.groove,
+              shape: RoundedSuperellipseBorder(
+                borderRadius: BorderRadius.circular(16),
+                side: wc.dark
+                    ? const BorderSide(
+                        color: Color(0x14FFFFFF),
+                        width: 0.8,
+                      )
+                    : BorderSide.none,
+              ),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _controller,
+                    keyboardType: TextInputType.url,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    enableIMEPersonalizedLearning: false,
+                    scrollPadding: const EdgeInsets.only(bottom: 12),
+                    style: TextStyle(color: wc.ink, fontSize: 15),
+                    onChanged: (_) {
+                      if (_error != null) {
+                        setState(() => _error = null);
+                      }
+                    },
+                    onSubmitted: (_) => _submit(),
+                    decoration: InputDecoration(
+                      filled: false,
+                      border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 16,
+                      ),
+                      hintText: '粘贴水控链接',
+                      hintStyle: TextStyle(color: wc.soft),
+                    ),
+                  ),
+                ),
+                TextButton(
+                  focusNode: _pasteFocus,
+                  onPressed: _paste,
+                  child: Text(
+                    '粘贴',
+                    style: TextStyle(color: wc.accent),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (_error != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                _error!,
+                style: TextStyle(color: wc.warning, fontSize: 13),
+              ),
+            ),
+          const SizedBox(height: 20),
+          _button(context, '保存并打开', _busy ? null : _submit),
+          const SizedBox(height: 10),
+          _button(context, '去易校园获取', () async {
+            if (!await _launchCampus() && mounted) {
+              setState(() => _error = '暂时无法打开易校园');
+            }
+          }, secondary: true),
+          const SizedBox(height: 10),
+          _button(
+            context,
+            '无障碍一键获取',
+            _busy ? null : _startCapture,
+            secondary: true,
+          ),
+          if (widget.editing)
+            TextButton(
+              onPressed: _busy ? null : () => _submit(clear: true),
+              child: Text(
+                '清除已存链接',
+                style: TextStyle(color: wc.sub, fontSize: 13),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class WaterCodeEntrySheet extends StatelessWidget {
+  const WaterCodeEntrySheet({
+    super.key,
+    this.editing = false,
+    this.decorateSurface = true,
+  });
+
+  final bool editing;
+  final bool decorateSurface;
+
+  @override
+  Widget build(BuildContext context) {
+    final wc = _WaterColors.of(context);
     final morphScope = WarmMorphScope.maybeOf(context);
     final shouldDecorateSurface =
-        morphScope?.decorateSurface ?? widget.decorateSurface;
+        morphScope?.decorateSurface ?? decorateSurface;
     final content = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        // No drag handle on floating card; shared [icon] + "用水码" header
-        // stays fixed outside SingleChildScrollView and reserves layout space
-        // while the GPU shared hero flies into exact alignment.
         Padding(
           padding: const EdgeInsets.fromLTRB(24, 22, 24, 16),
           child: WarmMorphHeaderSlot(
@@ -305,100 +423,10 @@ class _WaterCodeEntrySheetState extends State<WaterCodeEntrySheet>
         ),
         Flexible(
           child: WarmMorphBodySlot(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(24, 0, 24, 20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  DecoratedBox(
-                    decoration: ShapeDecoration(
-                      color: wc.groove,
-                      shape: RoundedSuperellipseBorder(
-                        borderRadius: BorderRadius.circular(16),
-                        side: wc.dark
-                            ? const BorderSide(
-                                color: Color(0x14FFFFFF),
-                                width: 0.8,
-                              )
-                            : BorderSide.none,
-                      ),
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: _controller,
-                            keyboardType: TextInputType.url,
-                            autocorrect: false,
-                            enableSuggestions: false,
-                            enableIMEPersonalizedLearning: false,
-                            scrollPadding: const EdgeInsets.only(bottom: 12),
-                            style: TextStyle(color: wc.ink, fontSize: 15),
-                            onChanged: (_) {
-                              if (_error != null) {
-                                setState(() => _error = null);
-                              }
-                            },
-                            onSubmitted: (_) => _submit(),
-                            decoration: InputDecoration(
-                              filled: false,
-                              border: InputBorder.none,
-                              enabledBorder: InputBorder.none,
-                              focusedBorder: InputBorder.none,
-                              contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 16,
-                                vertical: 16,
-                              ),
-                              hintText: '粘贴水控链接',
-                              hintStyle: TextStyle(color: wc.soft),
-                            ),
-                          ),
-                        ),
-                        TextButton(
-                          focusNode: _pasteFocus,
-                          onPressed: _paste,
-                          child: Text(
-                            '粘贴',
-                            style: TextStyle(color: wc.accent),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (_error != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: Text(
-                        _error!,
-                        style: TextStyle(color: wc.warning, fontSize: 13),
-                      ),
-                    ),
-                  const SizedBox(height: 20),
-                  _button(context, '保存并打开', _busy ? null : _submit),
-                  const SizedBox(height: 10),
-                  _button(context, '去易校园获取', () async {
-                    if (!await _launchCampus() && mounted) {
-                      setState(() => _error = '暂时无法打开易校园');
-                    }
-                  }, secondary: true),
-                  const SizedBox(height: 10),
-                  _button(
-                    context,
-                    '无障碍一键获取',
-                    _busy ? null : _startCapture,
-                    secondary: true,
-                  ),
-                  if (widget.editing)
-                    TextButton(
-                      onPressed: _busy ? null : () => _submit(clear: true),
-                      child: Text(
-                        '清除已存链接',
-                        style: TextStyle(color: wc.sub, fontSize: 13),
-                      ),
-                    ),
-                ],
-              ),
+            child: _WaterEntryForm(
+              editing: editing,
+              onSaved: () => Navigator.pop(context, _EntryResult.saved),
+              onCleared: () => Navigator.pop(context, _EntryResult.cleared),
             ),
           ),
         ),
@@ -413,48 +441,56 @@ class _WaterCodeEntrySheetState extends State<WaterCodeEntrySheet>
       );
     }
 
-    final reducedGlass = ReducedGlassScope.of(context);
-    final fillColor = reducedGlass
-        ? (wc.dark ? const Color(0xF51F1F1D) : const Color(0xF7FCFBF8))
-        : (wc.dark
-              ? WarmGlassTokens.keyboardDarkSurface
-              : WarmGlassTokens.keyboardLightSurface);
-    final borderRadius = BorderRadius.circular(WarmGlassTokens.topRadius);
-    final baseShape = RoundedSuperellipseBorder(borderRadius: borderRadius);
-    final shape = RoundedSuperellipseBorder(
-      borderRadius: borderRadius,
-      side: BorderSide(
-        color: wc.dark ? const Color(0x1FFFFFFF) : const Color(0xCCFFFFFF),
-        width: 0.8,
-      ),
-    );
-    return GestureDetector(
-      behavior: HitTestBehavior.translucent,
-      onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
-      child: RepaintBoundary(
-        child: Material(
-          type: MaterialType.transparency,
-          child: DecoratedBox(
-            decoration: ShapeDecoration(
-              color: fillColor,
-              shape: shape,
-              shadows: [
-                BoxShadow(
-                  color: wc.dark
-                      ? const Color(0x4D000000)
-                      : const Color(0x1A181816),
-                  blurRadius: 28,
-                  offset: const Offset(0, 12),
-                ),
-              ],
-            ),
-            child: ClipPath(
-              clipper: ShapeBorderClipper(shape: baseShape),
-              child: content,
-            ),
+    return _waterFloatingSurface(context, wc, content);
+  }
+}
+
+Widget _waterFloatingSurface(
+  BuildContext context,
+  _WaterColors wc,
+  Widget content,
+) {
+  final reducedGlass = ReducedGlassScope.of(context);
+  final fillColor = reducedGlass
+      ? (wc.dark ? const Color(0xF51F1F1D) : const Color(0xF7FCFBF8))
+      : (wc.dark
+            ? WarmGlassTokens.keyboardDarkSurface
+            : WarmGlassTokens.keyboardLightSurface);
+  final borderRadius = BorderRadius.circular(WarmGlassTokens.topRadius);
+  final baseShape = RoundedSuperellipseBorder(borderRadius: borderRadius);
+  final shape = RoundedSuperellipseBorder(
+    borderRadius: borderRadius,
+    side: BorderSide(
+      color: wc.dark ? const Color(0x1FFFFFFF) : const Color(0xCCFFFFFF),
+      width: 0.8,
+    ),
+  );
+  return GestureDetector(
+    behavior: HitTestBehavior.translucent,
+    onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
+    child: RepaintBoundary(
+      child: Material(
+        type: MaterialType.transparency,
+        child: DecoratedBox(
+          decoration: ShapeDecoration(
+            color: fillColor,
+            shape: shape,
+            shadows: [
+              BoxShadow(
+                color: wc.dark
+                    ? const Color(0x4D000000)
+                    : const Color(0x1A181816),
+                blurRadius: 28,
+                offset: const Offset(0, 12),
+              ),
+            ],
+          ),
+          child: ClipPath(
+            clipper: ShapeBorderClipper(shape: baseShape),
+            child: content,
           ),
         ),
       ),
-    );
-  }
+    ),
+  );
 }

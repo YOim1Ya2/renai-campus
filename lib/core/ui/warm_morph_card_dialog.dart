@@ -96,6 +96,16 @@ class WarmMorphSharedHeader {
   final double defaultSourceTitleFontSize;
 }
 
+/// Vertical resting alignment for a [showWarmMorphCardDialog] card.
+enum WarmMorphPlacement {
+  /// High golden position safe from soft-keyboard overlap; top stays locked
+  /// while remaining in this mode so IME changes cause zero displacement.
+  keyboardSafe,
+
+  /// Visually centered on screen (respecting safe areas and side margins).
+  centered,
+}
+
 /// Per-frame visibility/transform state delivered to modal content slots without
 /// rebuilding the full form tree on every 120Hz tick.
 class WarmMorphFrame {
@@ -104,6 +114,7 @@ class WarmMorphFrame {
     required this.bodyOpacity,
     required this.bodyScale,
     required this.ignoreBodyPointers,
+    required this.isSettled,
   });
 
   static const settled = WarmMorphFrame(
@@ -111,12 +122,14 @@ class WarmMorphFrame {
     bodyOpacity: 1.0,
     bodyScale: 1.0,
     ignoreBodyPointers: false,
+    isSettled: true,
   );
 
   final bool hideRealHeader;
   final double bodyOpacity;
   final double bodyScale;
   final bool ignoreBodyPointers;
+  final bool isSettled;
 
   @override
   bool operator ==(Object other) =>
@@ -125,11 +138,17 @@ class WarmMorphFrame {
           hideRealHeader == other.hideRealHeader &&
           (bodyOpacity - other.bodyOpacity).abs() < 0.0005 &&
           (bodyScale - other.bodyScale).abs() < 0.0005 &&
-          ignoreBodyPointers == other.ignoreBodyPointers;
+          ignoreBodyPointers == other.ignoreBodyPointers &&
+          isSettled == other.isSettled;
 
   @override
-  int get hashCode =>
-      Object.hash(hideRealHeader, bodyOpacity, bodyScale, ignoreBodyPointers);
+  int get hashCode => Object.hash(
+    hideRealHeader,
+    bodyOpacity,
+    bodyScale,
+    ignoreBodyPointers,
+    isSettled,
+  );
 }
 
 /// Exposes morph coordination handles to the modal content tree.
@@ -138,6 +157,7 @@ class WarmMorphScope extends InheritedWidget {
     super.key,
     required this.frameListenable,
     required this.decorateSurface,
+    required this.managesHeight,
     this.headerIconKey,
     this.headerTitleKey,
     required super.child,
@@ -145,6 +165,7 @@ class WarmMorphScope extends InheritedWidget {
 
   final ValueListenable<WarmMorphFrame> frameListenable;
   final bool decorateSurface;
+  final bool managesHeight;
   final GlobalKey? headerIconKey;
   final GlobalKey? headerTitleKey;
 
@@ -155,6 +176,7 @@ class WarmMorphScope extends InheritedWidget {
   bool updateShouldNotify(WarmMorphScope oldWidget) =>
       frameListenable != oldWidget.frameListenable ||
       decorateSurface != oldWidget.decorateSurface ||
+      managesHeight != oldWidget.managesHeight ||
       headerIconKey != oldWidget.headerIconKey ||
       headerTitleKey != oldWidget.headerTitleKey;
 }
@@ -222,6 +244,10 @@ Future<T?> showWarmMorphCardDialog<T>({
   required String semanticLabel,
   WarmMorphSource? source,
   WarmMorphSharedHeader? sharedHeader,
+  WarmMorphPlacement initialPlacement = WarmMorphPlacement.keyboardSafe,
+  ValueListenable<WarmMorphPlacement>? placementListenable,
+  WidgetBuilder? backgroundBuilder,
+  Widget Function(BuildContext context, Rect cardRect)? overlayBuilder,
   double maxWidth = 400.0,
   double horizontalMargin = 20.0,
   double estimatedHeight = 344.0,
@@ -238,6 +264,10 @@ Future<T?> showWarmMorphCardDialog<T>({
       disableMotion: reduced,
       source: source,
       sharedHeader: sharedHeader,
+      initialPlacement: initialPlacement,
+      placementListenable: placementListenable,
+      backgroundBuilder: backgroundBuilder,
+      overlayBuilder: overlayBuilder,
       maxWidth: maxWidth,
       horizontalMargin: horizontalMargin,
       estimatedHeight: estimatedHeight,
@@ -255,6 +285,10 @@ class _WarmMorphCardRoute<T> extends PopupRoute<T> {
     required this.disableMotion,
     this.source,
     this.sharedHeader,
+    required this.initialPlacement,
+    this.placementListenable,
+    this.backgroundBuilder,
+    this.overlayBuilder,
     required this.maxWidth,
     required this.horizontalMargin,
     required this.estimatedHeight,
@@ -275,6 +309,10 @@ class _WarmMorphCardRoute<T> extends PopupRoute<T> {
   final bool disableMotion;
   final WarmMorphSource? source;
   final WarmMorphSharedHeader? sharedHeader;
+  final WarmMorphPlacement initialPlacement;
+  final ValueListenable<WarmMorphPlacement>? placementListenable;
+  final WidgetBuilder? backgroundBuilder;
+  final Widget Function(BuildContext context, Rect cardRect)? overlayBuilder;
   final double maxWidth;
   final double horizontalMargin;
   final double estimatedHeight;
@@ -378,8 +416,17 @@ class _WarmMorphCardRoute<T> extends PopupRoute<T> {
     required bool morphActive,
     required bool hasSharedHero,
   }) {
-    if (!morphActive) return WarmMorphFrame.settled;
     final status = animation.status;
+    final settled = status == AnimationStatus.completed || disableMotion;
+    if (!morphActive) {
+      return WarmMorphFrame(
+        hideRealHeader: false,
+        bodyOpacity: 1.0,
+        bodyScale: 1.0,
+        ignoreBodyPointers: status == AnimationStatus.reverse,
+        isSettled: settled,
+      );
+    }
     final rawT = animation.value.clamp(0.0, 1.0);
     if (status == AnimationStatus.completed) {
       _lastBodyOpacity = 1.0;
@@ -417,6 +464,7 @@ class _WarmMorphCardRoute<T> extends PopupRoute<T> {
       bodyScale: bodyScale,
       ignoreBodyPointers:
           status == AnimationStatus.reverse || bodyOpacity < 0.5,
+      isSettled: false,
     );
   }
 
@@ -451,6 +499,10 @@ class _WarmMorphCardRoute<T> extends PopupRoute<T> {
       disableMotion: effectiveDisableMotion,
       source: activeSource,
       sharedHeader: sharedHeader,
+      initialPlacement: initialPlacement,
+      placementListenable: placementListenable,
+      backgroundBuilder: backgroundBuilder,
+      overlayBuilder: overlayBuilder,
       maxWidth: maxWidth,
       horizontalMargin: horizontalMargin,
       estimatedHeight: estimatedHeight,
@@ -474,6 +526,10 @@ class _WarmMorphCardStage extends StatefulWidget {
     required this.disableMotion,
     required this.source,
     required this.sharedHeader,
+    required this.initialPlacement,
+    required this.placementListenable,
+    required this.backgroundBuilder,
+    required this.overlayBuilder,
     required this.maxWidth,
     required this.horizontalMargin,
     required this.estimatedHeight,
@@ -488,6 +544,10 @@ class _WarmMorphCardStage extends StatefulWidget {
   final bool disableMotion;
   final WarmMorphSource? source;
   final WarmMorphSharedHeader? sharedHeader;
+  final WarmMorphPlacement initialPlacement;
+  final ValueListenable<WarmMorphPlacement>? placementListenable;
+  final WidgetBuilder? backgroundBuilder;
+  final Widget Function(BuildContext context, Rect cardRect)? overlayBuilder;
   final double maxWidth;
   final double horizontalMargin;
   final double estimatedHeight;
@@ -506,21 +566,34 @@ class _WarmMorphCardStage extends StatefulWidget {
   State<_WarmMorphCardStage> createState() => _WarmMorphCardStageState();
 }
 
-class _WarmMorphCardStageState extends State<_WarmMorphCardStage> {
+class _WarmMorphCardStageState extends State<_WarmMorphCardStage>
+    with SingleTickerProviderStateMixin {
+  static const _glideDuration = Duration(milliseconds: 300);
+  static const _glideCurve = Cubic(0.22, 1.0, 0.36, 1.0);
+
   final GlobalKey _contentRootKey = GlobalKey();
   final GlobalKey _headerIconKey = GlobalKey();
   final GlobalKey _headerTitleKey = GlobalKey();
 
   late final ValueNotifier<WarmMorphFrame> _frameNotifier;
+  late final AnimationController _glideController;
 
-  double? _lockedBaseHeight;
+  late WarmMorphPlacement _placement;
+  double? _lockedKeyboardBaseHeight;
   double? _measuredHeight;
-  double? _fallbackLockedTop;
+  double? _fallbackLockedKeyboardTop;
+  Rect? _settledRect;
+  Rect? _glideFrom;
+  Rect? _glideTo;
+  Rect? _reverseTargetRect;
+  double _fallbackFromProgress = 0.0;
+  double _fallbackToProgress = 0.0;
   Rect? _targetIconLocalRect;
   Rect? _targetTitleLocalRect;
   Size? _lastScreenSize;
   double? _lastTopSafe;
   double? _lastBottomSafe;
+  double _lastTextScale = 1.0;
   bool _anchorMeasureScheduled = false;
 
   bool get _hasSharedHero =>
@@ -531,9 +604,21 @@ class _WarmMorphCardStageState extends State<_WarmMorphCardStage> {
   @override
   void initState() {
     super.initState();
+    _placement = widget.placementListenable?.value ?? widget.initialPlacement;
+    final initialProgress = _placement == WarmMorphPlacement.centered
+        ? 1.0
+        : 0.0;
+    _fallbackFromProgress = initialProgress;
+    _fallbackToProgress = initialProgress;
+    _glideController = AnimationController(
+      vsync: this,
+      duration: _glideDuration,
+      value: 1.0,
+    );
     _frameNotifier = ValueNotifier<WarmMorphFrame>(_computeFrame());
     widget.animation.addListener(_onAnimationChanged);
     widget.animation.addStatusListener(_onAnimationStatusChanged);
+    widget.placementListenable?.addListener(_onPlacementChanged);
   }
 
   @override
@@ -545,12 +630,23 @@ class _WarmMorphCardStageState extends State<_WarmMorphCardStage> {
       widget.animation.addListener(_onAnimationChanged);
       widget.animation.addStatusListener(_onAnimationStatusChanged);
     }
+    if (oldWidget.placementListenable != widget.placementListenable) {
+      oldWidget.placementListenable?.removeListener(_onPlacementChanged);
+      widget.placementListenable?.addListener(_onPlacementChanged);
+      final next = widget.placementListenable?.value ?? widget.initialPlacement;
+      if (next != _placement) {
+        _placement = next;
+        _scheduleMeasurement(_measuredHeight);
+      }
+    }
   }
 
   @override
   void dispose() {
     widget.animation.removeListener(_onAnimationChanged);
     widget.animation.removeStatusListener(_onAnimationStatusChanged);
+    widget.placementListenable?.removeListener(_onPlacementChanged);
+    _glideController.dispose();
     _frameNotifier.dispose();
     super.dispose();
   }
@@ -568,22 +664,82 @@ class _WarmMorphCardStageState extends State<_WarmMorphCardStage> {
     }
   }
 
-  void _onAnimationStatusChanged(AnimationStatus _) => _onAnimationChanged();
+  void _onAnimationStatusChanged(AnimationStatus status) {
+    if (status == AnimationStatus.reverse) {
+      _reverseTargetRect = _currentGlideRect() ?? _settledRect;
+      _glideController.stop();
+    } else if (status == AnimationStatus.completed) {
+      _reverseTargetRect = null;
+      if (_lastScreenSize != null) {
+        _settledRect = _computeTargetRect(
+          screenSize: _lastScreenSize!,
+          topSafe: _lastTopSafe ?? 0.0,
+          bottomSafe: _lastBottomSafe ?? 0.0,
+          textScale: _lastTextScale,
+          placement: _placement,
+          measuredHeight: _measuredHeight,
+        );
+      }
+    }
+    _onAnimationChanged();
+  }
+
+  void _onPlacementChanged() {
+    final next = widget.placementListenable?.value ?? widget.initialPlacement;
+    if (next == _placement || !mounted) return;
+    final currentFallbackProgress = _currentFallbackProgress();
+    _placement = next;
+    final targetFallbackProgress = next == WarmMorphPlacement.centered
+        ? 1.0
+        : 0.0;
+    if (widget.source == null) {
+      if (widget.disableMotion) {
+        _fallbackFromProgress = targetFallbackProgress;
+        _fallbackToProgress = targetFallbackProgress;
+        _glideController.value = 1.0;
+      } else {
+        _fallbackFromProgress = currentFallbackProgress;
+        _fallbackToProgress = targetFallbackProgress;
+        _glideController.forward(from: 0.0);
+      }
+      setState(() {});
+      return;
+    }
+    _scheduleMeasurement(_measuredHeight);
+  }
+
+  double _currentFallbackProgress() {
+    final t = _glideCurve.transform(_glideController.value.clamp(0.0, 1.0));
+    return lerpDouble(_fallbackFromProgress, _fallbackToProgress, t)!;
+  }
+
+  Rect? _currentGlideRect() {
+    if (_glideFrom != null && _glideTo != null) {
+      final t = _glideCurve.transform(_glideController.value.clamp(0.0, 1.0));
+      return Rect.lerp(_glideFrom, _glideTo, t);
+    }
+    return _settledRect;
+  }
 
   void _onContentSizeChanged(Size size) {
     final h = size.height;
     if (h <= 0 || !h.isFinite) return;
-    final needsBase = _lockedBaseHeight == null;
+    final needsKeyboardBase =
+        _placement == WarmMorphPlacement.keyboardSafe &&
+        _lockedKeyboardBaseHeight == null;
     final heightChanged =
         _measuredHeight == null || (h - _measuredHeight!).abs() > 0.5;
     final needsHeaderAnchors =
         _hasSharedHero &&
         (_targetIconLocalRect == null || _targetTitleLocalRect == null);
-    if (!needsBase && !heightChanged && !needsHeaderAnchors) return;
+    if (!needsKeyboardBase && !heightChanged && !needsHeaderAnchors) return;
     _scheduleMeasurement(h);
   }
 
-  void _scheduleMeasurement(double measuredHeight) {
+  void _scheduleMeasurement(double? measuredHeight) {
+    if (measuredHeight != null && measuredHeight > 0 && measuredHeight.isFinite) {
+      _measuredHeight = measuredHeight;
+    }
     if (_anchorMeasureScheduled) return;
     _anchorMeasureScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -593,6 +749,10 @@ class _WarmMorphCardStageState extends State<_WarmMorphCardStage> {
       Rect? nextTitleLocal = _targetTitleLocalRect;
       final rootBox = _contentRootKey.currentContext?.findRenderObject();
       if (rootBox is RenderBox && rootBox.hasSize) {
+        final measured = rootBox.size.height;
+        if (measured > 0 && measured.isFinite) {
+          _measuredHeight = measured;
+        }
         final iconBox = _headerIconKey.currentContext?.findRenderObject();
         if (iconBox is RenderBox && iconBox.hasSize) {
           final topLeft = iconBox.localToGlobal(Offset.zero, ancestor: rootBox);
@@ -613,30 +773,129 @@ class _WarmMorphCardStageState extends State<_WarmMorphCardStage> {
           }
         }
       }
+
+      if (_placement == WarmMorphPlacement.keyboardSafe &&
+          _measuredHeight != null) {
+        _lockedKeyboardBaseHeight ??= _measuredHeight;
+      }
+
+      final screenSize = _lastScreenSize;
+      if (widget.source != null && screenSize != null) {
+        final nextTarget = _computeTargetRect(
+          screenSize: screenSize,
+          topSafe: _lastTopSafe ?? 0.0,
+          bottomSafe: _lastBottomSafe ?? 0.0,
+          textScale: _lastTextScale,
+          placement: _placement,
+          measuredHeight: _measuredHeight,
+        );
+        if (widget.animation.status == AnimationStatus.completed) {
+          final from = _currentGlideRect() ?? _settledRect;
+          if (from == null || widget.disableMotion) {
+            _settledRect = nextTarget;
+            _glideFrom = null;
+            _glideTo = null;
+            _glideController.value = 1.0;
+          } else if ((nextTarget.top - from.top).abs() > 0.5 ||
+              (nextTarget.height - from.height).abs() > 0.5) {
+            _glideFrom = from;
+            _glideTo = nextTarget;
+            _settledRect = nextTarget;
+            _glideController.forward(from: 0.0);
+          } else {
+            _settledRect = nextTarget;
+          }
+        } else if (widget.animation.status != AnimationStatus.reverse) {
+          _settledRect = nextTarget;
+        }
+      }
+
       setState(() {
-        _lockedBaseHeight ??= measuredHeight;
-        _measuredHeight = measuredHeight;
         _targetIconLocalRect = nextIconLocal;
         _targetTitleLocalRect = nextTitleLocal;
       });
     });
   }
 
+  Rect _computeTargetRect({
+    required Size screenSize,
+    required double topSafe,
+    required double bottomSafe,
+    required double textScale,
+    required WarmMorphPlacement placement,
+    required double? measuredHeight,
+  }) {
+    final maxAllowedWidth = max(
+      0.0,
+      screenSize.width - widget.horizontalMargin * 2.0,
+    );
+    final targetWidth = min(widget.maxWidth, maxAllowedWidth);
+    final targetLeft = (screenSize.width - targetWidth) / 2.0;
+    final estimatedBase =
+        widget.estimatedHeight * (1.0 + max(0.0, textScale - 1.0) * 0.45);
+
+    if (placement == WarmMorphPlacement.centered) {
+      final maxCardHeight =
+          (screenSize.height - topSafe - bottomSafe - 48.0).clamp(
+            180.0,
+            screenSize.height,
+          );
+      final targetHeight = (measuredHeight ?? estimatedBase).clamp(
+        120.0,
+        maxCardHeight,
+      );
+      final minTop = topSafe + 24.0;
+      final maxTop = max(
+        minTop,
+        screenSize.height - bottomSafe - targetHeight - 24.0,
+      );
+      final targetTop = ((screenSize.height - targetHeight) * 0.5).clamp(
+        minTop,
+        maxTop,
+      );
+      return Rect.fromLTWH(targetLeft, targetTop, targetWidth, targetHeight);
+    }
+
+    final minTop = topSafe + 76.0;
+    final maxTop = topSafe + 150.0;
+    final baseHeight =
+        _lockedKeyboardBaseHeight ?? measuredHeight ?? estimatedBase;
+    final targetTop = ((screenSize.height - baseHeight) * 0.34).clamp(
+      minTop,
+      maxTop,
+    );
+    final maxCardHeight =
+        (screenSize.height - targetTop - bottomSafe - 16.0).clamp(
+          180.0,
+          screenSize.height,
+        );
+    final targetHeight = (measuredHeight ?? baseHeight).clamp(
+      120.0,
+      maxCardHeight,
+    );
+    return Rect.fromLTWH(targetLeft, targetTop, targetWidth, targetHeight);
+  }
+
   @override
   Widget build(BuildContext context) {
     final screenSize = MediaQuery.sizeOf(context);
     final viewPadding = MediaQuery.viewPaddingOf(context);
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
     if (_lastScreenSize != screenSize ||
         _lastTopSafe != viewPadding.top ||
         _lastBottomSafe != viewPadding.bottom) {
       _lastScreenSize = screenSize;
       _lastTopSafe = viewPadding.top;
       _lastBottomSafe = viewPadding.bottom;
-      _lockedBaseHeight = null;
-      _fallbackLockedTop = null;
+      _lockedKeyboardBaseHeight = null;
+      _fallbackLockedKeyboardTop = null;
+      _settledRect = null;
+      _glideFrom = null;
+      _glideTo = null;
       _targetIconLocalRect = null;
       _targetTitleLocalRect = null;
     }
+    _lastTextScale = textScale;
 
     final maxAllowedWidth = max(
       0.0,
@@ -644,6 +903,12 @@ class _WarmMorphCardStageState extends State<_WarmMorphCardStage> {
     );
     final targetWidth = min(widget.maxWidth, maxAllowedWidth);
     final source = widget.source;
+
+    final backgroundLayer = widget.backgroundBuilder != null
+        ? Positioned.fill(
+            child: RepaintBoundary(child: widget.backgroundBuilder!(context)),
+          )
+        : null;
 
     if (source == null) {
       final double t;
@@ -656,8 +921,17 @@ class _WarmMorphCardStageState extends State<_WarmMorphCardStage> {
       }
       final scale = widget.disableMotion ? 1.0 : 0.94 + 0.06 * t;
       final opacity = widget.disableMotion ? 1.0 : t.clamp(0.0, 1.0);
+      final fallbackCardRect = _computeTargetRect(
+        screenSize: screenSize,
+        topSafe: viewPadding.top,
+        bottomSafe: viewPadding.bottom,
+        textScale: textScale,
+        placement: _placement,
+        measuredHeight: _measuredHeight,
+      );
       return Stack(
         children: [
+          ?backgroundLayer,
           Positioned.fill(
             child: WarmGlassBackdrop(
               progress: t,
@@ -665,60 +939,64 @@ class _WarmMorphCardStageState extends State<_WarmMorphCardStage> {
               onTap: widget.onBackdropTap,
             ),
           ),
-          CustomSingleChildLayout(
-            delegate: _GoldenCardLayoutDelegate(
-              targetWidth: targetWidth,
-              topSafe: viewPadding.top,
-              bottomSafe: viewPadding.bottom,
-              lockedTop: _fallbackLockedTop,
-              onFirstTop: (top) => _fallbackLockedTop ??= top,
-            ),
+          AnimatedBuilder(
+            animation: _glideController,
             child: Opacity(
               opacity: opacity,
               child: Transform.scale(
                 scale: scale,
-                child: WarmMorphScope(
-                  frameListenable: _frameNotifier,
-                  decorateSurface: true,
-                  child: widget.child,
+                child: _MeasureSize(
+                  onChange: (sz) {
+                    if (sz.height > 0 && sz.height.isFinite) {
+                      _measuredHeight = sz.height;
+                    }
+                  },
+                  child: WarmMorphScope(
+                    frameListenable: _frameNotifier,
+                    decorateSurface: true,
+                    managesHeight: false,
+                    child: widget.child,
+                  ),
                 ),
               ),
             ),
+            builder: (_, child) => CustomSingleChildLayout(
+              delegate: _GoldenCardLayoutDelegate(
+                targetWidth: targetWidth,
+                topSafe: viewPadding.top,
+                bottomSafe: viewPadding.bottom,
+                centeredProgress: _currentFallbackProgress(),
+                lockedKeyboardTop: _fallbackLockedKeyboardTop,
+                onFirstKeyboardTop: (top) =>
+                    _fallbackLockedKeyboardTop ??= top,
+              ),
+              child: child,
+            ),
           ),
+          if (widget.overlayBuilder != null)
+            Positioned.fill(
+              child: widget.overlayBuilder!(context, fallbackCardRect),
+            ),
         ],
       );
     }
 
-    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
-    final estimatedBase =
-        widget.estimatedHeight * (1.0 + max(0.0, textScale - 1.0) * 0.45);
-    final minTop = viewPadding.top + 76.0;
-    final maxTop = viewPadding.top + 150.0;
-    final baseHeight = _lockedBaseHeight ?? _measuredHeight ?? estimatedBase;
-    final targetTop = ((screenSize.height - baseHeight) * 0.34).clamp(
-      minTop,
-      maxTop,
+    final rawTargetRect = _computeTargetRect(
+      screenSize: screenSize,
+      topSafe: viewPadding.top,
+      bottomSafe: viewPadding.bottom,
+      textScale: textScale,
+      placement: _placement,
+      measuredHeight: _measuredHeight,
     );
-    final maxCardHeight =
-        (screenSize.height - targetTop - viewPadding.bottom - 16.0).clamp(
-          180.0,
-          screenSize.height,
-        );
-    final targetHeight = (_measuredHeight ?? baseHeight).clamp(
-      120.0,
-      maxCardHeight,
-    );
-    final targetLeft = (screenSize.width - targetWidth) / 2.0;
-    final targetRect = Rect.fromLTWH(
-      targetLeft,
-      targetTop,
-      targetWidth,
-      targetHeight,
-    );
+    final maxCardHeight = _placement == WarmMorphPlacement.centered
+        ? (screenSize.height - viewPadding.top - viewPadding.bottom - 48.0)
+              .clamp(180.0, screenSize.height)
+        : (screenSize.height - rawTargetRect.top - viewPadding.bottom - 16.0)
+              .clamp(180.0, screenSize.height);
 
     final curvedT = widget.curvedProgressResolver(widget.animation);
     final sourceRect = source.sourceRect;
-    final currentRect = Rect.lerp(sourceRect, targetRect, curvedT)!;
 
     final currentRadius = lerpDouble(
       source.sourceRadius,
@@ -777,74 +1055,94 @@ class _WarmMorphCardStageState extends State<_WarmMorphCardStage> {
         _hasSharedHero &&
         widget.animation.status != AnimationStatus.completed;
 
-    return Stack(
-      children: [
-        Positioned.fill(
-          child: WarmGlassBackdrop(
-            progress: curvedT,
-            skipBlur: true,
-            onTap: widget.onBackdropTap,
+    final measuredContent = OverflowBox(
+      alignment: Alignment.topCenter,
+      minWidth: targetWidth,
+      maxWidth: targetWidth,
+      minHeight: 0,
+      maxHeight: maxCardHeight,
+      child: RepaintBoundary(
+        child: _MeasureSize(
+          onChange: _onContentSizeChanged,
+          child: KeyedSubtree(
+            key: _contentRootKey,
+            child: WarmMorphScope(
+              frameListenable: _frameNotifier,
+              decorateSurface: false,
+              managesHeight: true,
+              headerIconKey: _headerIconKey,
+              headerTitleKey: _headerTitleKey,
+              child: widget.child,
+            ),
           ),
         ),
-        Positioned.fromRect(
-          rect: currentRect,
-          child: DecoratedBox(
-            key: widget.containerKey,
-            decoration: ShapeDecoration(
-              color: currentFill,
-              shape: baseShape,
-              shadows: [currentShadow],
+      ),
+    );
+
+    return AnimatedBuilder(
+      animation: _glideController,
+      child: measuredContent,
+      builder: (context, content) {
+        final Rect activeTargetRect;
+        if (widget.animation.status == AnimationStatus.reverse) {
+          activeTargetRect = _reverseTargetRect ?? _settledRect ?? rawTargetRect;
+        } else if (widget.animation.status == AnimationStatus.completed) {
+          activeTargetRect = _currentGlideRect() ?? rawTargetRect;
+        } else {
+          activeTargetRect = rawTargetRect;
+        }
+        final currentRect = Rect.lerp(sourceRect, activeTargetRect, curvedT)!;
+
+        return Stack(
+          children: [
+            ?backgroundLayer,
+            Positioned.fill(
+              child: WarmGlassBackdrop(
+                progress: curvedT,
+                skipBlur: true,
+                onTap: widget.onBackdropTap,
+              ),
             ),
-            child: DecoratedBox(
-              position: DecorationPosition.foreground,
-              decoration: ShapeDecoration(shape: rimShape),
-              child: ClipPath(
-                clipper: ShapeBorderClipper(shape: baseShape),
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    // Form content pinned at final targetWidth inside
-                    // RepaintBoundary + OverflowBox (zero text reflow).
-                    OverflowBox(
-                      alignment: Alignment.topCenter,
-                      minWidth: targetWidth,
-                      maxWidth: targetWidth,
-                      minHeight: 0,
-                      maxHeight: maxCardHeight,
-                      child: RepaintBoundary(
-                        child: _MeasureSize(
-                          onChange: _onContentSizeChanged,
-                          child: KeyedSubtree(
-                            key: _contentRootKey,
-                            child: WarmMorphScope(
-                              frameListenable: _frameNotifier,
-                              decorateSurface: false,
-                              headerIconKey: _headerIconKey,
-                              headerTitleKey: _headerTitleKey,
-                              child: widget.child,
-                            ),
+            Positioned.fromRect(
+              rect: currentRect,
+              child: DecoratedBox(
+                key: widget.containerKey,
+                decoration: ShapeDecoration(
+                  color: currentFill,
+                  shape: baseShape,
+                  shadows: [currentShadow],
+                ),
+                child: DecoratedBox(
+                  position: DecorationPosition.foreground,
+                  decoration: ShapeDecoration(shape: rimShape),
+                  child: ClipPath(
+                    clipper: ShapeBorderClipper(shape: baseShape),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        content!,
+                        if (showSharedHero)
+                          ..._buildSharedHeroLayers(
+                            context: context,
+                            source: source,
+                            sharedHeader: widget.sharedHeader!,
+                            currentRect: currentRect,
+                            targetRect: activeTargetRect,
+                            curvedT: curvedT,
                           ),
-                        ),
-                      ),
+                      ],
                     ),
-                    // Single continuous GPU-scaled shared icon + title hero
-                    // flying from source tile into dialog header.
-                    if (showSharedHero)
-                      ..._buildSharedHeroLayers(
-                        context: context,
-                        source: source,
-                        sharedHeader: widget.sharedHeader!,
-                        currentRect: currentRect,
-                        targetRect: targetRect,
-                        curvedT: curvedT,
-                      ),
-                  ],
+                  ),
                 ),
               ),
             ),
-          ),
-        ),
-      ],
+            if (widget.overlayBuilder != null)
+              Positioned.fill(
+                child: widget.overlayBuilder!(context, currentRect),
+              ),
+          ],
+        );
+      },
     );
   }
 
@@ -960,24 +1258,30 @@ class _GoldenCardLayoutDelegate extends SingleChildLayoutDelegate {
     required this.targetWidth,
     required this.topSafe,
     required this.bottomSafe,
-    required this.lockedTop,
-    required this.onFirstTop,
+    required this.centeredProgress,
+    required this.lockedKeyboardTop,
+    required this.onFirstKeyboardTop,
   });
 
   final double targetWidth;
   final double topSafe;
   final double bottomSafe;
-  final double? lockedTop;
-  final ValueChanged<double> onFirstTop;
+  final double centeredProgress;
+  final double? lockedKeyboardTop;
+  final ValueChanged<double> onFirstKeyboardTop;
 
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) {
-    final effectiveTop = lockedTop ?? (topSafe + 76.0);
-    final maxCardHeight =
-        (constraints.maxHeight - effectiveTop - bottomSafe - 16.0).clamp(
-          180.0,
-          constraints.maxHeight,
-        );
+    final maxCardHeight = centeredProgress >= 0.5
+        ? (constraints.maxHeight - topSafe - bottomSafe - 48.0).clamp(
+            180.0,
+            constraints.maxHeight,
+          )
+        : (constraints.maxHeight -
+                  (lockedKeyboardTop ?? (topSafe + 76.0)) -
+                  bottomSafe -
+                  16.0)
+              .clamp(180.0, constraints.maxHeight);
     return BoxConstraints(
       minWidth: targetWidth,
       maxWidth: targetWidth,
@@ -988,13 +1292,25 @@ class _GoldenCardLayoutDelegate extends SingleChildLayoutDelegate {
 
   @override
   Offset getPositionForChild(Size size, Size childSize) {
-    final top =
-        lockedTop ??
+    final keyboardTop =
+        lockedKeyboardTop ??
         ((size.height - childSize.height) * 0.34).clamp(
           topSafe + 76.0,
           topSafe + 150.0,
         );
-    onFirstTop(top);
+    if (centeredProgress < 0.05) {
+      onFirstKeyboardTop(keyboardTop);
+    }
+    final minCenteredTop = topSafe + 24.0;
+    final maxCenteredTop = max(
+      minCenteredTop,
+      size.height - bottomSafe - childSize.height - 24.0,
+    );
+    final centeredTop = ((size.height - childSize.height) * 0.5).clamp(
+      minCenteredTop,
+      maxCenteredTop,
+    );
+    final top = lerpDouble(keyboardTop, centeredTop, centeredProgress)!;
     final left = (size.width - childSize.width) / 2.0;
     return Offset(left, top);
   }
@@ -1004,7 +1320,8 @@ class _GoldenCardLayoutDelegate extends SingleChildLayoutDelegate {
       targetWidth != oldDelegate.targetWidth ||
       topSafe != oldDelegate.topSafe ||
       bottomSafe != oldDelegate.bottomSafe ||
-      lockedTop != oldDelegate.lockedTop;
+      (centeredProgress - oldDelegate.centeredProgress).abs() > 0.0005 ||
+      lockedKeyboardTop != oldDelegate.lockedKeyboardTop;
 }
 
 class _MeasureSize extends SingleChildRenderObjectWidget {

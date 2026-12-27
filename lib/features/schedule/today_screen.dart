@@ -16,6 +16,7 @@ import '../../data/tjrac_api.dart';
 import '../../data/tjrac_models.dart';
 import '../../theme/palette.dart';
 import '../campus/yixiaoyuan_shortcuts.dart';
+import '../water/water_code_cache.dart';
 import 'water_code_action.dart';
 
 part 'today_dashboard_widgets.dart';
@@ -44,6 +45,8 @@ class TodayScreen extends StatefulWidget {
 
 class _TodayScreenState extends State<TodayScreen> {
   Timer? _timer;
+  Timer? _waterWarmupTimer;
+  bool _waterWarmupScheduled = false;
   late final AppLifecycleListener _lifecycle;
 
   @override
@@ -54,12 +57,50 @@ class _TodayScreenState extends State<TodayScreen> {
       onPause: () => _timer?.cancel(),
     );
     _scheduleTick();
+    _maybeScheduleWaterWarmup();
   }
 
   @override
   void didUpdateWidget(TodayScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.active != widget.active) _scheduleTick();
+    if (oldWidget.active != widget.active) {
+      _scheduleTick();
+      _maybeScheduleWaterWarmup();
+    }
+  }
+
+  void _maybeScheduleWaterWarmup() {
+    if (_waterWarmupScheduled ||
+        !widget.active ||
+        !widget.state.hasSession ||
+        widget.state.sessionExpired ||
+        WaterCodeSessionCache.instance.coldStartWarmupAttempted) {
+      return;
+    }
+    _waterWarmupScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          !widget.active ||
+          !widget.state.hasSession ||
+          widget.state.sessionExpired) {
+        return;
+      }
+      _waterWarmupTimer?.cancel();
+      _waterWarmupTimer = Timer(
+        WaterCodeSessionCache.coldStartWarmupDelay,
+        () {
+          if (!mounted ||
+              !widget.active ||
+              !widget.state.hasSession ||
+              widget.state.sessionExpired) {
+            return;
+          }
+          unawaited(
+            WaterCodeSessionCache.instance.runColdStartWarmupIfEligible(),
+          );
+        },
+      );
+    });
   }
 
   // Recompute the cards at minute boundaries without refreshing portal data.
@@ -80,6 +121,7 @@ class _TodayScreenState extends State<TodayScreen> {
   @override
   void dispose() {
     _timer?.cancel();
+    _waterWarmupTimer?.cancel();
     _lifecycle.dispose();
     super.dispose();
   }
