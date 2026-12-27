@@ -174,8 +174,7 @@ class _HomeShellState extends State<HomeShell> {
       TimetableScreen(state: state),
       CampusScreen(
         state: state,
-        onOpenExpress: (source) =>
-            _express.currentState?.open(source: source) ?? Future<void>.value(),
+        onOpenTimetable: () => _selectTab(1),
       ),
       SettingsScreen(state: state),
     ];

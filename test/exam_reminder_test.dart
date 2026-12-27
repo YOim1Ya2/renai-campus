@@ -592,10 +592,16 @@ void main() {
     expect(prefs.getString(AppState.closedExamsKey), closed);
   });
 
-  testWidgets('recent exams falls back to list after final start', (t) async {
+  testWidgets('ended exams hide banner and pending exam falls back to list', (
+    t,
+  ) async {
     await cache([exam('过去', '2026-12-09 08:00')]);
     await render(t);
-    await tap(t, find.text('近期考试'));
+    expect(key('today-exam-banner'), findsNothing);
+
+    await cache([exam('时间待定', '另行通知')]);
+    await t.pumpAndSettle();
+    await tap(t, key('today-exam-banner'));
     expect(find.byType(ExamScreen), findsOneWidget);
   });
 

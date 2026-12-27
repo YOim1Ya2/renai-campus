@@ -242,9 +242,18 @@ void main() {
         '设置',
       ]);
       expect(find.byType(TodayScreen), findsOneWidget);
-      expect(find.text('校园功能'), findsOneWidget);
-      expect(find.text('付款码').hitTestable(), findsOneWidget);
-      expect(find.text('宿舍电费').hitTestable(), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('today-water-code')).hitTestable(),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('today-express')).hitTestable(),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('today-courses-card')),
+        findsOneWidget,
+      );
       for (final tab in {
         '课表': TimetableScreen,
         '校园': CampusScreen,

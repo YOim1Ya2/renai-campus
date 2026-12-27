@@ -4,23 +4,26 @@ import '../../core/platform/external_app_launcher.dart';
 import '../../core/ui/actions.dart';
 import '../../core/ui/portal_widgets.dart';
 import '../../core/ui/warm_glass_sheet.dart';
+import '../../core/ui/warm_grouped_card.dart';
 import '../../theme/palette.dart';
 
-class YixiaoyuanShortcuts extends StatefulWidget {
-  const YixiaoyuanShortcuts({
+/// Single honest external-app row embedded in CampusScreen's "外部校园应用"
+/// grouped card, reusing the original 易校园 launch and install-sheet flow.
+class YixiaoyuanExternalRow extends StatefulWidget {
+  const YixiaoyuanExternalRow({
     super.key,
-    this.today = false,
+    this.rowKey = const ValueKey('campus-yixiaoyuan'),
     this.launcher = const MethodChannelExternalAppLauncher(),
   });
 
-  final bool today;
+  final Key? rowKey;
   final ExternalAppLauncher launcher;
 
   @override
-  State<YixiaoyuanShortcuts> createState() => _YixiaoyuanShortcutsState();
+  State<YixiaoyuanExternalRow> createState() => _YixiaoyuanExternalRowState();
 }
 
-class _YixiaoyuanShortcutsState extends State<YixiaoyuanShortcuts> {
+class _YixiaoyuanExternalRowState extends State<YixiaoyuanExternalRow> {
   bool _opening = false;
 
   Future<void> _open() async {
@@ -55,129 +58,50 @@ class _YixiaoyuanShortcutsState extends State<YixiaoyuanShortcuts> {
 
   @override
   Widget build(BuildContext context) {
-    final codes = _Shortcut(
-      title: '付款码',
-      icon: Icons.qr_code_rounded,
-      primary: true,
-      today: widget.today,
-      onTap: _open,
-    );
-    final power = _Shortcut(
-      title: '宿舍电费',
-      icon: Icons.bolt_rounded,
-      primary: false,
-      today: widget.today,
-      onTap: _open,
-    );
-    final fontSize = MediaQuery.textScalerOf(context).scale(15);
-    return LayoutBuilder(
-      builder: (context, bounds) {
-        final minimumCardWidth = 48 + 6 * fontSize;
-        if (bounds.maxWidth < 2 * minimumCardWidth + 12) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [codes, const SizedBox(height: 12), power],
-          );
-        }
-        final row = Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(child: codes),
-            const SizedBox(width: 12),
-            Expanded(child: power),
-          ],
-        );
-        return IntrinsicHeight(child: row);
-      },
-    );
-  }
-}
-
-class _Shortcut extends StatelessWidget {
-  const _Shortcut({
-    required this.title,
-    required this.icon,
-    required this.primary,
-    required this.today,
-    required this.onTap,
-  });
-
-  final String title;
-  final IconData icon;
-  final bool today;
-  final bool primary;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final warm = isWarmToday(context);
-    final colors = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final dark = colors.brightness == Brightness.dark;
-    final ink = warm ? WarmPaper.ink : colors.onSurface;
-    final secondary = warm ? WarmPaper.inkMuted : colors.onSurfaceVariant;
+    final warm = isWarmToday(context);
 
-    final badgeFill = primary
-        ? (dark ? const Color(0xFFF5F5F5) : (warm ? WarmPaper.ink : colors.onSurface))
-        : (dark
-              ? Colors.white.withValues(alpha: 0.10)
-              : const Color(0xFFF4EEE2));
-    final badgeIconColor = primary
-        ? (dark ? WarmPaper.ink : (warm ? WarmPaper.card : colors.surface))
-        : (dark ? const Color(0xFFE6BE84) : const Color(0xFF9A6B2F));
-
-    final badge = SizedBox.square(
-      dimension: 38,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: badgeFill,
-          shape: BoxShape.circle,
-        ),
-        child: Center(
-          child: Icon(
-            icon,
-            size: primary ? 20 : 21,
-            color: badgeIconColor,
-          ),
-        ),
-      ),
+    final rowTitleStyle = theme.textTheme.titleMedium?.copyWith(
+      fontSize: 15.5,
+      fontWeight: FontWeight.w600,
+      height: 1.25,
+      color: warm ? WarmPaper.ink : colors.onSurface,
     );
-
-    final content = Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              badge,
-              const Spacer(),
-              Padding(
-                padding: const EdgeInsets.only(top: 2),
-                child: Icon(
-                  Icons.north_east_rounded,
-                  size: 16,
-                  color: secondary,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Text(
-            title,
-            style: TextStyle(
-              fontSize: 15,
-              height: 1.35,
-              fontWeight: FontWeight.w600,
-              color: ink,
-            ),
-          ),
-        ],
-      ),
+    final rowSubtitleStyle = theme.textTheme.bodySmall?.copyWith(
+      fontSize: 12.5,
+      fontWeight: FontWeight.w400,
+      color: warm ? WarmPaper.inkMuted : colors.onSurfaceVariant,
     );
+    final arrowColor = dark
+        ? colors.onSurfaceVariant.withValues(alpha: 0.35)
+        : (warm
+              ? WarmPaper.inkMuted.withValues(alpha: 0.38)
+              : colors.onSurfaceVariant.withValues(alpha: 0.38));
 
-    return TodayCard(payment: primary, onTap: onTap, child: content);
+    return WarmGroupRow(
+      key: widget.rowKey,
+      minHeight: 70,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+      leading: WarmIconBadge(
+        icon: Icons.qr_code_rounded,
+        background: warm
+            ? const Color(0xFFF4EEE2)
+            : (dark ? const Color(0xFF30281F) : colors.primaryContainer),
+        foreground: warm
+            ? const Color(0xFF9A6B2F)
+            : (dark ? const Color(0xFFE6BE84) : colors.onPrimaryContainer),
+      ),
+      title: Text('易校园', style: rowTitleStyle),
+      subtitle: Text('用于付款码与宿舍电费', style: rowSubtitleStyle),
+      trailing: Icon(
+        Icons.north_east_rounded,
+        size: 17,
+        color: arrowColor,
+      ),
+      onTap: _open,
+    );
   }
 }
 

@@ -836,48 +836,6 @@ void main() {
   );
 
   testWidgets(
-    'campus screen water row morphs cleanly and restores opacity after dismiss',
-    (t) async {
-      t.view.devicePixelRatio = 1;
-      t.view.physicalSize = const Size(390, 844);
-      t.view.viewPadding = const FakeViewPadding(top: 44, bottom: 34);
-      addTearDown(t.view.resetDevicePixelRatio);
-      addTearDown(t.view.resetPhysicalSize);
-      addTearDown(t.view.resetViewPadding);
-
-      final state = _HomeState(await SharedPreferences.getInstance());
-      await t.pumpWidget(RenaiApp(state: state));
-      await t.pumpAndSettle();
-
-      await t.tap(find.text('校园'));
-      await t.pumpAndSettle();
-
-      final campusRow = find.byKey(const ValueKey('campus-water-code'));
-      await t.ensureVisible(campusRow);
-      final rowOpacityFinder = find
-          .ancestor(of: campusRow, matching: find.byType(Opacity))
-          .first;
-      expect(t.widget<Opacity>(rowOpacityFinder).opacity, 1.0);
-
-      await t.tap(campusRow);
-      await t.pump();
-      await t.pump();
-      expect(t.widget<Opacity>(rowOpacityFinder).opacity, 0.0);
-      expect(find.byKey(const ValueKey('water-morph-container')), findsOneWidget);
-
-      await t.pumpAndSettle();
-      expect(find.byType(WaterCodeUnifiedCard), findsOneWidget);
-      expect(t.widget<Opacity>(rowOpacityFinder).opacity, 0.0);
-
-      await t.tapAt(const Offset(195, 760));
-      await t.pumpAndSettle();
-      expect(find.byType(WaterCodeUnifiedCard), findsNothing);
-      expect(t.widget<Opacity>(rowOpacityFinder).opacity, 1.0);
-      expect(t.takeException(), isNull);
-    },
-  );
-
-  testWidgets(
     'reduced motion falls back without morphing or hiding the source tile',
     (t) async {
       t.view.devicePixelRatio = 1;

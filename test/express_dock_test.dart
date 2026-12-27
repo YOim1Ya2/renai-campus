@@ -547,7 +547,7 @@ void main() {
   });
 
   testWidgets(
-    'the app shell isolates Today and Campus sources, reaches Android channel, retries on error, and restores tile on launch',
+    'the app shell hides Today source while morphing, removes Campus duplicate, reaches Android channel, retries on error, and restores tile on launch',
     (t) async {
       SharedPreferences.setMockInitialValues({});
       final state = AppState(await SharedPreferences.getInstance());
@@ -573,28 +573,19 @@ void main() {
       haptics = 0;
       tickHaptics = 0;
 
-      // Open from Today tile: Today tile hides while morphing, Campus row stays visible.
+      // Open from Today tile: Today tile hides while morphing, Campus no longer duplicates express.
       await open(t);
       expect(haptics, 1);
       expect(tickHaptics, 0);
       checkCentered(t);
       final todayOpacity = t.widget<Opacity>(
-        find.ancestor(of: trigger, matching: find.byType(Opacity)).first,
+        find.byKey(const ValueKey('today-express-opacity')),
       );
       expect(todayOpacity.opacity, 0.0);
-      final campusExpress = find.byKey(
-        const ValueKey('campus-express'),
-        skipOffstage: false,
+      expect(
+        find.byKey(const ValueKey('campus-express'), skipOffstage: false),
+        findsNothing,
       );
-      final campusOpacity = t.widget<Opacity>(
-        find
-            .ancestor(
-              of: campusExpress,
-              matching: find.byType(Opacity, skipOffstage: false),
-            )
-            .first,
-      );
-      expect(campusOpacity.opacity, 1.0);
 
       // Failure keeps card open with floating error message; retry launches & detaches immediately.
       await t.tap(find.text('淘宝待取'));
@@ -608,7 +599,7 @@ void main() {
       ]);
       expect(panel, findsNothing);
       final restoredTodayOpacity = t.widget<Opacity>(
-        find.ancestor(of: trigger, matching: find.byType(Opacity)).first,
+        find.byKey(const ValueKey('today-express-opacity')),
       );
       expect(restoredTodayOpacity.opacity, 1.0);
       expect(find.byType(HomeShell), findsOneWidget);

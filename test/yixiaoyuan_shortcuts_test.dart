@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:renai_campus/core/app_state.dart';
 import 'package:renai_campus/core/platform/external_app_launcher.dart';
 import 'package:renai_campus/core/ui/warm_glass_sheet.dart';
+import 'package:renai_campus/core/ui/warm_grouped_card.dart';
 import 'package:renai_campus/features/campus/campus_screen.dart';
 import 'package:renai_campus/features/campus/yixiaoyuan_shortcuts.dart';
 import 'package:renai_campus/features/schedule/today_screen.dart';
@@ -32,8 +33,8 @@ class _Launcher implements ExternalAppLauncher {
 }
 
 void main() {
-  const codes = '付款码';
-  const power = '宿舍电费';
+  const rowTitle = '易校园';
+  const rowSubtitle = '用于付款码与宿舍电费';
   const install = '前往应用商店下载';
   const manual = '请手动在应用商店搜索“易校园”下载';
 
@@ -46,61 +47,52 @@ void main() {
     );
   }
 
-  Future<void> tap(WidgetTester tester, String text) async {
-    final target = find.text(text);
+  Future<void> tap(WidgetTester tester, Finder target) async {
     await tester.ensureVisible(target);
     await tester.pumpAndSettle();
     await tester.tap(target);
     await tester.pumpAndSettle();
   }
 
-  for (final today in [true, false]) {
-    testWidgets(
-      '${today ? "Today" : "Campus"} launches both shortcuts without a portal session',
-      (tester) async {
-        tester.view.devicePixelRatio = 1;
-        tester.view.physicalSize = const Size(390, 844);
-        addTearDown(tester.view.reset);
-        SharedPreferences.setMockInitialValues({});
-        final state = AppState(await SharedPreferences.getInstance());
-        addTearDown(state.dispose);
-        final calls = <MethodCall>[];
-        final feedback = <Object?>[];
-        final messenger = tester.binding.defaultBinaryMessenger;
-        messenger.setMockMethodCallHandler(
-          const MethodChannel('renai_campus/external_app_launcher'),
-          (call) async {
-            calls.add(call);
-            return 'launched';
-          },
-        );
-        messenger.setMockMethodCallHandler(SystemChannels.platform, (
-          call,
-        ) async {
-          if (call.method == 'HapticFeedback.vibrate') {
-            feedback.add(call.arguments);
-          }
-          return null;
-        });
-
-        await render(
-          tester,
-          today ? TodayScreen(state: state, active: true, onOpen: (_) {}) : CampusScreen(state: state),
-        );
-        for (final label in [codes, power]) {
-          await tap(tester, label);
-          expect(calls.last.method, 'launchPackage');
-          expect(calls.last.arguments, {'packageName': yixiaoyuanPackageName});
-          expect(find.byType(WarmGlassSheet), findsNothing);
-          expect(find.byType(SnackBar), findsNothing);
-        }
-        expect(calls, hasLength(2));
-        expect(feedback, List.filled(2, 'HapticFeedbackType.selectionClick'));
+  testWidgets('Campus launches 易校园 external row without a portal session', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.reset);
+    SharedPreferences.setMockInitialValues({});
+    final state = AppState(await SharedPreferences.getInstance());
+    addTearDown(state.dispose);
+    final calls = <MethodCall>[];
+    final feedback = <Object?>[];
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(
+      const MethodChannel('renai_campus/external_app_launcher'),
+      (call) async {
+        calls.add(call);
+        return 'launched';
       },
     );
-  }
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'HapticFeedback.vibrate') {
+        feedback.add(call.arguments);
+      }
+      return null;
+    });
 
-  testWidgets('stacked shortcuts leave login reachable on a small phone', (
+    await render(tester, CampusScreen(state: state));
+    expect(find.text(rowTitle), findsOneWidget);
+    expect(find.text(rowSubtitle), findsOneWidget);
+    await tap(tester, find.byKey(const ValueKey('campus-yixiaoyuan')));
+    expect(calls, hasLength(1));
+    expect(calls.last.method, 'launchPackage');
+    expect(calls.last.arguments, {'packageName': yixiaoyuanPackageName});
+    expect(find.byType(WarmGlassSheet), findsNothing);
+    expect(find.byType(SnackBar), findsNothing);
+    expect(feedback, ['HapticFeedbackType.selectionClick']);
+  });
+
+  testWidgets('small phone today layout keeps login reachable without overflow', (
     tester,
   ) async {
     tester.view.devicePixelRatio = 1;
@@ -109,15 +101,15 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     final state = AppState(await SharedPreferences.getInstance());
     addTearDown(state.dispose);
-    await render(tester, TodayScreen(state: state, active: true, onOpen: (_) {}));
-    expect(
-      tester.getTopLeft(find.text(power)).dy,
-      greaterThan(tester.getTopLeft(find.text(codes)).dy),
+    await render(
+      tester,
+      TodayScreen(state: state, active: true, onOpen: (_) {}),
     );
     final login = find.byKey(const ValueKey('login-button'));
     await tester.ensureVisible(login);
     await tester.pumpAndSettle();
     expect(login.hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   for (final available in [true, false]) {
@@ -125,15 +117,18 @@ void main() {
       tester,
     ) async {
       final launcher = _Launcher()..marketAvailable = available;
-      await render(tester, YixiaoyuanShortcuts(launcher: launcher));
-      await tap(tester, codes);
+      await render(
+        tester,
+        WarmGroupedCard(child: YixiaoyuanExternalRow(launcher: launcher)),
+      );
+      await tap(tester, find.byKey(const ValueKey('campus-yixiaoyuan')));
       expect(find.byType(BottomSheet), findsNothing);
       expect(find.byType(WarmGlassSheet), findsOneWidget);
       expect(find.byType(WarmGlassDragHandle), findsOneWidget);
       expect(find.text('未检测到易校园'), findsOneWidget);
       expect(find.text('付款码与宿舍电费需通过易校园使用'), findsOneWidget);
       expect(launcher.markets, isEmpty);
-      await tap(tester, install);
+      await tap(tester, find.text(install));
       expect(launcher.markets, [yixiaoyuanPackageName]);
       expect(find.byType(WarmGlassSheet), findsNothing);
       expect(find.text(manual), available ? findsNothing : findsOneWidget);
@@ -151,11 +146,13 @@ void main() {
         tester,
         SingleChildScrollView(
           padding: const EdgeInsets.all(20),
-          child: YixiaoyuanShortcuts(launcher: launcher),
+          child: WarmGroupedCard(
+            child: YixiaoyuanExternalRow(launcher: launcher),
+          ),
         ),
       );
-      await tap(tester, power);
-      await tap(tester, '暂不安装');
+      await tap(tester, find.byKey(const ValueKey('campus-yixiaoyuan')));
+      await tap(tester, find.text('暂不安装'));
       expect(find.byType(WarmGlassSheet), findsNothing);
       expect(launcher.markets, isEmpty);
       expect(tester.takeException(), isNull);
@@ -164,8 +161,11 @@ void main() {
 
   testWidgets('a failed launch shows a retry message only', (tester) async {
     final launcher = _Launcher()..result = Future.value(LaunchResult.failed);
-    await render(tester, YixiaoyuanShortcuts(launcher: launcher));
-    await tap(tester, power);
+    await render(
+      tester,
+      WarmGroupedCard(child: YixiaoyuanExternalRow(launcher: launcher)),
+    );
+    await tap(tester, find.byKey(const ValueKey('campus-yixiaoyuan')));
     expect(find.text('暂时无法打开易校园，请稍后重试'), findsOneWidget);
     expect(find.byType(WarmGlassSheet), findsNothing);
     expect(launcher.markets, isEmpty);
@@ -176,9 +176,13 @@ void main() {
   ) async {
     final pending = Completer<LaunchResult>();
     final launcher = _Launcher()..result = pending.future;
-    await render(tester, YixiaoyuanShortcuts(launcher: launcher));
-    await tester.tap(find.text(codes));
-    await tester.tap(find.text(power));
+    await render(
+      tester,
+      WarmGroupedCard(child: YixiaoyuanExternalRow(launcher: launcher)),
+    );
+    final row = find.byKey(const ValueKey('campus-yixiaoyuan'));
+    await tester.tap(row);
+    await tester.tap(row);
     expect(launcher.launches, [yixiaoyuanPackageName]);
     await tester.pumpWidget(const SizedBox.shrink());
     pending.complete(LaunchResult.notInstalled);

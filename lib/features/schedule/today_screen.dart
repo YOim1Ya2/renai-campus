@@ -7,6 +7,8 @@ import '../../core/exam_reminders.dart';
 import '../../core/models/course.dart';
 import '../../core/platform/assist_bridge.dart';
 import '../../core/ui/actions.dart';
+import '../../core/ui/paper_haptics.dart';
+import '../../core/ui/paper_pressable.dart';
 import '../../core/ui/portal_widgets.dart';
 import '../../core/ui/taut_bouncing_scroll_physics.dart';
 import '../../core/ui/warm_grouped_card.dart';
@@ -15,7 +17,6 @@ import '../../core/ui/warm_scroll_edge_fade.dart';
 import '../../data/tjrac_api.dart';
 import '../../data/tjrac_models.dart';
 import '../../theme/palette.dart';
-import '../campus/yixiaoyuan_shortcuts.dart';
 import '../express/express_dock.dart';
 import '../water/water_code_cache.dart';
 import 'water_code_action.dart';
@@ -156,7 +157,7 @@ class _TodayScreenState extends State<TodayScreen> {
     final colors = Theme.of(context).colorScheme;
 
     final mediaPadding = MediaQuery.paddingOf(context);
-    final todayCourses = _todayCourseEntries(state, now);
+    final examBanner = _resolveExamBanner(state, now);
 
     final page = WarmScrollEdgeFade(
       topKey: const ValueKey('today-top-fade'),
@@ -191,30 +192,36 @@ class _TodayScreenState extends State<TodayScreen> {
                     refreshSuccess: '今日课表与考试已刷新',
                   ),
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 10, 20, 12),
+                    padding: const EdgeInsets.fromLTRB(20, 10, 20, 16),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        const YixiaoyuanShortcuts(today: true),
-                        const SizedBox(height: 12),
-                        _CardPair(
-                          left: _lessonCard(state, now, widget.onOpen),
-                          right: _examCard(
-                            state,
-                            now,
-                            widget.onRecentExams ??
-                                () => widget.onOpen(TodayDestination.exams),
+                        WaterCodeAction(
+                          bridge: widget.assistBridge,
+                          builder: (water) => _TopActionRow(
+                            water: water,
+                            onOpen: widget.onOpen,
+                            onOpenExpress: widget.onOpenExpress,
                           ),
                         ),
-                        if (todayCourses.isNotEmpty) ...[
+                        if (examBanner != null) ...[
                           const SizedBox(height: 12),
-                          _TodayCoursesCard(
-                            entries: todayCourses,
-                            onOpenTimetable: () =>
-                                widget.onOpen(TodayDestination.timetable),
+                          _ExamBannerCard(
+                            banner: examBanner,
+                            onTap:
+                                widget.onRecentExams ??
+                                () => widget.onOpen(TodayDestination.exams),
                           ),
                         ],
-                        if (!state.hasSession)
+                        const SizedBox(height: 12),
+                        _TodayScheduleCard(
+                          state: state,
+                          now: now,
+                          onOpenTimetable: () =>
+                              widget.onOpen(TodayDestination.timetable),
+                        ),
+                        if (!state.hasSession) ...[
+                          const SizedBox(height: 12),
                           Row(
                             children: [
                               Expanded(
@@ -237,28 +244,7 @@ class _TodayScreenState extends State<TodayScreen> {
                               ),
                             ],
                           ),
-                        SizedBox(height: state.hasSession ? 28 : 14),
-                        Text(
-                          '校园功能',
-                          style: Theme.of(context).textTheme.labelMedium
-                              ?.copyWith(
-                                fontSize: 14.5,
-                                fontWeight: FontWeight.w600,
-                                letterSpacing: 0.2,
-                                color: isWarmToday(context)
-                                    ? WarmPaper.inkSecondary
-                                    : colors.onSurfaceVariant,
-                              ),
-                        ),
-                        const SizedBox(height: 12),
-                        WaterCodeAction(
-                          bridge: widget.assistBridge,
-                          builder: (water) => _CampusGrid(
-                            onOpen: widget.onOpen,
-                            onOpenExpress: widget.onOpenExpress,
-                            water: water,
-                          ),
-                        ),
+                        ],
                       ],
                     ),
                   ),

@@ -227,7 +227,7 @@ void main() {
       await t.pumpAndSettle();
       for (final page in [1, 20]) {
         expect(find.textContaining('非教学周'), findsOneWidget);
-        expect(find.text('今天没有课程'), findsOneWidget);
+        expect(find.text('今日与明日暂无课程安排'), findsOneWidget);
         await tap(t, find.text('课表'));
         expect(key('schedule-page-$page'), findsOneWidget);
         await tap(t, find.text('今日'));
