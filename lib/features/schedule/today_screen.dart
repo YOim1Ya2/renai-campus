@@ -7,19 +7,18 @@ import '../../core/exam_reminders.dart';
 import '../../core/models/course.dart';
 import '../../core/platform/assist_bridge.dart';
 import '../../core/ui/actions.dart';
-import '../../core/ui/assist_settings.dart';
 import '../../core/ui/portal_widgets.dart';
 import '../../core/ui/taut_bouncing_scroll_physics.dart';
-import '../../core/ui/warm_glass_sheet.dart';
+import '../../core/ui/warm_grouped_card.dart';
+import '../../core/ui/warm_pull_to_refresh.dart';
 import '../../core/ui/warm_scroll_edge_fade.dart';
 import '../../data/tjrac_api.dart';
 import '../../data/tjrac_models.dart';
 import '../../theme/palette.dart';
 import '../campus/yixiaoyuan_shortcuts.dart';
-import '../water/water_code_page.dart';
+import 'water_code_action.dart';
 
 part 'today_dashboard_widgets.dart';
-part 'water_code_action.dart';
 
 enum TodayDestination { timetable, grades, exams, express }
 
@@ -112,14 +111,22 @@ class _TodayScreenState extends State<TodayScreen> {
     final colors = Theme.of(context).colorScheme;
 
     final mediaPadding = MediaQuery.paddingOf(context);
+    final todayCourses = _todayCourseEntries(state, now);
 
     final page = WarmScrollEdgeFade(
       topKey: const ValueKey('today-top-fade'),
       bottomKey: const ValueKey('today-bottom-fade'),
-      child: SingleChildScrollView(
-          physics: const TautBouncingScrollPhysics(
-            parent: AlwaysScrollableScrollPhysics(),
-          ),
+      child: WarmPullToRefresh(
+        topOffset: mediaPadding.top + 8,
+        busy: state.busy,
+        onRefresh: () => runPortalAction(
+          context,
+          state,
+          _refreshToday,
+          success: '今日课表与考试已刷新',
+        ),
+        child: SingleChildScrollView(
+          physics: const TautBouncingScrollPhysics.pullToRefresh(),
           padding: EdgeInsets.only(
             top: mediaPadding.top,
             bottom: mediaPadding.bottom,
@@ -154,6 +161,14 @@ class _TodayScreenState extends State<TodayScreen> {
                                 () => widget.onOpen(TodayDestination.exams),
                           ),
                         ),
+                        if (todayCourses.isNotEmpty) ...[
+                          const SizedBox(height: 12),
+                          _TodayCoursesCard(
+                            entries: todayCourses,
+                            onOpenTimetable: () =>
+                                widget.onOpen(TodayDestination.timetable),
+                          ),
+                        ],
                         if (!state.hasSession)
                           Row(
                             children: [
@@ -191,7 +206,7 @@ class _TodayScreenState extends State<TodayScreen> {
                               ),
                         ),
                         const SizedBox(height: 12),
-                        _WaterCodeAction(
+                        WaterCodeAction(
                           bridge: widget.assistBridge,
                           builder: (launch) => _CampusGrid(
                             onOpen: widget.onOpen,
@@ -206,7 +221,8 @@ class _TodayScreenState extends State<TodayScreen> {
             ),
           ),
         ),
-      );
+      ),
+    );
     // The shared tab stack paints a warm background for every palette.
     return isWarmToday(context) ? page : ColoredBox(color: colors.surface, child: page);
   }

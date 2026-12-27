@@ -10,6 +10,7 @@ import '../../core/ui/portal_widgets.dart';
 import '../../core/ui/semester_wheel_sheet.dart';
 import '../../core/ui/taut_bouncing_scroll_physics.dart';
 import '../../core/ui/warm_grouped_card.dart';
+import '../../core/ui/warm_pull_to_refresh.dart';
 import '../../data/tjrac_models.dart';
 import '../../theme/palette.dart';
 
@@ -230,11 +231,17 @@ class GradesScreen extends StatelessWidget {
             top: false,
             bottom: false,
             child: LayoutBuilder(
-              builder: (context, constraints) => SingleChildScrollView(
-                physics: const TautBouncingScrollPhysics(
-                  parent: AlwaysScrollableScrollPhysics(),
+              builder: (context, constraints) => WarmPullToRefresh(
+                topOffset: 8,
+                busy: state.busy,
+                onRefresh: () => _refresh(
+                  context,
+                  meta: meta,
+                  currentSemester: selectedSemester,
                 ),
-                padding: EdgeInsets.fromLTRB(20, 8, 20, bottomInset + 24),
+                child: SingleChildScrollView(
+                  physics: const TautBouncingScrollPhysics.pullToRefresh(),
+                  padding: EdgeInsets.fromLTRB(20, 8, 20, bottomInset + 24),
                 child: Center(
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 720),
@@ -322,6 +329,7 @@ class GradesScreen extends StatelessWidget {
                     ),
                   ),
                 ),
+              ),
               ),
             ),
           ),

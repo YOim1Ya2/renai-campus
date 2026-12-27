@@ -5,6 +5,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'core/app_state.dart';
 import 'core/ui/actions.dart';
 import 'core/ui/cold_start_reveal.dart';
+import 'core/ui/reduced_glass.dart';
 import 'core/ui/theme_shockwave_overlay.dart';
 import 'features/auth/tjrac_login_screen.dart';
 import 'features/shell/home_shell.dart';
@@ -24,34 +25,50 @@ class RenaiApp extends StatelessWidget {
           MediaQuery.maybeOf(context)?.disableAnimations ??
           WidgetsBinding.instance.platformDispatcher.accessibilityFeatures
               .disableAnimations;
-      final dark = state.darkModeEnabled;
-      final overlay = SystemUiOverlayStyle(
-        statusBarColor: Colors.transparent,
-        statusBarIconBrightness: dark ? Brightness.light : Brightness.dark,
-        statusBarBrightness: dark ? Brightness.dark : Brightness.light,
-        systemNavigationBarColor: Colors.transparent,
-        systemNavigationBarIconBrightness: dark
-            ? Brightness.light
-            : Brightness.dark,
-      );
+      final themeMode = switch (state.themeMode) {
+        AppThemeMode.system => ThemeMode.system,
+        AppThemeMode.light => ThemeMode.light,
+        AppThemeMode.dark => ThemeMode.dark,
+      };
       return MaterialApp(
         title: '仁爱校园',
         debugShowCheckedModeBanner: false,
         theme: AppTheme.light(state.palette.name, disableAnimations),
         darkTheme: AppTheme.dark(state.palette.name, disableAnimations),
-        themeMode: dark ? ThemeMode.dark : ThemeMode.light,
+        themeMode: themeMode,
         // Instant underlying theme swap so the optical shockwave wavefront
         // reveals crisp target-mode pixels without gray crossfade trails.
         themeAnimationDuration: Duration.zero,
         locale: const Locale('zh', 'CN'),
         supportedLocales: const [Locale('zh', 'CN')],
         localizationsDelegates: GlobalMaterialLocalizations.delegates,
-        builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
-          value: overlay,
-          child: ThemeShockwaveHost(
-            child: child ?? const SizedBox.shrink(),
-          ),
-        ),
+        builder: (context, child) {
+          final effectiveDark = switch (state.themeMode) {
+            AppThemeMode.system =>
+              MediaQuery.platformBrightnessOf(context) == Brightness.dark,
+            AppThemeMode.light => false,
+            AppThemeMode.dark => true,
+          };
+          final overlay = SystemUiOverlayStyle(
+            statusBarColor: Colors.transparent,
+            statusBarIconBrightness:
+                effectiveDark ? Brightness.light : Brightness.dark,
+            statusBarBrightness:
+                effectiveDark ? Brightness.dark : Brightness.light,
+            systemNavigationBarColor: Colors.transparent,
+            systemNavigationBarIconBrightness:
+                effectiveDark ? Brightness.light : Brightness.dark,
+          );
+          return ReducedGlassScope(
+            reduced: state.reduceGlass,
+            child: AnnotatedRegion<SystemUiOverlayStyle>(
+              value: overlay,
+              child: ThemeShockwaveHost(
+                child: child ?? const SizedBox.shrink(),
+              ),
+            ),
+          );
+        },
         home: ColdStartReveal(child: _StartupPage(state: state)),
       );
     },

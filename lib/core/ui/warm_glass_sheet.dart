@@ -3,6 +3,8 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 
+import 'reduced_glass.dart';
+
 /// Shared visual and motion tokens for warm-mist liquid glass bottom sheets.
 abstract final class WarmGlassTokens {
   static const double topRadius = 28.0;
@@ -62,11 +64,16 @@ class WarmGlassBackdrop extends StatelessWidget {
     final t = progress.clamp(0.0, 1.0);
     final dark = Theme.of(context).brightness == Brightness.dark;
     final disableAnimations = MediaQuery.disableAnimationsOf(context);
+    final reducedGlass = ReducedGlassScope.of(context);
     final scrimColor = dark
-        ? WarmGlassTokens.darkScrim.withValues(alpha: 0.45 * t)
-        : WarmGlassTokens.lightScrim.withValues(alpha: 0.24 * t);
+        ? WarmGlassTokens.darkScrim.withValues(
+            alpha: (reducedGlass ? 0.52 : 0.45) * t,
+          )
+        : WarmGlassTokens.lightScrim.withValues(
+            alpha: (reducedGlass ? 0.28 : 0.24) * t,
+          );
     final sigma = WarmGlassTokens.backdropBlurSigma * t;
-    final skipBlur = t <= 0.01 || disableAnimations;
+    final skipBlur = t <= 0.01 || disableAnimations || reducedGlass;
 
     Widget surface = ColoredBox(color: scrimColor);
     if (!skipBlur) {
@@ -142,6 +149,7 @@ class WarmGlassSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
+    final reducedGlass = ReducedGlassScope.of(context);
     final bottomInset =
         bottomPadding ??
         (applySafeBottom
@@ -168,6 +176,30 @@ class WarmGlassSheet extends StatelessWidget {
         ? headerWrapper!(rawHeader)
         : rawHeader;
 
+    final body = CustomPaint(
+      foregroundPainter: _WarmGlassRimPainter(dark: dark),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: reducedGlass
+              ? (dark ? const Color(0xF51F1F1D) : const Color(0xF7FCFBF8))
+              : null,
+          gradient: reducedGlass
+              ? null
+              : (dark
+                    ? WarmGlassTokens.darkGradient
+                    : WarmGlassTokens.lightGradient),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            header,
+            Flexible(child: child),
+            SizedBox(height: bottomInset + stretch),
+          ],
+        ),
+      ),
+    );
+
     final sheet = DecoratedBox(
       key: surfaceKey,
       decoration: BoxDecoration(
@@ -182,30 +214,15 @@ class WarmGlassSheet extends StatelessWidget {
       ),
       child: ClipRRect(
         borderRadius: WarmGlassTokens.borderRadius,
-        child: BackdropFilter(
-          filter: ImageFilter.blur(
-            sigmaX: WarmGlassTokens.sheetBlurSigma,
-            sigmaY: WarmGlassTokens.sheetBlurSigma,
-          ),
-          child: CustomPaint(
-            foregroundPainter: _WarmGlassRimPainter(dark: dark),
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: dark
-                    ? WarmGlassTokens.darkGradient
-                    : WarmGlassTokens.lightGradient,
+        child: reducedGlass
+            ? body
+            : BackdropFilter(
+                filter: ImageFilter.blur(
+                  sigmaX: WarmGlassTokens.sheetBlurSigma,
+                  sigmaY: WarmGlassTokens.sheetBlurSigma,
+                ),
+                child: body,
               ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  header,
-                  Flexible(child: child),
-                  SizedBox(height: bottomInset + stretch),
-                ],
-              ),
-            ),
-          ),
-        ),
       ),
     );
 

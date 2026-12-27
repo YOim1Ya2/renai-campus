@@ -281,16 +281,24 @@ void main() {
     );
     await render(tester);
     expect(find.text('下一节课'), findsOneWidget);
-    expect(find.text('高等数学'), findsOneWidget);
+    expect(find.text('高等数学'), findsWidgets);
     expect(find.text('08:20-09:55'), findsOneWidget);
     expect(find.text('西楼 305'), findsOneWidget);
+    expect(find.byKey(const ValueKey('today-courses-card')), findsOneWidget);
+    expect(find.text('今日课程'), findsOneWidget);
+    expect(find.byKey(const ValueKey('today-course-ongoing-dot')), findsNothing);
     expect(find.textContaining('今日共'), findsNothing);
     now = DateTime(2026, 12, 22, 8, 20);
     await tester.pump(const Duration(minutes: 1));
     expect(find.text('进行中'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('today-course-ongoing-dot')),
+      findsOneWidget,
+    );
     now = DateTime(2026, 12, 22, 9, 55);
     await tester.pump(const Duration(minutes: 1));
     expect(find.text('今日课程已结束'), findsOneWidget);
+    expect(find.byKey(const ValueKey('today-courses-card')), findsNothing);
   });
 
   testWidgets('nearest future exam wins without sorting the shared list', (
@@ -387,9 +395,13 @@ void main() {
     expect(find.text(state.defaultSemester.label), findsOneWidget);
     expect(find.text('付款码'), findsOneWidget);
     expect(find.text('宿舍电费'), findsOneWidget);
-    for (final text in ['常用服务入口', '缓存', '易校园', '只读', '用水码']) {
+    expect(find.byKey(const ValueKey('campus-water-code')), findsOneWidget);
+    expect(find.byKey(const ValueKey('campus-express')), findsOneWidget);
+    for (final text in ['常用服务入口', '缓存', '易校园', '只读']) {
       expect(find.textContaining(text), findsNothing);
     }
+    await tap(tester, find.byKey(const ValueKey('campus-express')));
+    expect(find.byKey(const ValueKey('express-panel')), findsOneWidget);
   });
 
   testWidgets('exam countdown uses distinct amber (>7d) and orange (<=7d) badges', (
@@ -572,7 +584,7 @@ void main() {
     await render(tester);
     await tap(tester, find.byKey(const ValueKey('refresh-今日')));
     expect(dashboard.refreshLog, ['schedule', 'exams']);
-    expect(find.text('大学物理'), findsOneWidget);
+    expect(find.text('大学物理'), findsWidgets);
     expect(find.text('线性代数'), findsOneWidget);
     expect(find.text('今日课表与考试已刷新'), findsOneWidget);
   });
@@ -592,7 +604,7 @@ void main() {
       await render(tester);
       await tap(tester, find.byKey(const ValueKey('refresh-今日')));
       expect(dashboard.refreshLog, ['schedule', 'exams']);
-      expect(find.text('离散数学'), findsOneWidget);
+      expect(find.text('离散数学'), findsWidgets);
       expect(find.text('课表已刷新，但考试刷新失败：网络连接失败'), findsOneWidget);
       expect(find.text('今日课表与考试已刷新'), findsNothing);
     },
@@ -613,4 +625,57 @@ void main() {
       expect(find.text('今日课表与考试已刷新'), findsNothing);
     },
   );
+
+  testWidgets('today courses card orders remaining lessons and opens timetable', (
+    tester,
+  ) async {
+    schedule(
+      courses: const [
+        Course(name: '大学体育', room: '操场', day: 2, sections: [5, 6], weeks: []),
+        Course(name: '高等数学', room: '西楼305', day: 2, sections: [1, 2], weeks: []),
+      ],
+    );
+    await render(tester);
+    final card = find.byKey(const ValueKey('today-courses-card'));
+    expect(card, findsOneWidget);
+    final firstY = tester
+        .getTopLeft(find.descendant(of: card, matching: find.text('高等数学')))
+        .dy;
+    final secondY = tester
+        .getTopLeft(find.descendant(of: card, matching: find.text('大学体育')))
+        .dy;
+    expect(firstY, lessThan(secondY));
+
+    await tap(
+      tester,
+      find.descendant(of: card, matching: find.text('大学体育')),
+    );
+    expect(find.byType(TimetableScreen), findsOneWidget);
+  });
+
+  testWidgets('pull-to-refresh on TodayScreen triggers serial refresh', (
+    tester,
+  ) async {
+    final dashboard = state as _DashboardState;
+    dashboard.onRefreshSchedule = () async => schedule(courses: const []);
+    dashboard.onRefreshExams = () async => exams(const []);
+    await render(tester);
+
+    final scrollable = find
+        .descendant(
+          of: find.byType(TodayScreen),
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    final gesture = await tester.startGesture(tester.getCenter(scrollable));
+    for (var i = 0; i < 8; i++) {
+      await gesture.moveBy(const Offset(0, 35));
+      await tester.pump();
+    }
+    expect(find.byKey(const ValueKey('pull-to-refresh-indicator')), findsOneWidget);
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(dashboard.refreshLog, ['schedule', 'exams']);
+    expect(find.text('今日课表与考试已刷新'), findsOneWidget);
+  });
 }

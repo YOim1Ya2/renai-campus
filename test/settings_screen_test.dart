@@ -83,12 +83,28 @@ void main() {
         for (var section = 1; section <= 12; section++) {
           expect(find.byKey(ValueKey('slot-$section')), findsOneWidget);
         }
+        await state.updateSlot(1, '07:50', '08:35');
+        await t.pumpAndSettle();
+        expect(find.text('07:50-08:35'), findsOneWidget);
+
         final resetBtn = find.text('恢复默认时间');
         expect(resetBtn, findsOneWidget);
         await t.ensureVisible(resetBtn);
         await t.pumpAndSettle();
         await t.tap(resetBtn);
         await t.pumpAndSettle();
+
+        // Confirmation dialog protects against accidental reset.
+        expect(find.text('确认恢复'), findsOneWidget);
+        await t.tap(find.text('取消'));
+        await t.pumpAndSettle();
+        expect(state.slots.first.timeRange, '07:50-08:35');
+
+        await t.tap(resetBtn);
+        await t.pumpAndSettle();
+        await t.tap(find.text('确认恢复'));
+        await t.pumpAndSettle();
+        expect(state.slots.first.timeRange, '08:20-09:05');
         expect(t.takeException(), isNull);
 
         await t.binding.handlePopRoute();
@@ -168,7 +184,11 @@ void main() {
 
         // Core keys present.
         expect(find.byKey(const ValueKey('exam-reminder-switch')), findsOneWidget);
-        expect(find.byKey(const ValueKey('dark-mode-switch')), findsOneWidget);
+        expect(find.byKey(const ValueKey('theme-mode-control')), findsOneWidget);
+        expect(find.byKey(const ValueKey('theme-mode-system')), findsOneWidget);
+        expect(find.byKey(const ValueKey('theme-mode-light')), findsOneWidget);
+        expect(find.byKey(const ValueKey('theme-mode-dark')), findsOneWidget);
+        expect(find.byKey(const ValueKey('reduce-glass-switch')), findsOneWidget);
         expect(find.byKey(const ValueKey('pin-schedule-widget')), findsOneWidget);
         expect(find.byKey(const ValueKey('settings-campus')), findsNothing);
         if (signedIn) {
@@ -273,7 +293,7 @@ void main() {
       expect(saved, greaterThan(150));
 
       // Light warmPaper -> Dark warmPaper
-      await t.tap(find.byKey(const ValueKey('dark-mode-switch')));
+      await t.tap(find.byKey(const ValueKey('theme-mode-dark')));
       await t.pumpAndSettle();
       expect(state.darkModeEnabled, isTrue);
       expect(t.element(scrollViewFinder), same(originalScrollElement));
@@ -293,7 +313,7 @@ void main() {
       );
 
       // Dark sky -> Light sky -> Light warmPaper
-      await t.tap(find.byKey(const ValueKey('dark-mode-switch')));
+      await t.tap(find.byKey(const ValueKey('theme-mode-light')));
       await t.pumpAndSettle();
       expect(state.darkModeEnabled, isFalse);
       expect(t.element(scrollViewFinder), same(originalScrollElement));
@@ -362,6 +382,64 @@ void main() {
       expect(state.clearSessionCalls, 0);
       expect(find.byType(TjracLoginScreen), findsNothing);
       expect(t.takeException(), isNull);
+    },
+  );
+
+  test('reduceGlass defaults false and persists in SharedPreferences', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final state = AppState(prefs);
+    addTearDown(state.dispose);
+    await state.load();
+    expect(state.reduceGlass, isFalse);
+
+    await state.setReduceGlass(true);
+    expect(state.reduceGlass, isTrue);
+    expect(prefs.getBool(AppState.reduceGlassKey), isTrue);
+
+    final reloaded = AppState(prefs);
+    addTearDown(reloaded.dispose);
+    await reloaded.load();
+    expect(reloaded.reduceGlass, isTrue);
+  });
+
+  testWidgets(
+    'reduce glass toggle persists preference and skips BackdropFilter across controls',
+    (t) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final state = _TestAppState(prefs, signedIn: true);
+      addTearDown(state.dispose);
+
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(390, 844);
+      addTearDown(t.view.reset);
+
+      await t.pumpWidget(RenaiApp(state: state));
+      await t.pumpAndSettle();
+
+      // Default off: dock & today glass refresh button use BackdropFilter.
+      expect(state.reduceGlass, isFalse);
+      expect(find.byType(BackdropFilter), findsWidgets);
+
+      await t.tap(find.text('设置'));
+      await t.pumpAndSettle();
+
+      final toggle = find.byKey(const ValueKey('reduce-glass-switch'));
+      await t.ensureVisible(toggle);
+      await t.pumpAndSettle();
+
+      await t.tap(toggle);
+      await t.pumpAndSettle();
+
+      expect(state.reduceGlass, isTrue);
+      expect(prefs.getBool(AppState.reduceGlassKey), isTrue);
+      expect(find.byType(BackdropFilter), findsNothing);
+
+      // Switch back to Today tab -> Refresh button & Dock skip BackdropFilter too.
+      await t.tap(find.text('今日'));
+      await t.pumpAndSettle();
+      expect(find.byType(BackdropFilter), findsNothing);
     },
   );
 }

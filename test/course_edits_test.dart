@@ -392,7 +392,6 @@ void main() {
       await tap(t, find.text('全部适用周'));
       await t.enterText(key('field-地点'), '实验室');
       await tap(t, find.text('下一步'));
-      await tap(t, find.text('确认'));
       final result = state.schedule!.courses.single;
       expect(result.room, '实验室');
       expect(result.weeks, [1, 3, 6]);
@@ -499,7 +498,6 @@ void main() {
       await tap(t, key('select-星期'));
       await tap(t, find.text(day).hitTestable().last);
       await tap(t, find.text('下一步'));
-      await tap(t, find.text('确认'));
     }
 
     await move('数学', '调课甲', '星期二');
@@ -558,4 +556,35 @@ void main() {
     await t.pumpAndSettle();
     expect(t.takeException(), isNull);
   });
+
+  testWidgets(
+    'non-conflicting add and edit save directly without dialog and support undo',
+    (t) async {
+      await sync([row]);
+      await open(t);
+
+      // Non-conflicting add saves directly with undo SnackBar.
+      await tap(t, key('course-menu'));
+      await tap(t, find.text('添加课程'));
+      await t.enterText(key('field-课程名'), '音乐鉴赏');
+      await tap(t, key('select-星期'));
+      await tap(t, find.text('星期四').hitTestable().last);
+      await tap(t, find.text('下一步'));
+      expect(find.text('确认'), findsNothing);
+      expect(state.schedule!.courses.any((c) => c.name == '音乐鉴赏'), isTrue);
+      await tap(t, find.text('撤销'));
+      expect(state.schedule!.courses.any((c) => c.name == '音乐鉴赏'), isFalse);
+
+      // Non-conflicting edit saves directly and undo restores previous state.
+      await tap(t, find.text('数学'));
+      await tap(t, find.text('编辑'));
+      await tap(t, find.text('全部适用周'));
+      await t.enterText(key('field-地点'), '新教室');
+      await tap(t, find.text('下一步'));
+      expect(find.text('确认'), findsNothing);
+      expect(state.schedule!.courses.single.room, '新教室');
+      await tap(t, find.text('撤销'));
+      expect(state.schedule!.courses.single.room, '甲楼');
+    },
+  );
 }

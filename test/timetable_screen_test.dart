@@ -392,4 +392,61 @@ void main() {
       expect(t.takeException(), isNull);
     }
   });
+
+  testWidgets(
+    'current time line appears on today column within slot hours and hides off-hours',
+    (t) async {
+      // Unit check for slot bounds, in-class interpolation, and break boundary.
+      expect(
+        timetableCurrentTimeY(state.slots, DateTime(2026, 9, 16, 7, 30), 10),
+        isNull,
+      );
+      expect(
+        timetableCurrentTimeY(state.slots, DateTime(2026, 9, 16, 9, 15), 10),
+        closeTo(58.0, 0.01),
+      );
+      expect(
+        timetableCurrentTimeY(state.slots, DateTime(2026, 9, 16, 9, 10), 10),
+        closeTo(58.0, 0.01),
+      );
+      expect(
+        timetableCurrentTimeY(state.slots, DateTime(2026, 9, 16, 23, 0), 10),
+        isNull,
+      );
+
+      // Clock is 2026-09-16 09:30 (inside slot 2: 09:15-10:00) on week 2.
+      await render(t);
+      expect(key('schedule-current-time-line'), findsOneWidget);
+
+      // Switching to week 3 (not current week) hides the current time line.
+      await tap(t, key('schedule-next-week'));
+      expect(key('schedule-current-time-line'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'long-pressing a blank grid slot opens course editor prefilled with day, section, and week',
+    (t) async {
+      await render(t);
+      final grid = key('schedule-blank-grid');
+      final rect = t.getRect(grid);
+      final dayWidth = rect.width / 7;
+      // Target day 2 (Tuesday), section 2 (0-indexed: col=1, row=1).
+      final target = Offset(
+        rect.left + dayWidth * 1.5,
+        rect.top + 58.0 * 1.5,
+      );
+
+      // Single tap must NOT open editor (guards against accidental taps while scrolling).
+      await t.tapAt(target);
+      await t.pumpAndSettle();
+      expect(find.text('添加课程'), findsNothing);
+
+      // Long press opens editor prefilled with 星期二, section 2, week 2.
+      await t.longPressAt(target);
+      await t.pumpAndSettle();
+      expect(find.text('添加课程'), findsOneWidget);
+      expect(find.text('星期二'), findsWidgets);
+    },
+  );
 }

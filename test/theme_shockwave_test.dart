@@ -76,25 +76,44 @@ void main() {
     }
   });
 
-  test('darkModeEnabled defaults false and persists in SharedPreferences', () async {
+  test('AppThemeMode defaults to system, persists, and migrates legacy darkMode key', () async {
+    // Fresh install -> system
     SharedPreferences.setMockInitialValues({});
-    final prefs = await SharedPreferences.getInstance();
-    final state = AppState(prefs);
+    var prefs = await SharedPreferences.getInstance();
+    var state = AppState(prefs);
     addTearDown(state.dispose);
     await state.load();
+    expect(state.themeMode, AppThemeMode.system);
     expect(state.darkModeEnabled, isFalse);
 
-    await state.setDarkMode(true);
+    await state.setThemeMode(AppThemeMode.dark);
+    expect(state.themeMode, AppThemeMode.dark);
     expect(state.darkModeEnabled, isTrue);
-    expect(prefs.getBool(AppState.darkModeKey), isTrue);
+    expect(prefs.getString(AppState.themeModeKey), 'dark');
 
     final reloaded = AppState(prefs);
     addTearDown(reloaded.dispose);
     await reloaded.load();
-    expect(reloaded.darkModeEnabled, isTrue);
+    expect(reloaded.themeMode, AppThemeMode.dark);
+
+    // Legacy darkMode=true -> dark
+    SharedPreferences.setMockInitialValues({AppState.darkModeKey: true});
+    prefs = await SharedPreferences.getInstance();
+    final migratedDark = AppState(prefs);
+    addTearDown(migratedDark.dispose);
+    await migratedDark.load();
+    expect(migratedDark.themeMode, AppThemeMode.dark);
+
+    // Legacy darkMode=false -> light
+    SharedPreferences.setMockInitialValues({AppState.darkModeKey: false});
+    prefs = await SharedPreferences.getInstance();
+    final migratedLight = AppState(prefs);
+    addTearDown(migratedLight.dispose);
+    await migratedLight.load();
+    expect(migratedLight.themeMode, AppThemeMode.light);
   });
 
-  testWidgets('RenaiApp wires themeMode, Duration.zero theme animation, and Settings toggle', (
+  testWidgets('RenaiApp wires 3-mode theme, precise shockwave trigger, and single haptic', (
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({});
@@ -116,38 +135,62 @@ void main() {
     await tester.pumpAndSettle();
 
     var app = tester.widget<MaterialApp>(find.byType(MaterialApp));
-    expect(app.themeMode, ThemeMode.light);
+    expect(app.themeMode, ThemeMode.system);
     expect(app.themeAnimationDuration, Duration.zero);
 
     await tester.tap(find.text('设置'));
     await tester.pumpAndSettle();
     feedback.clear();
 
-    final darkSwitch = find.byKey(const ValueKey('dark-mode-switch'));
+    final darkSegment = find.byKey(const ValueKey('theme-mode-dark'));
+    final lightSegment = find.byKey(const ValueKey('theme-mode-light'));
+    final systemSegment = find.byKey(const ValueKey('theme-mode-system'));
     await tester.scrollUntilVisible(
-      darkSwitch,
+      darkSegment,
       200,
       scrollable: find.byType(Scrollable).first,
     );
     await tester.pumpAndSettle();
-    await tester.tap(darkSwitch);
-    await tester.pump();
-    await tester.pumpAndSettle();
 
+    // System (effective light) -> Light: effective brightness unchanged -> NO shockwave, 1 haptic.
+    await tester.tap(lightSegment);
+    await tester.pump();
+    expect(find.byKey(const ValueKey('theme-shockwave-overlay')), findsNothing);
+    await tester.pumpAndSettle();
     app = tester.widget<MaterialApp>(find.byType(MaterialApp));
-    expect(state.darkModeEnabled, isTrue);
-    expect(app.themeMode, ThemeMode.dark);
-    expect(prefs.getBool(AppState.darkModeKey), isTrue);
+    expect(state.themeMode, AppThemeMode.light);
+    expect(app.themeMode, ThemeMode.light);
+    expect(prefs.getString(AppState.themeModeKey), 'light');
     expect(feedback, hasLength(1));
 
-    // Switch palette chip cleanly while in dark mode.
+    // Light -> Dark: effective brightness changes -> triggers shockwave + 1 haptic.
+    await tester.tap(darkSegment);
+    await tester.pump();
+    await tester.pumpAndSettle();
+    app = tester.widget<MaterialApp>(find.byType(MaterialApp));
+    expect(state.themeMode, AppThemeMode.dark);
+    expect(app.themeMode, ThemeMode.dark);
+    expect(prefs.getString(AppState.themeModeKey), 'dark');
+    expect(feedback, hasLength(2));
+
+    // Dark -> System (effective light): effective brightness changes -> 1 haptic.
+    await tester.tap(systemSegment);
+    await tester.pumpAndSettle();
+    app = tester.widget<MaterialApp>(find.byType(MaterialApp));
+    expect(state.themeMode, AppThemeMode.system);
+    expect(app.themeMode, ThemeMode.system);
+    expect(feedback, hasLength(3));
+
+    // Switch back to dark and change palette chip cleanly.
+    await tester.tap(darkSegment);
+    await tester.pumpAndSettle();
     final skyChip = find.byKey(const ValueKey('palette-sky'));
     await tester.ensureVisible(skyChip);
     await tester.pumpAndSettle();
     await tester.tap(skyChip);
     await tester.pumpAndSettle();
     expect(state.palette, AppPalette.sky);
-    expect(feedback, hasLength(2));
+    expect(feedback, hasLength(5));
     expect(tester.binding.transientCallbackCount, 0);
   });
 
@@ -233,6 +276,7 @@ void main() {
     Future<void> expectTautBouncing(
       Widget page, {
       bool checkOverscrollCap = false,
+      bool allowsTopPullToRefresh = false,
     }) async {
       await tester.pumpWidget(MaterialApp(home: Scaffold(body: page)));
       final scrollableFinder = find
@@ -261,10 +305,33 @@ void main() {
               .position;
           final overscroll = position.minScrollExtent - position.pixels;
           if (overscroll > maxOverscrollSeen) maxOverscrollSeen = overscroll;
-          expect(overscroll, lessThanOrEqualTo(22.0));
+          expect(
+            overscroll,
+            lessThanOrEqualTo(allowsTopPullToRefresh ? 134.0 : 22.0),
+          );
         }
-        expect(maxOverscrollSeen, greaterThan(0.0));
+        expect(
+          maxOverscrollSeen,
+          greaterThan(allowsTopPullToRefresh ? 64.0 : 0.0),
+        );
         await gesture.up();
+        await tester.pumpAndSettle();
+
+        // Bottom edge must always stay strictly locked <= 20px even on
+        // pull-to-refresh pages.
+        final bottomGesture = await tester.startGesture(
+          tester.getCenter(scrollableFinder),
+        );
+        for (var i = 0; i < 12; i++) {
+          await bottomGesture.moveBy(const Offset(0, -40));
+          await tester.pump();
+          final position = tester
+              .state<ScrollableState>(scrollableFinder)
+              .position;
+          final bottomOverscroll = position.pixels - position.maxScrollExtent;
+          expect(bottomOverscroll, lessThanOrEqualTo(22.0));
+        }
+        await bottomGesture.up();
         await tester.pumpAndSettle();
       }
     }
@@ -272,6 +339,7 @@ void main() {
     await expectTautBouncing(
       TodayScreen(state: state, active: true, onOpen: (_) {}),
       checkOverscrollCap: true,
+      allowsTopPullToRefresh: true,
     );
     await expectTautBouncing(
       CampusScreen(state: state),

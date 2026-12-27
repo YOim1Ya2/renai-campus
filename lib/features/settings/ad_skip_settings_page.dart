@@ -207,167 +207,196 @@ class _PageState extends State<AdSkipSettingsPage>
         appBar: AppBar(title: const Text('开屏跳过')),
         body: SafeArea(
           top: false,
-          child: SingleChildScrollView(
-            physics: const TautBouncingScrollPhysics(
-              parent: AlwaysScrollableScrollPhysics(),
-            ),
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 720),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (error != null)
-                      WarmGroupedCard(
-                        child: Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  error!,
-                                  style: theme.textTheme.bodyMedium?.copyWith(
-                                    color: colors.error,
-                                  ),
-                                ),
-                              ),
-                              TextButton(
-                                onPressed: refresh,
-                                child: const Text('重试'),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    if (info == null && error == null)
-                      WarmGroupedCard(
-                        child: Padding(
-                          padding: const EdgeInsets.all(20),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              DotMatrixLoader(
-                                size: 22,
-                                color: warm ? WarmPaper.ink : colors.primary,
-                              ),
-                              const SizedBox(width: 10),
-                              Text(
-                                '正在读取服务状态…',
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: muted,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    if (info != null) ...[
-                      WarmGroupedCard(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            ListTile(
-                              title: const Text('无障碍服务'),
-                              subtitle: Text(
-                                info.serviceLabel,
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: muted,
-                                ),
-                              ),
-                            ),
-                            if (!info.isReady)
-                              Padding(
-                                padding: const EdgeInsets.fromLTRB(
-                                  16,
-                                  0,
-                                  16,
-                                  14,
-                                ),
-                                child: Wrap(
-                                  spacing: 8,
-                                  runSpacing: 8,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final horizontalPad = ((constraints.maxWidth - 720) / 2).clamp(
+                20.0,
+                double.infinity,
+              );
+              return CustomScrollView(
+                physics: const TautBouncingScrollPhysics(
+                  parent: AlwaysScrollableScrollPhysics(),
+                ),
+                slivers: [
+                  SliverPadding(
+                    padding: EdgeInsets.fromLTRB(
+                      horizontalPad,
+                      16,
+                      horizontalPad,
+                      info != null ? 12 : 16,
+                    ),
+                    sliver: SliverToBoxAdapter(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (error != null)
+                            WarmGroupedCard(
+                              child: Padding(
+                                padding: const EdgeInsets.all(16),
+                                child: Row(
                                   children: [
-                                    FilledButton(
-                                      onPressed: () => openAssistSettings(
-                                        context,
-                                        bridge,
-                                        details: false,
+                                    Expanded(
+                                      child: Text(
+                                        error!,
+                                        style: theme.textTheme.bodyMedium
+                                            ?.copyWith(color: colors.error),
                                       ),
-                                      child: const Text('去开启无障碍'),
                                     ),
-                                    OutlinedButton(
-                                      onPressed: () => openAssistSettings(
-                                        context,
-                                        bridge,
-                                        details: true,
-                                      ),
-                                      child: const Text('打开应用信息'),
+                                    TextButton(
+                                      onPressed: refresh,
+                                      child: const Text('重试'),
                                     ),
                                   ],
                                 ),
                               ),
-                            const WarmCardDivider(indent: 16, endIndent: 16),
-                            WarmGroupRow(
-                              minHeight: 58,
-                              title: Text(
-                                '后台保活（忽略电池优化）',
-                                style: theme.textTheme.bodyLarge?.copyWith(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w500,
-                                  color: ink,
+                            ),
+                          if (info == null && error == null)
+                            WarmGroupedCard(
+                              child: Padding(
+                                padding: const EdgeInsets.all(20),
+                                child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    DotMatrixLoader(
+                                      size: 22,
+                                      color: warm
+                                          ? WarmPaper.ink
+                                          : colors.primary,
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Text(
+                                      '正在读取服务状态…',
+                                      style: theme.textTheme.bodySmall
+                                          ?.copyWith(color: muted),
+                                    ),
+                                  ],
                                 ),
                               ),
-                              trailing: _BatteryStatusPill(
-                                enabled: info.isIgnoringBatteryOptimizations,
+                            ),
+                          if (info != null) ...[
+                            if (error != null) const SizedBox(height: 12),
+                            WarmGroupedCard(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  ListTile(
+                                    title: const Text('无障碍服务'),
+                                    subtitle: Text(
+                                      info.serviceLabel,
+                                      style: theme.textTheme.bodySmall
+                                          ?.copyWith(color: muted),
+                                    ),
+                                  ),
+                                  if (!info.isReady)
+                                    Padding(
+                                      padding: const EdgeInsets.fromLTRB(
+                                        16,
+                                        0,
+                                        16,
+                                        14,
+                                      ),
+                                      child: Wrap(
+                                        spacing: 8,
+                                        runSpacing: 8,
+                                        children: [
+                                          FilledButton(
+                                            onPressed: () => openAssistSettings(
+                                              context,
+                                              bridge,
+                                              details: false,
+                                            ),
+                                            child: const Text('去开启无障碍'),
+                                          ),
+                                          OutlinedButton(
+                                            onPressed: () => openAssistSettings(
+                                              context,
+                                              bridge,
+                                              details: true,
+                                            ),
+                                            child: const Text('打开应用信息'),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  const WarmCardDivider(
+                                    indent: 16,
+                                    endIndent: 16,
+                                  ),
+                                  WarmGroupRow(
+                                    minHeight: 58,
+                                    title: Text(
+                                      '后台保活（忽略电池优化）',
+                                      style: theme.textTheme.bodyLarge
+                                          ?.copyWith(
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.w500,
+                                            color: ink,
+                                          ),
+                                    ),
+                                    trailing: _BatteryStatusPill(
+                                      enabled:
+                                          info.isIgnoringBatteryOptimizations,
+                                    ),
+                                    onTap: _openBatteryOptimization,
+                                  ),
+                                ],
                               ),
-                              onTap: _openBatteryOptimization,
+                            ),
+                            const SizedBox(height: 12),
+                            WarmGroupedCard(
+                              child: WarmGroupRow(
+                                minHeight: 68,
+                                haptic: false,
+                                title: Text(
+                                  '全局开屏跳过',
+                                  style: theme.textTheme.titleMedium?.copyWith(
+                                    fontSize: 15.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: ink,
+                                  ),
+                                ),
+                                subtitle: Text(
+                                  '已自动跳过 ${info.skipCount} 次',
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    fontSize: 12.5,
+                                    color: muted,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                ),
+                                trailing: WarmIosSwitch(
+                                  value: toggleValue,
+                                  onChanged: saving ? null : _toggle,
+                                ),
+                                onTap: saving
+                                    ? null
+                                    : () => _toggle(!toggleValue),
+                              ),
                             ),
                           ],
-                        ),
+                        ],
                       ),
-                      const SizedBox(height: 12),
-                      WarmGroupedCard(
-                        child: WarmGroupRow(
-                          minHeight: 68,
-                          haptic: false,
-                          title: Text(
-                            '全局开屏跳过',
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              fontSize: 15.5,
-                              fontWeight: FontWeight.w600,
-                              color: ink,
-                            ),
-                          ),
-                          subtitle: Text(
-                            '已自动跳过 ${info.skipCount} 次',
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              fontSize: 12.5,
-                              color: muted,
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
-                              ],
-                            ),
-                          ),
-                          trailing: WarmIosSwitch(
-                            value: toggleValue,
-                            onChanged: saving ? null : _toggle,
-                          ),
-                          onTap: saving ? null : () => _toggle(!toggleValue),
-                        ),
+                    ),
+                  ),
+                  if (info != null)
+                    SliverPadding(
+                      padding: EdgeInsets.fromLTRB(
+                        horizontalPad,
+                        0,
+                        horizontalPad,
+                        16,
                       ),
-                      const SizedBox(height: 12),
-                      _AppList(
+                      sliver: _AppList(
                         bridge: bridge,
                         initial: info.whitelistPackages,
                         onSaving: _listSaving,
                         enabled: pending == null,
                       ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
+                    ),
+                ],
+              );
+            },
           ),
         ),
       ),
@@ -530,107 +559,137 @@ class _AppsState extends State<_AppList> {
       ...visible.where((a) => _checked(a.packageName)),
       ...visible.where((a) => !_checked(a.packageName)),
     ];
-    return PopScope(
-      canPop: !_writing,
-      child: WarmGroupedCard(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const ListTile(title: Text('不跳过的应用')),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-              child: TextField(
-                decoration: InputDecoration(
-                  isDense: true,
-                  filled: true,
-                  fillColor: searchFill,
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 12,
-                  ),
-                  prefixIcon: Icon(Icons.search, size: 20, color: muted),
-                  hintText: '搜索名称或包名',
-                  border: searchBorder,
-                  enabledBorder: searchBorder,
-                  focusedBorder: searchBorder,
+    final hasRows =
+        _error == null && apps != null && apps.isNotEmpty && sorted.isNotEmpty;
+
+    final headerSliver = SliverToBoxAdapter(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const ListTile(title: Text('不跳过的应用')),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            child: TextField(
+              decoration: InputDecoration(
+                isDense: true,
+                filled: true,
+                fillColor: searchFill,
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
                 ),
-                onChanged: (value) =>
-                    setState(() => _query = value.trim().toLowerCase()),
+                prefixIcon: Icon(Icons.search, size: 20, color: muted),
+                hintText: '搜索名称或包名',
+                border: searchBorder,
+                enabledBorder: searchBorder,
+                focusedBorder: searchBorder,
               ),
+              onChanged: (value) =>
+                  setState(() => _query = value.trim().toLowerCase()),
             ),
-            if (_error != null || apps != null && apps.isEmpty)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Flexible(
-                      child: Text(
-                        _error ?? '暂无应用',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: muted,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    TextButton(
-                      onPressed: () {
-                        setState(() {
-                          _error = null;
-                          _apps = null;
-                        });
-                        _load();
-                      },
-                      child: const Text('重试'),
-                    ),
-                  ],
-                ),
-              )
-            else if (apps == null)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    DotMatrixLoader(
-                      size: 22,
-                      color: warm ? WarmPaper.ink : colors.primary,
-                    ),
-                    const SizedBox(width: 10),
-                    Text(
-                      '正在加载应用列表…',
+          ),
+          if (_error != null || (apps != null && apps.isEmpty))
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Flexible(
+                    child: Text(
+                      _error ?? '暂无应用',
                       style: theme.textTheme.bodySmall?.copyWith(color: muted),
                     ),
-                  ],
-                ),
-              )
-            else if (sorted.isEmpty)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
-                child: Center(
-                  child: Text(
-                    '未找到应用',
+                  ),
+                  const SizedBox(width: 8),
+                  TextButton(
+                    onPressed: () {
+                      setState(() {
+                        _error = null;
+                        _apps = null;
+                      });
+                      _load();
+                    },
+                    child: const Text('重试'),
+                  ),
+                ],
+              ),
+            )
+          else if (apps == null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  DotMatrixLoader(
+                    size: 22,
+                    color: warm ? WarmPaper.ink : colors.primary,
+                  ),
+                  const SizedBox(width: 10),
+                  Text(
+                    '正在加载应用列表…',
                     style: theme.textTheme.bodySmall?.copyWith(color: muted),
                   ),
+                ],
+              ),
+            )
+          else if (sorted.isEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+              child: Center(
+                child: Text(
+                  '未找到应用',
+                  style: theme.textTheme.bodySmall?.copyWith(color: muted),
                 ),
-              )
-            else
-              for (var i = 0; i < sorted.length; i++) ...[
-                if (i > 0) const WarmCardDivider(indent: 16, endIndent: 16),
-                CheckboxListTile(
-                  key: ValueKey(sorted[i].packageName),
-                  title: Text(sorted[i].appName),
-                  subtitle: Text(
-                    sorted[i].packageName,
-                    style: theme.textTheme.bodySmall?.copyWith(color: muted),
-                  ),
-                  value: _checked(sorted[i].packageName),
-                  onChanged: widget.enabled
-                      ? (value) => _change(sorted[i].packageName, value!)
-                      : null,
+              ),
+            ),
+        ],
+      ),
+    );
+
+    return PopScope(
+      canPop: !_writing,
+      child: DecoratedSliver(
+        decoration: WarmGroupedCard.backgroundDecoration(context),
+        sliver: DecoratedSliver(
+          position: DecorationPosition.foreground,
+          decoration: WarmGroupedCard.foregroundDecoration(context),
+          sliver: SliverMainAxisGroup(
+            slivers: [
+              headerSliver,
+              if (hasRows)
+                SliverList.builder(
+                  itemCount: sorted.length,
+                  itemBuilder: (context, i) {
+                    final app = sorted[i];
+                    return Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (i > 0)
+                          const WarmCardDivider(indent: 16, endIndent: 16),
+                        Material(
+                          type: MaterialType.transparency,
+                          child: CheckboxListTile(
+                            key: ValueKey(app.packageName),
+                            title: Text(app.appName),
+                            subtitle: Text(
+                              app.packageName,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: muted,
+                              ),
+                            ),
+                            value: _checked(app.packageName),
+                            onChanged: widget.enabled
+                                ? (value) => _change(app.packageName, value!)
+                                : null,
+                          ),
+                        ),
+                      ],
+                    );
+                  },
                 ),
-              ],
-          ],
+            ],
+          ),
         ),
       ),
     );

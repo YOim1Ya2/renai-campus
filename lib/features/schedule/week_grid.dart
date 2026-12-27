@@ -42,6 +42,44 @@ int? _minutesOfDay(String hhmm) {
   return h * 60 + m;
 }
 
+/// Computes the vertical pixel offset for the current-time indicator line
+/// inside the timetable grid, or `null` when [now] falls outside the daily
+/// schedule slot bounds.
+@visibleForTesting
+double? timetableCurrentTimeY(
+  List<ScheduleSlot> slots,
+  DateTime now,
+  int rows,
+) {
+  final parsed = <({int section, int start, int end})>[];
+  for (var n = 1; n <= rows; n++) {
+    final range = ScheduleSlot.rangeFor(slots, [n]);
+    final parts = range.split('-');
+    if (parts.length != 2) continue;
+    final start = _minutesOfDay(parts.first.trim());
+    final end = _minutesOfDay(parts.last.trim());
+    if (start == null || end == null || start >= end) continue;
+    parsed.add((section: n, start: start, end: end));
+  }
+  if (parsed.isEmpty) return null;
+  final current = now.hour * 60 + now.minute + now.second / 60.0;
+  if (current < parsed.first.start || current > parsed.last.end) return null;
+
+  for (var i = 0; i < parsed.length; i++) {
+    final slot = parsed[i];
+    if (current >= slot.start && current <= slot.end) {
+      final fraction = (current - slot.start) / (slot.end - slot.start);
+      return ((slot.section - 1) + fraction) * CourseBlock.rowHeight;
+    }
+    if (i + 1 < parsed.length &&
+        current > slot.end &&
+        current < parsed[i + 1].start) {
+      return slot.section * CourseBlock.rowHeight;
+    }
+  }
+  return null;
+}
+
 class _WeekHeader extends StatelessWidget {
   const _WeekHeader({
     required this.dates,
@@ -292,7 +330,10 @@ class _WeekGrid extends StatelessWidget {
     required this.bottom,
     required this.todayIndex,
     required this.now,
+    required this.busy,
+    required this.onRefresh,
     required this.onCourse,
+    required this.onAddAt,
   });
 
   final List<Course> courses;
@@ -300,13 +341,29 @@ class _WeekGrid extends StatelessWidget {
   final double bottom;
   final int? todayIndex;
   final DateTime now;
+  final bool busy;
+  final Future<void> Function() onRefresh;
   final ValueChanged<Course> onCourse;
+  final void Function(int day, int section) onAddAt;
+
+  Color _currentTimeColor(BuildContext context, _TtColors tc) {
+    final colors = Theme.of(context).colorScheme;
+    final neutral = HSLColor.fromColor(colors.primary).saturation < 0.15;
+    if (neutral) {
+      return tc.dark ? const Color(0xFFF08A66) : const Color(0xFFC85A32);
+    }
+    return colors.primary;
+  }
 
   @override
   Widget build(BuildContext context) {
     final tc = _TtColors.of(context);
     final blocks = CourseBlock.layout(courses);
     final rows = blocks.any((block) => block.end > 10) ? 12 : 10;
+    final timeY = todayIndex != null
+        ? timetableCurrentTimeY(slots, now, rows)
+        : null;
+    final timeColor = _currentTimeColor(context, tc);
     return LayoutBuilder(
       key: const ValueKey('schedule-grid'),
       builder: (context, bounds) {
@@ -314,86 +371,177 @@ class _WeekGrid extends StatelessWidget {
         return WarmScrollEdgeFade(
           top: false,
           bottom: true,
-          bottomHeight: math.max(28.0, MediaQuery.paddingOf(context).bottom + 12.0),
+          bottomHeight: math.max(
+            28.0,
+            MediaQuery.paddingOf(context).bottom + 12.0,
+          ),
           color: tc.paper,
-          child: SingleChildScrollView(
-            primary: false,
-            physics: const TautBouncingScrollPhysics(
-              parent: AlwaysScrollableScrollPhysics(),
-            ),
-            padding: EdgeInsets.only(bottom: bottom),
-          child: SizedBox(
-            height: rows * CourseBlock.rowHeight,
-            child: CustomPaint(
-              painter: _GridLines(
-                rows: rows,
-                todayIndex: todayIndex,
-                dark: tc.dark,
-                todayColor: tc.todayCol,
-              ),
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  Positioned(
-                    left: 0,
-                    top: 0,
-                    width: _axisWidth,
-                    child: Column(
-                      children: [
-                        for (var n = 1; n <= rows; n++)
-                          _Period(
-                            number: n,
-                            range: ScheduleSlot.rangeFor(slots, [n]),
-                          ),
-                      ],
-                    ),
+          child: WarmPullToRefresh(
+            topOffset: 8,
+            busy: busy,
+            onRefresh: onRefresh,
+            child: SingleChildScrollView(
+              primary: false,
+              physics: const TautBouncingScrollPhysics.pullToRefresh(),
+              padding: EdgeInsets.only(bottom: bottom),
+              child: SizedBox(
+                height: rows * CourseBlock.rowHeight,
+                child: CustomPaint(
+                  painter: _GridLines(
+                    rows: rows,
+                    todayIndex: todayIndex,
+                    dark: tc.dark,
+                    todayColor: tc.todayCol,
                   ),
-                  for (final block in blocks)
-                    Positioned(
-                      left:
-                          _axisWidth +
-                          (block.course.day - 1 + block.lane / block.lanes) *
-                              dayWidth +
-                          CourseBlock.gap,
-                      width: math.max(
-                        0,
-                        dayWidth / block.lanes - 2 * CourseBlock.gap,
-                      ),
-                      top: block.top,
-                      height: block.height,
-                      child: _CourseTile(
-                        block: block,
-                        ongoing: _isCourseOngoing(
-                          block.course,
-                          slots,
-                          now,
-                          todayIndex,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      Positioned.fill(
+                        left: _axisWidth,
+                        child: GestureDetector(
+                          key: const ValueKey('schedule-blank-grid'),
+                          behavior: HitTestBehavior.translucent,
+                          onLongPressStart: (details) {
+                            final local = details.localPosition;
+                            if (local.dx < 0 || local.dy < 0 || dayWidth <= 0) {
+                              return;
+                            }
+                            final day = (local.dx / dayWidth).floor() + 1;
+                            final section =
+                                (local.dy / CourseBlock.rowHeight).floor() + 1;
+                            if (day < 1 ||
+                                day > 7 ||
+                                section < 1 ||
+                                section > rows) {
+                              return;
+                            }
+                            final occupied = blocks.any(
+                              (b) =>
+                                  b.course.day == day &&
+                                  section >= b.start &&
+                                  section <= b.end,
+                            );
+                            if (occupied) return;
+                            PaperHaptics.tap();
+                            onAddAt(day, section);
+                          },
                         ),
-                        onTap: () => onCourse(block.course),
                       ),
-                    ),
-                  if (blocks.isEmpty)
-                    Center(
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(color: tc.paper),
-                        child: Padding(
-                          padding: const EdgeInsets.all(12),
-                          child: Text(
-                            '本周无排课',
-                            style: TextStyle(color: tc.muted, fontSize: 14),
+                      Positioned(
+                        left: 0,
+                        top: 0,
+                        width: _axisWidth,
+                        child: Column(
+                          children: [
+                            for (var n = 1; n <= rows; n++)
+                              _Period(
+                                number: n,
+                                range: ScheduleSlot.rangeFor(slots, [n]),
+                              ),
+                          ],
+                        ),
+                      ),
+                      if (todayIndex != null &&
+                          todayIndex! >= 0 &&
+                          todayIndex! < 7 &&
+                          timeY != null)
+                        Positioned(
+                          key: const ValueKey('schedule-current-time-line'),
+                          left: _axisWidth + todayIndex! * dayWidth,
+                          top: timeY - 3,
+                          width: dayWidth,
+                          height: 6,
+                          child: IgnorePointer(
+                            child: CustomPaint(
+                              painter: _CurrentTimeLinePainter(
+                                color: timeColor,
+                                dark: tc.dark,
+                              ),
+                            ),
                           ),
                         ),
-                      ),
-                    ),
-                ],
+                      for (final block in blocks)
+                        Positioned(
+                          left:
+                              _axisWidth +
+                              (block.course.day - 1 + block.lane / block.lanes) *
+                                  dayWidth +
+                              CourseBlock.gap,
+                          width: math.max(
+                            0,
+                            dayWidth / block.lanes - 2 * CourseBlock.gap,
+                          ),
+                          top: block.top,
+                          height: block.height,
+                          child: _CourseTile(
+                            block: block,
+                            ongoing: _isCourseOngoing(
+                              block.course,
+                              slots,
+                              now,
+                              todayIndex,
+                            ),
+                            onTap: () => onCourse(block.course),
+                          ),
+                        ),
+                      if (blocks.isEmpty)
+                        IgnorePointer(
+                          child: Center(
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(color: tc.paper),
+                              child: Padding(
+                                padding: const EdgeInsets.all(12),
+                                child: Text(
+                                  '本周无排课',
+                                  style: TextStyle(
+                                    color: tc.muted,
+                                    fontSize: 14,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
               ),
             ),
           ),
-        ),
         );
       },
     );
   }
+}
+
+class _CurrentTimeLinePainter extends CustomPainter {
+  const _CurrentTimeLinePainter({required this.color, required this.dark});
+
+  final Color color;
+  final bool dark;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final cy = size.height / 2;
+    const dotRadius = 2.5;
+    final linePaint = Paint()
+      ..strokeWidth = 1.0
+      ..color = color.withValues(alpha: dark ? 0.78 : 0.72);
+    canvas.drawLine(
+      Offset(dotRadius, cy),
+      Offset(size.width, cy),
+      linePaint,
+    );
+    canvas.drawCircle(
+      Offset(dotRadius, cy),
+      dotRadius,
+      Paint()..color = color,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_CurrentTimeLinePainter oldDelegate) =>
+      oldDelegate.color != color || oldDelegate.dark != dark;
 }
 
 class _Period extends StatelessWidget {

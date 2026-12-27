@@ -9,6 +9,7 @@ import 'actions.dart';
 import 'dot_matrix_loader.dart';
 import 'paper_haptics.dart';
 import 'paper_pressable.dart';
+import 'reduced_glass.dart';
 
 part 'today_card.dart';
 
@@ -104,6 +105,7 @@ class GlassRefreshButton extends StatelessWidget {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final warm = isWarmToday(context);
     final reduced = MediaQuery.disableAnimationsOf(context);
+    final reducedGlass = ReducedGlassScope.of(context);
     final iconColor = warm ? WarmPaper.ink : colors.onSurface;
     final glassGradient = LinearGradient(
       begin: Alignment.topCenter,
@@ -111,6 +113,47 @@ class GlassRefreshButton extends StatelessWidget {
       colors: dark
           ? const [Color(0x70262624), Color(0x521E1E1C)]
           : const [Color(0xB0FCFBF8), Color(0x80FCFBF8)],
+    );
+
+    final innerCircle = CustomPaint(
+      foregroundPainter: _GlassCircleRimPainter(dark: dark),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: reducedGlass
+              ? (dark ? const Color(0xEB222220) : const Color(0xF2FCFBF8))
+              : null,
+          gradient: reducedGlass ? null : glassGradient,
+        ),
+        child: Center(
+          child: AnimatedSwitcher(
+            duration: reduced
+                ? Duration.zero
+                : const Duration(milliseconds: 220),
+            switchInCurve: Curves.easeOutBack,
+            switchOutCurve: Curves.easeInCubic,
+            transitionBuilder: (child, animation) => FadeTransition(
+              opacity: animation,
+              child: ScaleTransition(
+                scale: Tween<double>(begin: 0.72, end: 1.0).animate(animation),
+                child: child,
+              ),
+            ),
+            child: busy
+                ? DotMatrixLoader(
+                    key: const ValueKey('refresh-loader'),
+                    size: 16,
+                    color: iconColor,
+                  )
+                : Icon(
+                    Icons.refresh_rounded,
+                    key: const ValueKey('refresh-icon'),
+                    size: 20,
+                    color: iconColor,
+                  ),
+          ),
+        ),
+      ),
     );
 
     final circle = SizedBox.square(
@@ -127,47 +170,12 @@ class GlassRefreshButton extends StatelessWidget {
             ),
           ),
           ClipOval(
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-              child: CustomPaint(
-                foregroundPainter: _GlassCircleRimPainter(dark: dark),
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: glassGradient,
+            child: reducedGlass
+                ? innerCircle
+                : BackdropFilter(
+                    filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+                    child: innerCircle,
                   ),
-                  child: Center(
-                    child: AnimatedSwitcher(
-                      duration: reduced
-                          ? Duration.zero
-                          : const Duration(milliseconds: 220),
-                      switchInCurve: Curves.easeOutBack,
-                      switchOutCurve: Curves.easeInCubic,
-                      transitionBuilder: (child, animation) => FadeTransition(
-                        opacity: animation,
-                        child: ScaleTransition(
-                          scale: Tween<double>(begin: 0.72, end: 1.0)
-                              .animate(animation),
-                          child: child,
-                        ),
-                      ),
-                      child: busy
-                          ? DotMatrixLoader(
-                              key: const ValueKey('refresh-loader'),
-                              size: 16,
-                              color: iconColor,
-                            )
-                          : Icon(
-                              Icons.refresh_rounded,
-                              key: const ValueKey('refresh-icon'),
-                              size: 20,
-                              color: iconColor,
-                            ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
           ),
         ],
       ),

@@ -404,12 +404,15 @@ class _ExamCountdownFanOverlayState extends State<ExamCountdownFanOverlay>
                           _backdropCtrl.value,
                         );
                         final double sigma = 8.0 * t;
+                        final reducedGlass = ReducedGlassScope.of(context);
                         final scrim = ColoredBox(
                           color: dark
                               ? Color.fromRGBO(0, 0, 0, 0.56 * t)
                               : Color.fromRGBO(24, 22, 19, 0.34 * t),
                         );
-                        if (sigma <= 0.01 || _reduced) return scrim;
+                        if (sigma <= 0.01 || _reduced || reducedGlass) {
+                          return scrim;
+                        }
                         return BackdropFilter(
                           filter: ImageFilter.blur(
                             sigmaX: sigma,
@@ -791,27 +794,32 @@ class _DotMatrixGlassCard extends StatelessWidget {
               ),
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(36),
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 26, sigmaY: 26),
-                  child: Container(
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(36),
-                      color: cardBg,
-                      border: Border.all(
-                        color: borderColor,
-                        width: dark ? 0.8 : 1.0,
-                      ),
-                    ),
-                    child: Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        // 顶部柔和内高光
-                        Positioned(
-                          top: 0,
-                          left: 24,
-                          right: 24,
-                          child: Container(height: 1.0, color: rimColor),
+                child: Builder(
+                  builder: (context) {
+                    final reducedGlass = ReducedGlassScope.of(context);
+                    final body = Container(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(36),
+                        color: reducedGlass
+                            ? (dark
+                                  ? const Color(0xF51F1F1D)
+                                  : const Color(0xF5FCFBF8))
+                            : cardBg,
+                        border: Border.all(
+                          color: borderColor,
+                          width: dark ? 0.8 : 1.0,
                         ),
+                      ),
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          // 顶部柔和内高光
+                          Positioned(
+                            top: 0,
+                            left: 24,
+                            right: 24,
+                            child: Container(height: 1.0, color: rimColor),
+                          ),
 
                         // 居中两位 5×7 点阵 + 「天」字 + 极轻提示
                         Column(
@@ -930,7 +938,13 @@ class _DotMatrixGlassCard extends StatelessWidget {
                         ),
                       ],
                     ),
-                  ),
+                    );
+                    if (reducedGlass) return body;
+                    return BackdropFilter(
+                      filter: ImageFilter.blur(sigmaX: 26, sigmaY: 26),
+                      child: body,
+                    );
+                  },
                 ),
               ),
             ),
@@ -981,49 +995,60 @@ class _ViewAllExamsPill extends StatelessWidget {
       ),
       child: ClipPath(
         clipper: const ShapeBorderClipper(shape: StadiumBorder()),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-          child: Material(
-            type: MaterialType.transparency,
-            child: InkWell(
-              customBorder: const StadiumBorder(),
-              onTap: onTap,
-              child: DecoratedBox(
-                decoration: ShapeDecoration(
-                  color: fill,
-                  shape: StadiumBorder(
-                    side: BorderSide(color: border, width: 0.8),
+        child: Builder(
+          builder: (context) {
+            final reducedGlass = ReducedGlassScope.of(context);
+            final inner = Material(
+              type: MaterialType.transparency,
+              child: InkWell(
+                customBorder: const StadiumBorder(),
+                onTap: onTap,
+                child: DecoratedBox(
+                  decoration: ShapeDecoration(
+                    color: reducedGlass
+                        ? (dark
+                              ? const Color(0xEE222220)
+                              : const Color(0xF2FCFBF8))
+                        : fill,
+                    shape: StadiumBorder(
+                      side: BorderSide(color: border, width: 0.8),
+                    ),
                   ),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 18,
-                    vertical: 10,
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        '查看全部考试',
-                        style: TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w600,
-                          color: fg,
-                          letterSpacing: 0.1,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 18,
+                      vertical: 10,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '查看全部考试',
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                            color: fg,
+                            letterSpacing: 0.1,
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 4),
-                      Icon(
-                        Icons.chevron_right_rounded,
-                        size: 16,
-                        color: fg.withValues(alpha: 0.72),
-                      ),
-                    ],
+                        const SizedBox(width: 4),
+                        Icon(
+                          Icons.chevron_right_rounded,
+                          size: 16,
+                          color: fg.withValues(alpha: 0.72),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
-          ),
+            );
+            if (reducedGlass) return inner;
+            return BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+              child: inner,
+            );
+          },
         ),
       ),
     );

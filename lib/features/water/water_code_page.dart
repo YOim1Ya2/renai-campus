@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 
 import '../../core/platform/assist_bridge.dart';
 import '../../core/platform/external_app_launcher.dart';
+import '../../core/ui/reduced_glass.dart';
 import '../../core/ui/warm_glass_sheet.dart';
 import 'water_code.dart';
 
@@ -218,10 +219,25 @@ Widget _glass(
   bool dark = false,
 }) {
   final wc = _WaterColors.of(context);
+  final reducedGlass = ReducedGlassScope.of(context);
   final radius = BorderRadius.circular(20);
   final isToast = dark;
-  final bg = isToast ? wc.toastBg : wc.glassBg;
+  final bg = reducedGlass
+      ? (isToast
+            ? const Color(0xF01C1C1A)
+            : (wc.dark ? const Color(0xEE222220) : const Color(0xF2FCFBF8)))
+      : (isToast ? wc.toastBg : wc.glassBg);
   final border = isToast ? wc.toastBorder : wc.glassBorder;
+  final inner = DecoratedBox(
+    decoration: ShapeDecoration(
+      color: bg,
+      shape: RoundedSuperellipseBorder(
+        borderRadius: radius,
+        side: BorderSide(color: border, width: 0.8),
+      ),
+    ),
+    child: child,
+  );
   return DecoratedBox(
     decoration: ShapeDecoration(
       shape: RoundedSuperellipseBorder(borderRadius: radius),
@@ -237,19 +253,12 @@ Widget _glass(
       clipper: ShapeBorderClipper(
         shape: RoundedSuperellipseBorder(borderRadius: radius),
       ),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-        child: DecoratedBox(
-          decoration: ShapeDecoration(
-            color: bg,
-            shape: RoundedSuperellipseBorder(
-              borderRadius: radius,
-              side: BorderSide(color: border, width: 0.8),
+      child: reducedGlass
+          ? inner
+          : BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+              child: inner,
             ),
-          ),
-          child: child,
-        ),
-      ),
     ),
   );
 }

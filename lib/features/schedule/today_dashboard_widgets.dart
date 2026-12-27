@@ -1,5 +1,182 @@
 part of 'today_screen.dart';
 
+class _TodayCourseEntry {
+  const _TodayCourseEntry({
+    required this.course,
+    required this.timeRange,
+    required this.sortKey,
+    required this.ongoing,
+  });
+
+  final Course course;
+  final String timeRange;
+  final String sortKey;
+  final bool ongoing;
+}
+
+List<_TodayCourseEntry> _todayCourseEntries(AppState state, DateTime now) {
+  final lessons = state.lessonsOn(now);
+  if (lessons == null || lessons.isEmpty) return const [];
+  final clock = '${_twoDigits(now.hour)}:${_twoDigits(now.minute)}';
+  final entries = <_TodayCourseEntry>[];
+  for (final course in lessons) {
+    final timeRange = state.timeRangeFor(course);
+    final range = timeRange.split('-');
+    final valid = range.length == 2 && range.first.compareTo(range.last) < 0;
+    if (valid && range.last.compareTo(clock) <= 0) continue;
+    final ongoing =
+        valid &&
+        range.first.compareTo(clock) <= 0 &&
+        range.last.compareTo(clock) > 0;
+    entries.add(
+      _TodayCourseEntry(
+        course: course,
+        timeRange: timeRange,
+        sortKey: valid ? range.first : '99:99',
+        ongoing: ongoing,
+      ),
+    );
+  }
+  entries.sort((a, b) {
+    final byTime = a.sortKey.compareTo(b.sortKey);
+    if (byTime != 0) return byTime;
+    final bySection = a.course.startSection.compareTo(b.course.startSection);
+    if (bySection != 0) return bySection;
+    return a.course.name.compareTo(b.course.name);
+  });
+  return entries;
+}
+
+class _TodayCoursesCard extends StatelessWidget {
+  const _TodayCoursesCard({
+    required this.entries,
+    required this.onOpenTimetable,
+  });
+
+  final List<_TodayCourseEntry> entries;
+  final VoidCallback onOpenTimetable;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final dark = colors.brightness == Brightness.dark;
+    final warm = isWarmToday(context);
+    final ink = warm ? WarmPaper.ink : colors.onSurface;
+    final secondary = warm ? WarmPaper.inkSecondary : colors.onSurfaceVariant;
+    final muted = warm ? WarmPaper.inkMuted : colors.onSurfaceVariant;
+    final ongoingDotColor = dark ? const Color(0xFF4ADE80) : WarmPaper.lesson;
+
+    return WarmGroupedCard(
+      key: const ValueKey('today-courses-card'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 11, 14, 4),
+            child: Text(
+              '今日课程',
+              style: theme.textTheme.labelMedium?.copyWith(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: muted,
+              ),
+            ),
+          ),
+          for (var i = 0; i < entries.length; i++) ...[
+            if (i > 0) const WarmCardDivider(indent: 14, endIndent: 14),
+            _buildRow(
+              theme: theme,
+              entry: entries[i],
+              ink: ink,
+              secondary: secondary,
+              muted: muted,
+              ongoingDotColor: ongoingDotColor,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRow({
+    required ThemeData theme,
+    required _TodayCourseEntry entry,
+    required Color ink,
+    required Color secondary,
+    required Color muted,
+    required Color ongoingDotColor,
+  }) {
+    final course = entry.course;
+    final room = course.room.trim();
+    final meta = [
+      if (entry.timeRange.isNotEmpty) entry.timeRange,
+      if (room.isNotEmpty) room,
+    ].join(' · ');
+
+    return WarmGroupRow(
+      minHeight: 48,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      onTap: onOpenTimetable,
+      title: Row(
+        children: [
+          if (entry.ongoing) ...[
+            Container(
+              key: const ValueKey('today-course-ongoing-dot'),
+              width: 6,
+              height: 6,
+              decoration: BoxDecoration(
+                color: ongoingDotColor,
+                shape: BoxShape.circle,
+              ),
+            ),
+            const SizedBox(width: 6),
+          ],
+          Expanded(
+            child: Text(
+              course.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontSize: 14.5,
+                fontWeight: FontWeight.w600,
+                height: 1.25,
+                color: ink,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            course.periodLabel,
+            style: theme.textTheme.bodySmall?.copyWith(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w500,
+              color: muted,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+      ),
+      subtitle: meta.isEmpty
+          ? null
+          : Text(
+              meta,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodySmall?.copyWith(
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+                height: 1.25,
+                color: secondary,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+      trailing: const WarmChevron(),
+    );
+  }
+}
+
 String _twoDigits(int value) => value.toString().padLeft(2, '0');
 
 String _nextLessonHint(AppState state, DateTime now) {

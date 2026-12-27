@@ -319,7 +319,7 @@ class SettingsScreen extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        _DarkModeRow(state: state),
+                        _ThemeModeSection(state: state),
                         const WarmCardDivider(indent: 16, endIndent: 16),
                         _PaletteMatrix(state: state),
                         const WarmCardDivider(indent: 16, endIndent: 16),
@@ -340,6 +340,28 @@ class SettingsScreen extends StatelessWidget {
                               _HapticStrengthControl(state: state),
                             ],
                           ),
+                        ),
+                        const WarmCardDivider(indent: 16, endIndent: 16),
+                        WarmGroupRow(
+                          key: const ValueKey('reduce-glass-switch'),
+                          minHeight: 64,
+                          haptic: false,
+                          title: Text('减弱玻璃透明效果', style: rowTitleStyle),
+                          subtitle: Text(
+                            '关闭实时毛玻璃与折射，提升流畅度与续航',
+                            style: rowSubtitleStyle,
+                          ),
+                          trailing: WarmIosSwitch(
+                            value: state.reduceGlass,
+                            onChanged: (value) {
+                              PaperHaptics.tick();
+                              state.setReduceGlass(value);
+                            },
+                          ),
+                          onTap: () {
+                            PaperHaptics.tick();
+                            state.setReduceGlass(!state.reduceGlass);
+                          },
                         ),
                       ],
                     ),
@@ -767,33 +789,57 @@ class _SessionCard extends StatelessWidget {
   }
 }
 
-class _DarkModeRow extends StatefulWidget {
-  const _DarkModeRow({required this.state});
+class _ThemeModeSection extends StatefulWidget {
+  const _ThemeModeSection({required this.state});
   final AppState state;
 
   @override
-  State<_DarkModeRow> createState() => _DarkModeRowState();
+  State<_ThemeModeSection> createState() => _ThemeModeSectionState();
 }
 
-class _DarkModeRowState extends State<_DarkModeRow> {
-  final GlobalKey _switchKey = GlobalKey();
+class _ThemeModeSectionState extends State<_ThemeModeSection> {
+  final GlobalKey _controlKey = GlobalKey();
 
-  void _triggerDarkMode(BuildContext context, bool value) {
-    final switchBox =
-        _switchKey.currentContext?.findRenderObject() as RenderBox?;
-    final origin = switchBox != null && switchBox.hasSize
-        ? switchBox.localToGlobal(switchBox.size.center(Offset.zero))
-        : Offset.zero;
-    final host = ThemeShockwaveHost.maybeOf(context);
-    if (host != null) {
-      host.trigger(
-        origin,
-        () => widget.state.setDarkMode(value),
-        toDark: value,
-      );
+  bool _effectiveDark(AppThemeMode mode, bool platformDark) => switch (mode) {
+    AppThemeMode.system => platformDark,
+    AppThemeMode.light => false,
+    AppThemeMode.dark => true,
+  };
+
+  Offset _segmentOrigin(AppThemeMode next) {
+    final box = _controlKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize) return Offset.zero;
+    final idx = AppThemeMode.values.indexOf(next);
+    final segWidth = (box.size.width - 6) / AppThemeMode.values.length;
+    return box.localToGlobal(
+      Offset(3 + segWidth * (idx + 0.5), box.size.height / 2),
+    );
+  }
+
+  void _selectThemeMode(BuildContext context, AppThemeMode next) {
+    final current = widget.state.themeMode;
+    if (current == next) return;
+    final platformDark =
+        MediaQuery.platformBrightnessOf(context) == Brightness.dark;
+    final wasDark = _effectiveDark(current, platformDark);
+    final willBeDark = _effectiveDark(next, platformDark);
+
+    if (wasDark != willBeDark) {
+      final origin = _segmentOrigin(next);
+      final host = ThemeShockwaveHost.maybeOf(context);
+      if (host != null) {
+        host.trigger(
+          origin,
+          () => widget.state.setThemeMode(next),
+          toDark: willBeDark,
+        );
+      } else {
+        PaperHaptics.confirm();
+        widget.state.setThemeMode(next);
+      }
     } else {
-      PaperHaptics.confirm();
-      widget.state.setDarkMode(value);
+      PaperHaptics.tick();
+      widget.state.setThemeMode(next);
     }
   }
 
@@ -801,39 +847,41 @@ class _DarkModeRowState extends State<_DarkModeRow> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final dark = colors.brightness == Brightness.dark;
     final warm = isWarmToday(context);
+    final ink = warm ? WarmPaper.ink : colors.onSurface;
 
-    return WarmGroupRow(
-      key: const ValueKey('dark-mode-switch'),
-      minHeight: 64,
-      haptic: false,
-      leading: WarmIconBadge(
-        icon: widget.state.darkModeEnabled
-            ? Icons.dark_mode_rounded
-            : Icons.light_mode_rounded,
-        background: dark
-            ? const Color(0xFF282336)
-            : (warm ? const Color(0xFFF4EDE0) : colors.primaryContainer),
-        foreground: dark
-            ? const Color(0xFFC3A6FF)
-            : (warm ? const Color(0xFF9A6B26) : colors.onPrimaryContainer),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 13, 16, 15),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            '深色模式',
+            style: theme.textTheme.titleSmall?.copyWith(
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+              color: ink,
+            ),
+          ),
+          const SizedBox(height: 10),
+          KeyedSubtree(
+            key: const ValueKey('theme-mode-control'),
+            child: WarmSegmentedControl<AppThemeMode>(
+              key: _controlKey,
+              value: widget.state.themeMode,
+              options: [
+                for (final mode in AppThemeMode.values)
+                  WarmSegmentOption(
+                    value: mode,
+                    label: mode.label,
+                    key: ValueKey('theme-mode-${mode.name}'),
+                  ),
+              ],
+              onChanged: (next) => _selectThemeMode(context, next),
+            ),
+          ),
+        ],
       ),
-      title: Text(
-        '深色模式',
-        style: theme.textTheme.titleMedium?.copyWith(
-          fontSize: 15.5,
-          fontWeight: FontWeight.w600,
-          height: 1.25,
-          color: warm ? WarmPaper.ink : colors.onSurface,
-        ),
-      ),
-      trailing: WarmIosSwitch(
-        key: _switchKey,
-        value: widget.state.darkModeEnabled,
-        onChanged: (value) => _triggerDarkMode(context, value),
-      ),
-      onTap: () => _triggerDarkMode(context, !widget.state.darkModeEnabled),
     );
   }
 }
@@ -905,7 +953,7 @@ class _PaletteTile extends StatelessWidget {
     final dark = colors.brightness == Brightness.dark;
     final warm = isWarmToday(context);
     final selected = state.palette == palette;
-    final tone = state.darkModeEnabled ? palette.dark : palette.light;
+    final tone = dark ? palette.dark : palette.light;
     final isNeutral =
         palette == AppPalette.warmPaper || palette == AppPalette.mono;
 
@@ -969,7 +1017,7 @@ class _PaletteTile extends StatelessWidget {
               host.trigger(
                 origin,
                 () => state.setPalette(palette),
-                toDark: state.darkModeEnabled,
+                toDark: dark,
               );
             } else {
               PaperHaptics.confirm();
@@ -994,7 +1042,7 @@ class _PaletteTile extends StatelessWidget {
               ),
               child: Row(
                 children: [
-                  _DualPaletteSwatch(tone: tone, darkPreview: state.darkModeEnabled),
+                  _DualPaletteSwatch(tone: tone, darkPreview: dark),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(

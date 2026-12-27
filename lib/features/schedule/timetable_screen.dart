@@ -13,9 +13,11 @@ import '../../core/ui/dot_matrix_loader.dart';
 import '../../core/ui/paper_haptics.dart';
 import '../../core/ui/paper_pressable.dart';
 import '../../core/ui/portal_widgets.dart';
+import '../../core/ui/reduced_glass.dart';
 import '../../core/ui/semester_wheel_sheet.dart';
 import '../../core/ui/taut_bouncing_scroll_physics.dart';
 import '../../core/ui/warm_glass_sheet.dart';
+import '../../core/ui/warm_pull_to_refresh.dart';
 import '../../core/ui/warm_scroll_edge_fade.dart';
 import '../../theme/palette.dart';
 import 'week_grid_layout.dart';
@@ -590,14 +592,19 @@ class _TimetableScreenState extends State<TimetableScreen> {
             ),
             if (schedule == null)
               Expanded(
-                child: ListView(
-                  physics: const BouncingScrollPhysics(
-                    parent: AlwaysScrollableScrollPhysics(),
+                child: WarmPullToRefresh(
+                  topOffset: 8,
+                  busy: state.busy,
+                  onRefresh: () => _refresh(
+                    term: term == state.defaultSemester ? null : term,
                   ),
-                  padding: EdgeInsets.only(bottom: bottom),
-                  children: [
-                    LoginHint(state: state, message: '登录教务后刷新即可获取本学期课表'),
-                  ],
+                  child: ListView(
+                    physics: const TautBouncingScrollPhysics.pullToRefresh(),
+                    padding: EdgeInsets.only(bottom: bottom),
+                    children: [
+                      LoginHint(state: state, message: '登录教务后刷新即可获取本学期课表'),
+                    ],
+                  ),
                 ),
               )
             else
@@ -631,7 +638,16 @@ class _TimetableScreenState extends State<TimetableScreen> {
                             bottom: bottom,
                             todayIndex: todayIndex,
                             now: now,
+                            busy: state.busy,
+                            onRefresh: () => _refresh(
+                              term: term == state.defaultSemester ? null : term,
+                            ),
                             onCourse: (course) => _showCourse(course, pageWeek),
+                            onAddAt: (day, section) => _addCourse(
+                              pageWeek,
+                              day: day,
+                              section: section,
+                            ),
                           ),
                         ),
                       ],
@@ -670,10 +686,15 @@ class _GlassCapsule extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final fillColor = dark ? const Color(0xAD282826) : const Color(0xB8FCFBF8);
-    final borderColor = dark
-        ? Colors.white.withValues(alpha: 0.14)
-        : Colors.white.withValues(alpha: 0.88);
+    final reducedGlass = ReducedGlassScope.of(context);
+    final fillColor = reducedGlass
+        ? (dark ? const Color(0xEB222220) : const Color(0xF2FCFBF8))
+        : (dark ? const Color(0xAD282826) : const Color(0xB8FCFBF8));
+    final borderColor = reducedGlass
+        ? (dark ? const Color(0x1AFFFFFF) : WarmPaper.border)
+        : (dark
+              ? Colors.white.withValues(alpha: 0.14)
+              : Colors.white.withValues(alpha: 0.88));
     final shadows = dark
         ? const [
             BoxShadow(
@@ -695,25 +716,29 @@ class _GlassCapsule extends StatelessWidget {
             ),
           ];
 
+    final inner = DecoratedBox(
+      decoration: ShapeDecoration(
+        color: fillColor,
+        shape: StadiumBorder(
+          side: BorderSide(color: borderColor, width: 0.8),
+        ),
+      ),
+      child: SizedBox(
+        height: height,
+        child: Row(mainAxisSize: MainAxisSize.min, children: children),
+      ),
+    );
+
     return DecoratedBox(
       decoration: ShapeDecoration(shape: const StadiumBorder(), shadows: shadows),
       child: ClipPath(
         clipper: const ShapeBorderClipper(shape: StadiumBorder()),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-          child: DecoratedBox(
-            decoration: ShapeDecoration(
-              color: fillColor,
-              shape: StadiumBorder(
-                side: BorderSide(color: borderColor, width: 0.8),
+        child: reducedGlass
+            ? inner
+            : BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+                child: inner,
               ),
-            ),
-            child: SizedBox(
-              height: height,
-              child: Row(mainAxisSize: MainAxisSize.min, children: children),
-            ),
-          ),
-        ),
       ),
     );
   }

@@ -606,4 +606,41 @@ void main() {
     expect(find.text('已开启'), findsOneWidget);
     expect(find.text('去设置'), findsNothing);
   });
+
+  testWidgets(
+    'app whitelist uses SliverList for lazy rendering while preserving battery entry and search',
+    (t) async {
+      messenger.setMockMethodCallHandler(bridge.channel, (call) async {
+        calls.add(call);
+        switch (call.method) {
+          case 'getStatus':
+            return status;
+          case 'getInstalledApps':
+            return [
+              for (var i = 0; i < 80; i++)
+                {
+                  'packageName': 'com.example.app$i',
+                  'appName': '测试应用 $i',
+                  'isWhitelisted': false,
+                },
+            ];
+          default:
+            return true;
+        }
+      });
+
+      await settings(t);
+      expect(find.byType(CustomScrollView), findsOneWidget);
+      expect(find.byType(SliverList), findsOneWidget);
+      expect(find.text('后台保活（忽略电池优化）'), findsOneWidget);
+      expect(find.text('测试应用 0'), findsOneWidget);
+      // Far offscreen item must not be eagerly instantiated.
+      expect(find.text('测试应用 79'), findsNothing);
+
+      await t.enterText(find.byType(EditableText), 'app79');
+      await t.pumpAndSettle();
+      expect(find.text('测试应用 79'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    },
+  );
 }

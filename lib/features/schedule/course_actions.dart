@@ -52,11 +52,27 @@ extension _CourseActions on _TimetableScreenState {
       await _localChanges(book);
       return;
     }
+    await _addCourse(week);
+  }
+
+  Future<void> _addCourse(int week, {int? day, int? section}) async {
+    final book = state.courseBook;
+    if (book == null) {
+      showMessage(context, '请先同步课表');
+      return;
+    }
+    final validSlots = state.slots.expand((s) => s.sections).toSet();
+    final initialSection = section != null && validSlots.contains(section)
+        ? section
+        : state.slots.first.sections.first;
+    final initialDay = (day != null && day >= 1 && day <= 7)
+        ? day
+        : state.now().weekday;
     final value = await _editor(
       Course(
         name: '',
-        day: state.now().weekday,
-        sections: [state.slots.first.sections.first],
+        day: initialDay,
+        sections: [initialSection],
         weeks: [week],
       ),
       '添加课程',
@@ -69,6 +85,7 @@ extension _CourseActions on _TimetableScreenState {
       '添加课程',
       _describe(value),
       check: edit.id,
+      directSave: true,
     );
   }
 
@@ -81,36 +98,40 @@ extension _CourseActions on _TimetableScreenState {
     int? original,
     int removed = 0,
     bool undo = false,
+    bool directSave = false,
   }) async {
     final conflicts = check == null
         ? <String>{}
         : next.conflicts(check, original);
-    final message = [
-      Semester.fromKey(book.term)?.label ?? book.term,
-      summary,
-      if (removed > 0) '将移除 $removed 次超出新范围的单次调整。',
-      if (conflicts.isNotEmpty) '与「${conflicts.join('、')}」时间冲突。仍要保留重叠课程吗？',
-    ].join('\n\n');
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialog) => AlertDialog(
-        backgroundColor: _TtColors.of(dialog).card,
-        scrollable: true,
-        title: Text(title),
-        content: Text(message),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialog, false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialog, true),
-            child: Text(conflicts.isEmpty ? '确认' : '仍然保存'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true || !mounted) return;
+    final needsConfirm = !directSave || conflicts.isNotEmpty || removed > 0;
+    if (needsConfirm) {
+      final message = [
+        Semester.fromKey(book.term)?.label ?? book.term,
+        summary,
+        if (removed > 0) '将移除 $removed 次超出新范围的单次调整。',
+        if (conflicts.isNotEmpty) '与「${conflicts.join('、')}」时间冲突。仍要保留重叠课程吗？',
+      ].join('\n\n');
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          backgroundColor: _TtColors.of(dialog).card,
+          scrollable: true,
+          title: Text(title),
+          content: Text(message),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog, false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialog, true),
+              child: Text(conflicts.isEmpty ? '确认' : '仍然保存'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+    }
     final saved = await state.saveCourses(book, next);
     if (!mounted) return;
     if (!saved) {
@@ -119,29 +140,47 @@ extension _CourseActions on _TimetableScreenState {
     }
     final messenger = ScaffoldMessenger.of(context);
     messenger.hideCurrentSnackBar();
+    SnackBarAction? action;
+    if (undo) {
+      action = SnackBarAction(
+        label: '撤销',
+        onPressed: () async {
+          final current = state.courseBook;
+          final deleted = book.edits.values.singleWhere(
+            (e) => !next.edits.containsKey(e.id),
+          );
+          if (current == null ||
+              current.term != book.term ||
+              current.edits.containsKey(deleted.id) ||
+              !await state.saveCourses(
+                current,
+                current.change(deleted.id, deleted),
+              )) {
+            if (mounted) showMessage(context, '撤销未保存，请检查当前学期');
+          }
+        },
+      );
+    } else if (directSave && check != null) {
+      final previous = book.edits[check];
+      action = SnackBarAction(
+        label: '撤销',
+        onPressed: () async {
+          final current = state.courseBook;
+          if (current == null ||
+              current.term != book.term ||
+              !await state.saveCourses(
+                current,
+                current.change(check, previous),
+              )) {
+            if (mounted) showMessage(context, '撤销未保存，请检查当前学期');
+          }
+        },
+      );
+    }
     messenger.showSnackBar(
       SnackBar(
         content: Text(undo ? '已删除手动课程' : '本地课表已更新'),
-        action: undo
-            ? SnackBarAction(
-                label: '撤销',
-                onPressed: () async {
-                  final current = state.courseBook;
-                  final deleted = book.edits.values.singleWhere(
-                    (e) => !next.edits.containsKey(e.id),
-                  );
-                  if (current == null ||
-                      current.term != book.term ||
-                      current.edits.containsKey(deleted.id) ||
-                      !await state.saveCourses(
-                        current,
-                        current.change(deleted.id, deleted),
-                      )) {
-                    if (mounted) showMessage(context, '撤销未保存，请检查当前学期');
-                  }
-                },
-              )
-            : null,
+        action: action,
       ),
     );
   }
@@ -229,6 +268,7 @@ extension _CourseActions on _TimetableScreenState {
       check: edit.id,
       original: single ? original : null,
       removed: edit.exceptions.length - next.exceptions.length,
+      directSave: true,
     );
   }
 

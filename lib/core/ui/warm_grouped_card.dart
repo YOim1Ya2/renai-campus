@@ -56,25 +56,13 @@ class WarmGroupedCard extends StatelessWidget {
     borderRadius: _radius,
   );
 
-  @override
-  Widget build(BuildContext context) {
+  /// Shared background decoration matching [WarmGroupedCard], reusable for
+  /// `DecoratedSliver` grouped cards that back lazy `SliverList.builder` rows.
+  static ShapeDecoration backgroundDecoration(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final dark = colors.brightness == Brightness.dark;
     final warm = isWarmToday(context);
-
-    final BorderSide side;
-    if (warm) {
-      side = const BorderSide(color: WarmPaper.hairline, width: 0.9);
-    } else if (dark) {
-      side = const BorderSide(color: Color(0x1AFFFFFF), width: 0.8);
-    } else {
-      side = BorderSide(
-        color: colors.outlineVariant.withValues(alpha: 0.7),
-        width: 0.85,
-      );
-    }
-
-    final ShapeDecoration surface = warm
+    return warm
         ? const ShapeDecoration(
             shape: _shape,
             gradient: LinearGradient(
@@ -108,17 +96,39 @@ class WarmGroupedCard extends StatelessWidget {
                     ),
                   ],
           );
+  }
 
+  /// Shared foreground hairline border matching [WarmGroupedCard].
+  static ShapeDecoration foregroundDecoration(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final dark = colors.brightness == Brightness.dark;
+    final warm = isWarmToday(context);
+    final BorderSide side;
+    if (warm) {
+      side = const BorderSide(color: WarmPaper.hairline, width: 0.9);
+    } else if (dark) {
+      side = const BorderSide(color: Color(0x1AFFFFFF), width: 0.8);
+    } else {
+      side = BorderSide(
+        color: colors.outlineVariant.withValues(alpha: 0.7),
+        width: 0.85,
+      );
+    }
+    return ShapeDecoration(
+      shape: RoundedSuperellipseBorder(
+        borderRadius: _radius,
+        side: side,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
     return DecoratedBox(
-      decoration: surface,
+      decoration: backgroundDecoration(context),
       child: DecoratedBox(
         position: DecorationPosition.foreground,
-        decoration: ShapeDecoration(
-          shape: RoundedSuperellipseBorder(
-            borderRadius: _radius,
-            side: side,
-          ),
-        ),
+        decoration: foregroundDecoration(context),
         child: Material(
           type: MaterialType.transparency,
           shape: _shape,

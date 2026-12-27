@@ -1,18 +1,29 @@
 import 'package:flutter/material.dart';
 
 import '../../core/app_state.dart';
+import '../../core/platform/assist_bridge.dart';
 import '../../core/ui/portal_widgets.dart';
 import '../../core/ui/taut_bouncing_scroll_physics.dart';
 import '../../core/ui/warm_grouped_card.dart';
 import '../../core/ui/warm_scroll_edge_fade.dart';
 import '../../theme/palette.dart';
 import '../exams/exam_screen.dart';
+import '../express/express_dock.dart';
 import '../grades/grades_screen.dart';
+import '../schedule/water_code_action.dart';
 import 'yixiaoyuan_shortcuts.dart';
 
 class CampusScreen extends StatelessWidget {
-  const CampusScreen({super.key, required this.state});
+  const CampusScreen({
+    super.key,
+    required this.state,
+    this.onOpenExpress,
+    this.assistBridge = const AssistBridge(),
+  });
+
   final AppState state;
+  final VoidCallback? onOpenExpress;
+  final AssistBridge assistBridge;
 
   @override
   Widget build(BuildContext context) {
@@ -123,6 +134,74 @@ class CampusScreen extends StatelessWidget {
           Text('校园生活', style: warmSectionTitleStyle(context)),
           const SizedBox(height: 10),
           const YixiaoyuanShortcuts(),
+          const SizedBox(height: 12),
+          WaterCodeAction(
+            bridge: assistBridge,
+            builder: (launchWaterCode) => WarmGroupedCard(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  WarmGroupRow(
+                    key: const ValueKey('campus-water-code'),
+                    minHeight: 70,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 13,
+                    ),
+                    leading: WarmIconBadge(
+                      icon: Icons.water_drop_outlined,
+                      background: warm
+                          ? const Color(0xFFF4E9E1)
+                          : (dark
+                                ? const Color(0xFF33231D)
+                                : colors.primaryContainer),
+                      foreground: warm
+                          ? const Color(0xFF9E5535)
+                          : (dark
+                                ? const Color(0xFFE9A587)
+                                : colors.onPrimaryContainer),
+                    ),
+                    title: Text('用水码', style: rowTitleStyle),
+                    trailing: const WarmChevron(),
+                    onTap: launchWaterCode,
+                  ),
+                  const WarmCardDivider(indent: 68, endIndent: 16),
+                  WarmGroupRow(
+                    key: const ValueKey('campus-express'),
+                    minHeight: 70,
+                    haptic: false,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 13,
+                    ),
+                    leading: WarmIconBadge(
+                      icon: Icons.inventory_2_outlined,
+                      background: warm
+                          ? const Color(0xFFE9EEF3)
+                          : (dark
+                                ? const Color(0xFF1E2733)
+                                : colors.primaryContainer),
+                      foreground: warm
+                          ? const Color(0xFF435B73)
+                          : (dark
+                                ? const Color(0xFF95B8DE)
+                                : colors.onPrimaryContainer),
+                    ),
+                    title: Text('快递取件', style: rowTitleStyle),
+                    trailing: const WarmChevron(),
+                    onTap: () {
+                      final open = onOpenExpress;
+                      if (open != null) {
+                        open();
+                      } else {
+                        context.findAncestorStateOfType<ExpressDockState>()?.open();
+                      }
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
         ],
       ),
     );

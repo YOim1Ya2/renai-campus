@@ -9,6 +9,7 @@ import '../../core/exam_reminders.dart';
 import '../../core/ui/actions.dart';
 import '../../core/ui/fade_indexed_stack.dart';
 import '../../core/ui/prism_liquid_dock.dart';
+import '../../core/ui/reduced_glass.dart';
 import '../campus/campus_screen.dart';
 import '../exams/exam_screen.dart';
 import '../express/express_dock.dart';
@@ -141,7 +142,10 @@ class _HomeShellState extends State<HomeShell> {
   Widget build(BuildContext context) {
     final pages = [
       TimetableScreen(state: state),
-      CampusScreen(state: state),
+      CampusScreen(
+        state: state,
+        onOpenExpress: () => _express.currentState?.open(),
+      ),
       SettingsScreen(state: state),
     ];
     final shell = Scaffold(

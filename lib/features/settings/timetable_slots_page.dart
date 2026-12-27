@@ -59,6 +59,32 @@ class TimetableSlotsPage extends StatelessWidget {
     if (!saved && context.mounted) showMessage(context, '作息未保存，请重试');
   }
 
+  Future<void> _confirmResetSlots(BuildContext context) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('恢复默认时间'),
+        content: const Text('将恢复第 1–12 节为学校默认作息时间，自定义修改将被清除。确定继续？'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialog, true),
+            child: const Text('确认恢复'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+    PaperHaptics.confirm();
+    final saved = await state.resetSlots();
+    if (!saved && context.mounted) {
+      showMessage(context, '作息未保存，请重试');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -222,13 +248,7 @@ class TimetableSlotsPage extends StatelessWidget {
                           weight: PressWeight.light,
                           haptic: false,
                           borderRadius: BorderRadius.circular(14),
-                          onTap: () async {
-                            PaperHaptics.confirm();
-                            final saved = await state.resetSlots();
-                            if (!saved && context.mounted) {
-                              showMessage(context, '作息未保存，请重试');
-                            }
-                          },
+                          onTap: () => _confirmResetSlots(context),
                           child: DecoratedBox(
                             decoration: ShapeDecoration(
                               color: resetBg,

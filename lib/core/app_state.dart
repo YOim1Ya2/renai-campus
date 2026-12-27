@@ -18,6 +18,19 @@ import 'slots.dart';
 import 'ui/paper_haptics.dart';
 import 'widgets/widget_data.dart';
 
+enum AppThemeMode {
+  system('跟随系统'),
+  light('浅色'),
+  dark('深色');
+
+  const AppThemeMode(this.label);
+
+  final String label;
+
+  static AppThemeMode? lookup(String? key) =>
+      values.where((item) => item.name == key).firstOrNull;
+}
+
 class AppState extends ChangeNotifier {
   AppState(
     this.prefs, {
@@ -39,6 +52,8 @@ class AppState extends ChangeNotifier {
   static const slotsKey = 'tjrac.slots.v1';
   static const paletteKey = 'app.palette.v1';
   static const darkModeKey = 'app.darkMode.v1';
+  static const themeModeKey = 'app.themeMode.v1';
+  static const reduceGlassKey = 'app.reduceGlass.v1';
   static const hapticStrengthKey = 'app.hapticStrength.v1';
   static const _legacySecretKeys = ['academic_account', 'academic_password', 'jwgl_cookies'];
 
@@ -113,7 +128,9 @@ class AppState extends ChangeNotifier {
 
   List<ScheduleSlot> slots = defaultTimetableSlots;
   AppPalette palette = AppPalette.standard;
-  bool darkModeEnabled = false;
+  AppThemeMode themeMode = AppThemeMode.system;
+  bool get darkModeEnabled => themeMode == AppThemeMode.dark;
+  bool reduceGlass = false;
   HapticStrength hapticStrength = HapticStrength.medium;
   bool busy = false;
 
@@ -140,7 +157,18 @@ class AppState extends ChangeNotifier {
     }
     slots = parseSlots(prefs.getString(slotsKey));
     palette = AppPalette.lookup(prefs.getString(paletteKey)) ?? AppPalette.standard;
-    darkModeEnabled = prefs.get(darkModeKey) == true;
+    final storedThemeMode = AppThemeMode.lookup(prefs.getString(themeModeKey));
+    if (storedThemeMode != null) {
+      themeMode = storedThemeMode;
+    } else {
+      final legacyDark = prefs.get(darkModeKey);
+      if (legacyDark is bool) {
+        themeMode = legacyDark ? AppThemeMode.dark : AppThemeMode.light;
+      } else {
+        themeMode = AppThemeMode.system;
+      }
+    }
+    reduceGlass = prefs.get(reduceGlassKey) == true;
     hapticStrength =
         HapticStrength.lookup(prefs.getString(hapticStrengthKey)) ??
         HapticStrength.medium;
@@ -573,10 +601,20 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> setDarkMode(bool value) async {
-    if (darkModeEnabled == value) return;
-    darkModeEnabled = value;
-    await prefs.setBool(darkModeKey, value);
+  Future<void> setThemeMode(AppThemeMode value) async {
+    if (themeMode == value) return;
+    themeMode = value;
+    await prefs.setString(themeModeKey, value.name);
+    notifyListeners();
+  }
+
+  Future<void> setDarkMode(bool value) =>
+      setThemeMode(value ? AppThemeMode.dark : AppThemeMode.light);
+
+  Future<void> setReduceGlass(bool value) async {
+    if (reduceGlass == value) return;
+    reduceGlass = value;
+    await prefs.setBool(reduceGlassKey, value);
     notifyListeners();
   }
 

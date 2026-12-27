@@ -9,6 +9,7 @@ import 'package:flutter/scheduler.dart' show SchedulerBinding;
 import 'package:flutter/widgets.dart';
 
 import 'paper_haptics.dart';
+import 'reduced_glass.dart';
 
 const _lightInk = Color(0xFF181816);
 const _lightMuted = Color(0xFF6E6C66);
@@ -103,6 +104,7 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
   double _target = 0;
   bool _pendingFrame = false;
   bool _disableAnimations = false;
+  bool _reducedGlass = false;
   bool _hadDragMotion = false;
   double? _lastPointerX;
   Duration? _lastPointerTime;
@@ -115,7 +117,8 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
   bool get _useShader =>
       ui.ImageFilter.isShaderFilterSupported &&
       _cachedProgram != null &&
-      !_disableAnimations;
+      !_disableAnimations &&
+      !_reducedGlass;
 
   @override
   void initState() {
@@ -148,6 +151,7 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
   void didChangeDependencies() {
     super.didChangeDependencies();
     _disableAnimations = MediaQuery.disableAnimationsOf(context);
+    _reducedGlass = ReducedGlassScope.of(context);
     if (_disableAnimations) {
       _dragIdleTimer?.cancel();
       _dragIdleTimer = null;
@@ -490,33 +494,44 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
               // individually clipped to the outer capsule shape.
               ClipRRect(
                 borderRadius: _pill,
-                child: BackdropFilter(
-                  filter:
-                      dockFilter ??
-                      ui.ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-                  child: CustomPaint(
-                    foregroundPainter: _DockRim(dark: dark),
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: dockFilter != null
-                            ? null
-                            : LinearGradient(
-                                begin: Alignment.topCenter,
-                                end: Alignment.bottomCenter,
-                                colors: dark
-                                    ? const [
-                                        Color(0x661E1E1C),
-                                        Color(0x571E1E1C),
-                                      ]
-                                    : const [
-                                        Color(0x52FCFBF8),
-                                        Color(0x42FCFBF8),
-                                      ],
-                              ),
+                child: _reducedGlass
+                    ? CustomPaint(
+                        foregroundPainter: _DockRim(dark: dark),
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: dark
+                                ? const Color(0xEC1F1F1D)
+                                : const Color(0xF0FCFBF8),
+                          ),
+                        ),
+                      )
+                    : BackdropFilter(
+                        filter:
+                            dockFilter ??
+                            ui.ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+                        child: CustomPaint(
+                          foregroundPainter: _DockRim(dark: dark),
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: dockFilter != null
+                                  ? null
+                                  : LinearGradient(
+                                      begin: Alignment.topCenter,
+                                      end: Alignment.bottomCenter,
+                                      colors: dark
+                                          ? const [
+                                              Color(0x661E1E1C),
+                                              Color(0x571E1E1C),
+                                            ]
+                                          : const [
+                                              Color(0x52FCFBF8),
+                                              Color(0x42FCFBF8),
+                                            ],
+                                    ),
+                            ),
+                          ),
+                        ),
                       ),
-                    ),
-                  ),
-                ),
               ),
               Padding(
                 padding: const EdgeInsets.all(_trackInset),

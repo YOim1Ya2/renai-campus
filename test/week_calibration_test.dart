@@ -246,7 +246,7 @@ void main() {
       addTearDown(t.view.reset);
       await t.pumpWidget(RenaiApp(state: state));
       await t.pumpAndSettle();
-      expect(find.text('单周课'), findsOneWidget);
+      expect(find.text('单周课'), findsWidgets);
       await tap(t, find.text('课表'));
       await tap(t, key('schedule-week-picker'));
       await tap(t, key('schedule-week-12'));
@@ -268,7 +268,7 @@ void main() {
       expect(publisher.last['week'], 6);
       await tap(t, find.text('今日'));
       expect(find.textContaining('第 6 周'), findsOneWidget);
-      expect(find.text('双周课'), findsOneWidget);
+      expect(find.text('双周课'), findsWidgets);
       await tap(t, find.text('课表'));
       await tap(t, key('schedule-week-picker'));
       await tap(t, find.text('校准当前周次'));

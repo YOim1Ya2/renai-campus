@@ -1,17 +1,25 @@
-part of 'today_screen.dart';
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import '../../core/platform/assist_bridge.dart';
+import '../../core/ui/actions.dart';
+import '../../core/ui/assist_settings.dart';
+import '../../core/ui/warm_glass_sheet.dart';
+import '../water/water_code_page.dart';
 
 enum _Choice { accessibility, details, direct }
 
-class _WaterCodeAction extends StatefulWidget {
-  const _WaterCodeAction({required this.bridge, required this.builder});
+class WaterCodeAction extends StatefulWidget {
+  const WaterCodeAction({super.key, required this.bridge, required this.builder});
   final AssistBridge bridge;
   final Widget Function(VoidCallback) builder;
 
   @override
-  State<_WaterCodeAction> createState() => _WaterCodeActionState();
+  State<WaterCodeAction> createState() => _WaterCodeActionState();
 }
 
-class _WaterCodeActionState extends State<_WaterCodeAction>
+class _WaterCodeActionState extends State<WaterCodeAction>
     with WidgetsBindingObserver {
   bool _busy = false;
   bool _settings = false;
