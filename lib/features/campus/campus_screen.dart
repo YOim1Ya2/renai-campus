@@ -137,70 +137,136 @@ class CampusScreen extends StatelessWidget {
           const SizedBox(height: 12),
           WaterCodeAction(
             bridge: assistBridge,
-            builder: (launchWaterCode) => WarmGroupedCard(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  WarmGroupRow(
-                    key: const ValueKey('campus-water-code'),
-                    minHeight: 70,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 13,
+            builder: (water) {
+              final waterBadge = WarmIconBadge(
+                icon: Icons.water_drop_outlined,
+                background: warm
+                    ? const Color(0xFFF4E9E1)
+                    : (dark
+                          ? const Color(0xFF33231D)
+                          : colors.primaryContainer),
+                foreground: warm
+                    ? const Color(0xFF9E5535)
+                    : (dark
+                          ? const Color(0xFFE9A587)
+                          : colors.onPrimaryContainer),
+              );
+              final waterPreview = Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 13,
+                ),
+                child: Row(
+                  children: [
+                    waterBadge,
+                    const SizedBox(width: 14),
+                    Expanded(child: Text('用水码', style: rowTitleStyle)),
+                    const SizedBox(width: 12),
+                    const WarmChevron(),
+                  ],
+                ),
+              );
+              return WarmGroupedCard(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Opacity(
+                      opacity: water.isMorphing ? 0.0 : 1.0,
+                      child: KeyedSubtree(
+                        key: water.sourceKey,
+                        child: WarmGroupRow(
+                          key: const ValueKey('campus-water-code'),
+                          minHeight: 70,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 13,
+                          ),
+                          leading: waterBadge,
+                          title: Text('用水码', style: rowTitleStyle),
+                          trailing: const WarmChevron(),
+                          onTap: () => water.launch(
+                            sourcePreview: waterPreview,
+                            sourceRadius: 22.0,
+                            sourceSurfaceColor: warm
+                                ? const Color(0xFFFCFBF8)
+                                : colors.surfaceContainerLowest,
+                            sourceBorderSide: warm
+                                ? const BorderSide(
+                                    color: WarmPaper.hairline,
+                                    width: 0.9,
+                                  )
+                                : (dark
+                                      ? const BorderSide(
+                                          color: Color(0x1AFFFFFF),
+                                          width: 0.8,
+                                        )
+                                      : BorderSide(
+                                          color: colors.outlineVariant
+                                              .withValues(alpha: 0.7),
+                                          width: 0.85,
+                                        )),
+                            sourceShadow: warm
+                                ? const BoxShadow(
+                                    color: Color(0x0B181816),
+                                    blurRadius: 14,
+                                    offset: Offset(0, 4),
+                                  )
+                                : (dark
+                                      ? const BoxShadow(
+                                          color: Colors.transparent,
+                                          blurRadius: 0,
+                                          offset: Offset.zero,
+                                        )
+                                      : BoxShadow(
+                                          color: colors.shadow.withValues(
+                                            alpha: 0.08,
+                                          ),
+                                          blurRadius: 12,
+                                          offset: const Offset(0, 3),
+                                        )),
+                          ),
+                        ),
+                      ),
                     ),
-                    leading: WarmIconBadge(
-                      icon: Icons.water_drop_outlined,
-                      background: warm
-                          ? const Color(0xFFF4E9E1)
-                          : (dark
-                                ? const Color(0xFF33231D)
-                                : colors.primaryContainer),
-                      foreground: warm
-                          ? const Color(0xFF9E5535)
-                          : (dark
-                                ? const Color(0xFFE9A587)
-                                : colors.onPrimaryContainer),
+                    const WarmCardDivider(indent: 68, endIndent: 16),
+                    WarmGroupRow(
+                      key: const ValueKey('campus-express'),
+                      minHeight: 70,
+                      haptic: false,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 13,
+                      ),
+                      leading: WarmIconBadge(
+                        icon: Icons.inventory_2_outlined,
+                        background: warm
+                            ? const Color(0xFFE9EEF3)
+                            : (dark
+                                  ? const Color(0xFF1E2733)
+                                  : colors.primaryContainer),
+                        foreground: warm
+                            ? const Color(0xFF435B73)
+                            : (dark
+                                  ? const Color(0xFF95B8DE)
+                                  : colors.onPrimaryContainer),
+                      ),
+                      title: Text('快递取件', style: rowTitleStyle),
+                      trailing: const WarmChevron(),
+                      onTap: () {
+                        final open = onOpenExpress;
+                        if (open != null) {
+                          open();
+                        } else {
+                          context
+                              .findAncestorStateOfType<ExpressDockState>()
+                              ?.open();
+                        }
+                      },
                     ),
-                    title: Text('用水码', style: rowTitleStyle),
-                    trailing: const WarmChevron(),
-                    onTap: launchWaterCode,
-                  ),
-                  const WarmCardDivider(indent: 68, endIndent: 16),
-                  WarmGroupRow(
-                    key: const ValueKey('campus-express'),
-                    minHeight: 70,
-                    haptic: false,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 13,
-                    ),
-                    leading: WarmIconBadge(
-                      icon: Icons.inventory_2_outlined,
-                      background: warm
-                          ? const Color(0xFFE9EEF3)
-                          : (dark
-                                ? const Color(0xFF1E2733)
-                                : colors.primaryContainer),
-                      foreground: warm
-                          ? const Color(0xFF435B73)
-                          : (dark
-                                ? const Color(0xFF95B8DE)
-                                : colors.onPrimaryContainer),
-                    ),
-                    title: Text('快递取件', style: rowTitleStyle),
-                    trailing: const WarmChevron(),
-                    onTap: () {
-                      final open = onOpenExpress;
-                      if (open != null) {
-                        open();
-                      } else {
-                        context.findAncestorStateOfType<ExpressDockState>()?.open();
-                      }
-                    },
-                  ),
-                ],
-              ),
-            ),
+                  ],
+                ),
+              );
+            },
           ),
         ],
       ),

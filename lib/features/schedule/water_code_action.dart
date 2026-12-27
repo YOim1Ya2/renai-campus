@@ -10,10 +10,35 @@ import '../water/water_code_page.dart';
 
 enum _Choice { accessibility, details, direct }
 
+class WaterCodeTrigger {
+  const WaterCodeTrigger({
+    required this.sourceKey,
+    required this.isMorphing,
+    required this.launch,
+  });
+
+  /// Attach to the outer visual bounds of the card/tile that triggers the
+  /// water-code dialog so its screen rect can be captured on tap.
+  final GlobalKey sourceKey;
+
+  /// True while the Container Transform modal route is open or animating out.
+  final bool isMorphing;
+
+  /// Launches the water-code flow, optionally supplying a visual snapshot of
+  /// the source card/row for the Container Transform crossfade.
+  final void Function({
+    Widget? sourcePreview,
+    double sourceRadius,
+    Color? sourceSurfaceColor,
+    BorderSide? sourceBorderSide,
+    BoxShadow? sourceShadow,
+  }) launch;
+}
+
 class WaterCodeAction extends StatefulWidget {
   const WaterCodeAction({super.key, required this.bridge, required this.builder});
   final AssistBridge bridge;
-  final Widget Function(VoidCallback) builder;
+  final Widget Function(WaterCodeTrigger) builder;
 
   @override
   State<WaterCodeAction> createState() => _WaterCodeActionState();
@@ -21,6 +46,8 @@ class WaterCodeAction extends StatefulWidget {
 
 class _WaterCodeActionState extends State<WaterCodeAction>
     with WidgetsBindingObserver {
+  final GlobalKey _sourceKey = GlobalKey();
+  int _activeMorphs = 0;
   bool _busy = false;
   bool _settings = false;
   String? _task;
@@ -118,14 +145,49 @@ class _WaterCodeActionState extends State<WaterCodeAction>
     }
   }
 
-  Future<void> _launch() async {
+  void _handleMorphingChanged(bool active) {
+    if (!mounted) return;
+    setState(() {
+      _activeMorphs = active
+          ? _activeMorphs + 1
+          : (_activeMorphs - 1).clamp(0, 999);
+    });
+  }
+
+  Rect? _captureSourceRect() {
+    final renderObject = _sourceKey.currentContext?.findRenderObject();
+    if (renderObject is! RenderBox || !renderObject.hasSize) return null;
+    final rect = renderObject.localToGlobal(Offset.zero) & renderObject.size;
+    if (!rect.isFinite || rect.width <= 1.0 || rect.height <= 1.0) return null;
+    return rect;
+  }
+
+  Future<void> _launch({
+    Widget? sourcePreview,
+    double sourceRadius = 22.0,
+    Color? sourceSurfaceColor,
+    BorderSide? sourceBorderSide,
+    BoxShadow? sourceShadow,
+  }) async {
     if (_busy) return;
     _busy = true;
     _stopPolling();
     _task = null;
     _settings = false;
+    final sourceRect = _captureSourceRect();
+    final origin = sourceRect == null
+        ? null
+        : WaterCodeMorphOrigin(
+            sourceRect: sourceRect,
+            sourceRadius: sourceRadius,
+            sourcePreview: sourcePreview,
+            sourceSurfaceColor: sourceSurfaceColor,
+            sourceBorderSide: sourceBorderSide,
+            sourceShadow: sourceShadow,
+            onMorphingChanged: _handleMorphingChanged,
+          );
     try {
-      if (await openWaterCode(context)) return;
+      if (await openWaterCode(context, origin: origin)) return;
       var direct = false;
       while (mounted) {
         final before = _resumes;
@@ -302,5 +364,11 @@ class _WaterCodeActionState extends State<WaterCodeAction>
   }
 
   @override
-  Widget build(BuildContext context) => widget.builder(_launch);
+  Widget build(BuildContext context) => widget.builder(
+    WaterCodeTrigger(
+      sourceKey: _sourceKey,
+      isMorphing: _activeMorphs > 0,
+      launch: _launch,
+    ),
+  );
 }

@@ -681,4 +681,173 @@ void main() {
     await t.pumpAndSettle();
     expect(t.takeException(), isNull);
   });
+
+  testWidgets(
+    'container transform morphs from today tile to golden position, hides source without ghosting, and restores on close',
+    (t) async {
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(390, 844);
+      t.view.padding = const FakeViewPadding(top: 44, bottom: 34);
+      t.view.viewPadding = const FakeViewPadding(top: 44, bottom: 34);
+      addTearDown(t.view.resetDevicePixelRatio);
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetPadding);
+      addTearDown(t.view.resetViewPadding);
+
+      final state = _HomeState(await SharedPreferences.getInstance());
+      await t.pumpWidget(RenaiApp(state: state));
+      await t.pumpAndSettle();
+      calls.clear();
+
+      await t.ensureVisible(entry);
+      final sourceOpacityFinder = find
+          .ancestor(of: entry, matching: find.byType(Opacity))
+          .first;
+      expect(t.widget<Opacity>(sourceOpacityFinder).opacity, 1.0);
+      final sourceRect = t.getRect(sourceOpacityFinder);
+
+      await t.tap(entry);
+      await t.pump();
+      await t.pump();
+
+      // Source tile is hidden immediately once the morph route is pushed.
+      expect(t.widget<Opacity>(sourceOpacityFinder).opacity, 0.0);
+      final morphFinder = find.byKey(const ValueKey('water-morph-container'));
+      expect(morphFinder, findsOneWidget);
+
+      // Mid-flight (~120ms): morph rect is strictly between source and target,
+      // while WaterCodeEntrySheet stays at full target width (zero reflow).
+      await t.pump(const Duration(milliseconds: 120));
+      expect(t.widget<Opacity>(sourceOpacityFinder).opacity, 0.0);
+      final midRect = t.getRect(morphFinder);
+      expect(midRect.width, greaterThan(sourceRect.width));
+      expect(midRect.width, lessThan(350.0));
+      expect(t.getSize(find.byType(WaterCodeEntrySheet)).width, closeTo(350.0, 0.5));
+
+      // Settled open state: golden upper-center position with 20dp side margins.
+      await t.pumpAndSettle();
+      expect(t.widget<Opacity>(sourceOpacityFinder).opacity, 0.0);
+      final settledRect = t.getRect(morphFinder);
+      expect(settledRect.left, closeTo(20.0, 0.5));
+      expect(settledRect.right, closeTo(370.0, 0.5));
+      final expectedTop = ((844.0 - settledRect.height) * 0.34).clamp(
+        44.0 + 76.0,
+        44.0 + 150.0,
+      );
+      expect(settledRect.top, closeTo(expectedTop, 1.0));
+
+      // Dismiss by tapping scrim below the card: source remains hidden during close.
+      await t.tapAt(const Offset(195, 760));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 120));
+      expect(t.widget<Opacity>(sourceOpacityFinder).opacity, 0.0);
+
+      // After reverse animation finishes, source tile cleanly takes over.
+      await t.pumpAndSettle();
+      expect(find.byType(WaterCodeEntrySheet), findsNothing);
+      expect(t.widget<Opacity>(sourceOpacityFinder).opacity, 1.0);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'interrupting container transform mid-open reverses cleanly and restores source tile',
+    (t) async {
+      await home(t);
+      await t.pump();
+      final sourceOpacityFinder = find
+          .ancestor(of: entry, matching: find.byType(Opacity))
+          .first;
+      expect(t.widget<Opacity>(sourceOpacityFinder).opacity, 0.0);
+
+      // Interrupt mid-open at 140ms by tapping outside the expanding card.
+      // Remaining reverse time from rawT ≈ 0.41 is ~111ms; at +40ms it is
+      // still flying back (source hidden) before settling back to opacity 1.
+      await t.pump(const Duration(milliseconds: 140));
+      await t.tapAt(const Offset(195, 20));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 40));
+      expect(t.widget<Opacity>(sourceOpacityFinder).opacity, 0.0);
+
+      await t.pumpAndSettle();
+      expect(find.byType(WaterCodeEntrySheet), findsNothing);
+      expect(t.widget<Opacity>(sourceOpacityFinder).opacity, 1.0);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'campus screen water row morphs cleanly and restores opacity after dismiss',
+    (t) async {
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(390, 844);
+      t.view.viewPadding = const FakeViewPadding(top: 44, bottom: 34);
+      addTearDown(t.view.resetDevicePixelRatio);
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetViewPadding);
+
+      final state = _HomeState(await SharedPreferences.getInstance());
+      await t.pumpWidget(RenaiApp(state: state));
+      await t.pumpAndSettle();
+
+      await t.tap(find.text('校园'));
+      await t.pumpAndSettle();
+
+      final campusRow = find.byKey(const ValueKey('campus-water-code'));
+      await t.ensureVisible(campusRow);
+      final rowOpacityFinder = find
+          .ancestor(of: campusRow, matching: find.byType(Opacity))
+          .first;
+      expect(t.widget<Opacity>(rowOpacityFinder).opacity, 1.0);
+
+      await t.tap(campusRow);
+      await t.pump();
+      await t.pump();
+      expect(t.widget<Opacity>(rowOpacityFinder).opacity, 0.0);
+      expect(find.byKey(const ValueKey('water-morph-container')), findsOneWidget);
+
+      await t.pumpAndSettle();
+      expect(find.byType(WaterCodeEntrySheet), findsOneWidget);
+      expect(t.widget<Opacity>(rowOpacityFinder).opacity, 0.0);
+
+      await t.tapAt(const Offset(195, 760));
+      await t.pumpAndSettle();
+      expect(find.byType(WaterCodeEntrySheet), findsNothing);
+      expect(t.widget<Opacity>(rowOpacityFinder).opacity, 1.0);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'reduced motion falls back without morphing or hiding the source tile',
+    (t) async {
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(390, 844);
+      addTearDown(t.view.resetDevicePixelRatio);
+      addTearDown(t.view.resetPhysicalSize);
+
+      final state = _HomeState(await SharedPreferences.getInstance());
+      await t.pumpWidget(
+        MediaQuery(
+          data: const MediaQueryData(
+            size: Size(390, 844),
+            disableAnimations: true,
+          ),
+          child: RenaiApp(state: state),
+        ),
+      );
+      await t.pumpAndSettle();
+      await t.ensureVisible(entry);
+      final sourceOpacityFinder = find
+          .ancestor(of: entry, matching: find.byType(Opacity))
+          .first;
+      await t.tap(entry);
+      await t.pumpAndSettle();
+
+      expect(find.byType(WaterCodeEntrySheet), findsOneWidget);
+      expect(find.byKey(const ValueKey('water-morph-container')), findsNothing);
+      expect(t.widget<Opacity>(sourceOpacityFinder).opacity, 1.0);
+      expect(t.takeException(), isNull);
+    },
+  );
 }

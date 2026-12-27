@@ -208,9 +208,9 @@ class _TodayScreenState extends State<TodayScreen> {
                         const SizedBox(height: 12),
                         WaterCodeAction(
                           bridge: widget.assistBridge,
-                          builder: (launch) => _CampusGrid(
+                          builder: (water) => _CampusGrid(
                             onOpen: widget.onOpen,
-                            onWaterCode: launch,
+                            water: water,
                           ),
                         ),
                       ],

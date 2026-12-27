@@ -568,8 +568,8 @@ class _SummaryCard extends StatelessWidget {
 }
 
 class _CampusGrid extends StatelessWidget {
-  const _CampusGrid({required this.onOpen, required this.onWaterCode});
-  final VoidCallback onWaterCode;
+  const _CampusGrid({required this.onOpen, required this.water});
+  final WaterCodeTrigger water;
   final ValueChanged<TodayDestination> onOpen;
 
   @override
@@ -586,9 +586,14 @@ class _CampusGrid extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, bounds) {
         final width = (bounds.maxWidth - 12) / 2;
-        Widget tile(Key key, String title, IconData icon, int background,
-            int foreground, int darkBackground, int darkForeground,
-            VoidCallback onTap, {bool haptic = true}) {
+        Widget tileContent(
+          String title,
+          IconData icon,
+          int background,
+          int foreground,
+          int darkBackground,
+          int darkForeground,
+        ) {
           final painter = TextPainter(
             text: TextSpan(text: title, style: style),
             textDirection: Directionality.of(context),
@@ -625,44 +630,117 @@ class _CampusGrid extends StatelessWidget {
           final stack =
               width <
               16 + 38 + 6 + 2 * MediaQuery.textScalerOf(context).scale(15);
+          return Padding(
+            padding: EdgeInsets.symmetric(
+              vertical: 12,
+              horizontal: compact ? 8 : 12,
+            ),
+            child: stack
+                ? Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [badge, const SizedBox(height: 6), label],
+                  )
+                : Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      badge,
+                      SizedBox(width: compact ? 6 : 11),
+                      Expanded(
+                        child: available >= 16 + 6
+                            ? label
+                            : Align(
+                                alignment: Alignment.centerLeft,
+                                widthFactor: 1,
+                                heightFactor: 1,
+                                child: SizedBox(
+                                  width: textWidth / 2 + 1,
+                                  child: label,
+                                ),
+                              ),
+                      ),
+                    ],
+                  ),
+          );
+        }
+
+        Widget tile(
+          Key key,
+          String title,
+          IconData icon,
+          int background,
+          int foreground,
+          int darkBackground,
+          int darkForeground,
+          VoidCallback onTap, {
+          bool haptic = true,
+        }) {
           return TodayCard(
             compact: true,
             tapKey: key,
             haptic: haptic,
             onTap: onTap,
-            child: Padding(
-              padding: EdgeInsets.symmetric(
-                vertical: 12,
-                horizontal: compact ? 8 : 12,
-              ),
-              child: stack
-                  ? Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [badge, const SizedBox(height: 6), label],
-                    )
-                  : Row(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        badge,
-                        SizedBox(width: compact ? 6 : 11),
-                        Expanded(
-                          child: available >= 16 + 6
-                              ? label
-                              : Align(
-                                  alignment: Alignment.centerLeft,
-                                  widthFactor: 1,
-                                  heightFactor: 1,
-                                  child: SizedBox(
-                                    width: textWidth / 2 + 1,
-                                    child: label,
-                                  ),
-                                ),
-                        ),
-                      ],
-                    ),
+            child: tileContent(
+              title,
+              icon,
+              background,
+              foreground,
+              darkBackground,
+              darkForeground,
             ),
           );
         }
+
+        final waterPreview = tileContent(
+          '用水码',
+          Icons.water_drop_outlined,
+          0xFFF4E9E1,
+          0xFF9E5535,
+          0xFF33231D,
+          0xFFE9A587,
+        );
+        final waterSurfaceColor = warm
+            ? const Color(0xFFFAF8F3)
+            : colors.surfaceContainerLowest;
+        final waterBorderSide = warm
+            ? const BorderSide(color: Color(0x12181816), width: 0.8)
+            : (dark
+                  ? const BorderSide(color: Color(0x1AFFFFFF), width: 0.8)
+                  : BorderSide.none);
+        final waterShadow = warm
+            ? const BoxShadow(
+                color: Color(0x08181816),
+                blurRadius: 8,
+                offset: Offset(0, 2),
+              )
+            : (dark
+                  ? const BoxShadow(
+                      color: Colors.transparent,
+                      blurRadius: 0,
+                      offset: Offset.zero,
+                    )
+                  : BoxShadow(
+                      color: colors.shadow.withValues(alpha: 0.08),
+                      blurRadius: 8,
+                      offset: const Offset(0, 2),
+                    ));
+        final waterTile = Opacity(
+          opacity: water.isMorphing ? 0.0 : 1.0,
+          child: KeyedSubtree(
+            key: water.sourceKey,
+            child: TodayCard(
+              compact: true,
+              tapKey: const ValueKey('today-water-code'),
+              onTap: () => water.launch(
+                sourcePreview: waterPreview,
+                sourceRadius: 22.0,
+                sourceSurfaceColor: waterSurfaceColor,
+                sourceBorderSide: waterBorderSide,
+                sourceShadow: waterShadow,
+              ),
+              child: waterPreview,
+            ),
+          ),
+        );
 
         return Column(
           children: [
@@ -682,11 +760,7 @@ class _CampusGrid extends StatelessWidget {
             const SizedBox(height: 12),
             _CardPair(
               allowStack: false,
-              left: tile(
-                const ValueKey('today-water-code'), '用水码', Icons.water_drop_outlined,
-                0xFFF4E9E1, 0xFF9E5535, 0xFF33231D, 0xFFE9A587,
-                onWaterCode,
-              ),
+              left: waterTile,
               right: tile(
                 const ValueKey('today-express'), '快递取件', Icons.inventory_2_outlined,
                 0xFFE9EEF3, 0xFF435B73, 0xFF1E2733, 0xFF95B8DE,

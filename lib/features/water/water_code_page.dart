@@ -1,10 +1,11 @@
 import 'dart:async';
-import 'dart:math' show Random;
-import 'dart:ui' show ImageFilter;
+import 'dart:math' show Random, max, min;
+import 'dart:ui' show ImageFilter, lerpDouble;
 
 // This project uses the SDK Material library and has no material_ui dependency.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/platform/assist_bridge.dart';
@@ -162,7 +163,10 @@ Future<bool> _launchCampus() async =>
     LaunchResult.launched;
 
 /// Returns false only when the host predates the WebView module.
-Future<bool> openWaterCode(BuildContext context) async {
+Future<bool> openWaterCode(
+  BuildContext context, {
+  WaterCodeMorphOrigin? origin,
+}) async {
   String? saved;
   try {
     saved = await WaterCodeBridge.getSavedUrl();
@@ -172,7 +176,8 @@ Future<bool> openWaterCode(BuildContext context) async {
     saved = null;
   }
   if (!context.mounted) return true;
-  if (!isWaterUrl(saved) && await _entry(context) != _EntryResult.saved) {
+  if (!isWaterUrl(saved) &&
+      await _entry(context, origin: origin) != _EntryResult.saved) {
     return true;
   }
   if (context.mounted) {
