@@ -269,8 +269,8 @@ void main() {
     state = create();
     await state.load();
     expect(state.schedule!.courses.last.editId, manual.id);
-    expect(state.schedule!.courses.last.timeRange, '08:20-09:05');
-    expect(widget.data['courses'].last['time'], '08:20');
+    expect(state.schedule!.courses.last.timeRange, '08:00-08:45');
+    expect(widget.data['courses'].last['time'], '08:00');
     expect(CourseEdit.manual(study).id, isNot(manual.id));
   });
 
@@ -355,8 +355,7 @@ void main() {
     (t) async {
       await sync([row]);
       await open(t);
-      await tap(t, key('course-menu'));
-      await tap(t, find.text('添加课程'));
+      await tap(t, key('timetable-add-course'));
       await tap(t, find.text('下一步'));
       expect(find.text('请输入课程名'), findsOneWidget);
       await t.enterText(key('field-课程名'), '自习');
@@ -397,8 +396,8 @@ void main() {
       expect(result.room, '实验室');
       expect(result.weeks, [1, 3, 6]);
       expect(result.sections, [1, 3]);
-      await tap(t, key('course-menu'));
-      await tap(t, find.text('本地修改'));
+      await tap(t, key('timetable-more'));
+      await tap(t, key('timetable-local-edits'));
       await tap(t, find.text('恢复本学期课程'));
       expect(find.textContaining('移除 0 门手动课程，撤销 1 项修改'), findsOneWidget);
       await tap(t, find.text('确认'));
@@ -428,8 +427,8 @@ void main() {
       expect(find.textContaining('将移除 1 次'), findsOneWidget);
       await tap(t, find.text('取消'));
       expect(state.schedule!.coursesFor(week: 7), hasLength(1));
-      await tap(t, key('course-menu'));
-      await tap(t, find.text('本地修改'));
+      await tap(t, key('timetable-more'));
+      await tap(t, key('timetable-local-edits'));
       await tap(t, find.text('恢复本次'));
       await tap(t, find.text('确认'));
       expect(state.schedule!.coursesFor(week: 6), hasLength(1));
@@ -445,15 +444,15 @@ void main() {
         {...row, 'cdmc': '调课楼'},
       ]);
       await open(t);
-      await tap(t, key('course-menu'));
-      await tap(t, find.text('本地修改'));
+      await tap(t, key('timetable-more'));
+      await tap(t, key('timetable-local-edits'));
       expect(find.textContaining('待确认'), findsOneWidget);
       await tap(t, find.text('重新关联'));
       await tap(t, find.textContaining('调课楼').last);
       await tap(t, find.text('确认'));
       expect(state.schedule!.courses, isEmpty);
-      await tap(t, key('course-menu'));
-      await tap(t, find.text('本地修改'));
+      await tap(t, key('timetable-more'));
+      await tap(t, key('timetable-local-edits'));
       await tap(t, find.text('恢复整条'));
       await tap(t, find.text('确认'));
       expect(state.schedule!.courses.single.room, '调课楼');
@@ -535,8 +534,7 @@ void main() {
   ) async {
     await sync([row]);
     await open(t);
-    await tap(t, key('course-menu'));
-    await tap(t, find.text('添加课程'));
+    await tap(t, key('timetable-add-course'));
     final fieldFinder = key('field-课程名');
     expect(fieldFinder, findsOneWidget);
     final fieldElement = t.element(fieldFinder);
@@ -598,8 +596,7 @@ void main() {
       await open(t);
 
       // Non-conflicting add saves directly with undo SnackBar.
-      await tap(t, key('course-menu'));
-      await tap(t, find.text('添加课程'));
+      await tap(t, key('timetable-add-course'));
       await t.enterText(key('field-课程名'), '音乐鉴赏');
       await tap(t, key('select-星期'));
       await tap(t, find.text('星期四').hitTestable().last);

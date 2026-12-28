@@ -1,7 +1,149 @@
 part of 'timetable_screen.dart';
 
-const _axisWidth = 40.0;
+const _baseAxisWidth = 40.0;
 const _figures = [FontFeature.tabularFigures()];
+
+double _scheduleTextScale(BuildContext context) =>
+    MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 1.45);
+
+double _scheduleAxisWidth(double textScale) => textScale <= 1.0
+    ? _baseAxisWidth
+    : (_baseAxisWidth + ((textScale - 1.0) / 0.45) * 4.0).clamp(
+        _baseAxisWidth,
+        44.0,
+      );
+
+double _scheduleSlotHeight(double textScale) => textScale <= 1.0
+    ? CourseBlock.rowHeight
+    : CourseBlock.rowHeight * (1.0 + (textScale - 1.0) * 0.45);
+
+CourseColors _resolvedCourseColors(Course course) =>
+    coursePalette.where((c) => c.stripe == course.colorValue).firstOrNull ??
+    colorsForCourse(course.name);
+
+/// Pure UI visual block that merges consecutive non-conflicting segments of the
+/// same course on the same day into one continuous capsule without mutating
+/// underlying [Course] records.
+class _MergedCourseBlock {
+  const _MergedCourseBlock({
+    required this.courses,
+    required this.startSection,
+    required this.endSection,
+    required this.lane,
+    required this.lanes,
+  });
+
+  final List<Course> courses;
+  final int startSection;
+  final int endSection;
+  final int lane;
+  final int lanes;
+
+  Course get primary => courses.first;
+  int get day => primary.day;
+  bool get isMerged => courses.length > 1;
+
+  double topFor(double slotHeight) =>
+      (startSection - 1) * slotHeight + CourseBlock.gap;
+
+  double heightFor(double slotHeight) =>
+      (endSection - startSection + 1) * slotHeight - 2 * CourseBlock.gap;
+
+  static bool _canMerge(Course prev, Course curr) {
+    final prevEnd = prev.endSection.clamp(1, 12);
+    final currStart = curr.startSection.clamp(1, 12);
+    if (prevEnd + 1 != currStart) return false;
+    final prevName = prev.name.trim();
+    final currName = curr.name.trim();
+    if (prevName.isEmpty || prevName != currName) return false;
+    if (prev.room.trim() != curr.room.trim()) return false;
+    if (prev.teacher.trim() != curr.teacher.trim()) return false;
+    if (_resolvedCourseColors(prev).stripe !=
+        _resolvedCourseColors(curr).stripe) {
+      return false;
+    }
+    return true;
+  }
+
+  static List<_MergedCourseBlock> layout(Iterable<Course> courses) {
+    final result = <_MergedCourseBlock>[];
+    for (var day = 1; day <= 7; day++) {
+      final lessons =
+          courses
+              .where(
+                (c) =>
+                    c.day == day && c.endSection >= 1 && c.startSection <= 12,
+              )
+              .toList()
+            ..sort((a, b) => a.startSection.compareTo(b.startSection));
+      if (lessons.isEmpty) continue;
+
+      // 1. Identify any course occupying a section shared by >=2 courses on this day.
+      final sectionCounts = List<int>.filled(13, 0);
+      for (final c in lessons) {
+        final s = c.startSection.clamp(1, 12);
+        final e = c.endSection.clamp(1, 12);
+        for (var sec = s; sec <= e; sec++) {
+          sectionCounts[sec]++;
+        }
+      }
+
+      final conflicting = <Course>[];
+      final clean = <Course>[];
+      for (final c in lessons) {
+        final s = c.startSection.clamp(1, 12);
+        final e = c.endSection.clamp(1, 12);
+        var hasConflict = false;
+        for (var sec = s; sec <= e; sec++) {
+          if (sectionCounts[sec] >= 2) {
+            hasConflict = true;
+            break;
+          }
+        }
+        if (hasConflict) {
+          conflicting.add(c);
+        } else {
+          clean.add(c);
+        }
+      }
+
+      // 2. Keep conflicting courses laid out individually without merging.
+      if (conflicting.isNotEmpty) {
+        for (final b in CourseBlock.layout(conflicting)) {
+          result.add(
+            _MergedCourseBlock(
+              courses: [b.course],
+              startSection: b.start,
+              endSection: b.end,
+              lane: b.lane,
+              lanes: b.lanes,
+            ),
+          );
+        }
+      }
+
+      // 3. Merge adjacent non-conflicting segments with matching attributes.
+      var i = 0;
+      while (i < clean.length) {
+        final group = <Course>[clean[i]];
+        while (i + 1 < clean.length && _canMerge(group.last, clean[i + 1])) {
+          group.add(clean[++i]);
+        }
+        result.add(
+          _MergedCourseBlock(
+            courses: List.unmodifiable(group),
+            startSection: group.first.startSection.clamp(1, 12),
+            endSection: group.last.endSection.clamp(1, 12),
+            lane: 0,
+            lanes: 1,
+          ),
+        );
+        i++;
+      }
+    }
+    return result;
+  }
+}
 
 int? _todayColumnIndex(List<DateTime>? dates, DateTime now, bool isCurrentWeek) {
   if (dates != null) {
@@ -49,8 +191,9 @@ int? _minutesOfDay(String hhmm) {
 double? timetableCurrentTimeY(
   List<ScheduleSlot> slots,
   DateTime now,
-  int rows,
-) {
+  int rows, {
+  double rowHeight = CourseBlock.rowHeight,
+}) {
   final parsed = <({int section, int start, int end})>[];
   for (var n = 1; n <= rows; n++) {
     final range = ScheduleSlot.rangeFor(slots, [n]);
@@ -69,12 +212,12 @@ double? timetableCurrentTimeY(
     final slot = parsed[i];
     if (current >= slot.start && current <= slot.end) {
       final fraction = (current - slot.start) / (slot.end - slot.start);
-      return ((slot.section - 1) + fraction) * CourseBlock.rowHeight;
+      return ((slot.section - 1) + fraction) * rowHeight;
     }
     if (i + 1 < parsed.length &&
         current > slot.end &&
         current < parsed[i + 1].start) {
-      return slot.section * CourseBlock.rowHeight;
+      return slot.section * rowHeight;
     }
   }
   return null;
@@ -85,16 +228,21 @@ class _WeekHeader extends StatelessWidget {
     required this.dates,
     required this.now,
     required this.isCurrentWeek,
+    required this.axisWidth,
   });
 
   final List<DateTime>? dates;
   final DateTime now;
   final bool isCurrentWeek;
+  final double axisWidth;
 
   @override
   Widget build(BuildContext context) {
     final tc = _TtColors.of(context);
     final monday = dates?.first;
+    final headerScaler = TextScaler.linear(
+      MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 1.15),
+    );
     return Container(
       height: monday == null ? 36 : 54,
       decoration: BoxDecoration(
@@ -107,41 +255,45 @@ class _WeekHeader extends StatelessWidget {
           ),
         ),
       ),
-      child: MediaQuery.withClampedTextScaling(
-        maxScaleFactor: 1.15,
-        child: Row(
-          children: [
-            SizedBox(
-              width: _axisWidth,
-              child: monday == null
-                  ? null
-                  : Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Text(
-                          '${monday.month}',
-                          style: TextStyle(
-                            color: tc.ink,
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                            fontFeatures: _figures,
-                          ),
+      child: Row(
+        children: [
+          SizedBox(
+            width: axisWidth,
+            child: monday == null
+                ? null
+                : Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        '${monday.month}',
+                        textScaler: headerScaler,
+                        style: TextStyle(
+                          color: tc.ink,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          fontFeatures: _figures,
                         ),
-                        Text(
-                          '月',
-                          style: TextStyle(color: tc.muted, fontSize: 10),
+                      ),
+                      Text(
+                        '月',
+                        textScaler: headerScaler,
+                        style: TextStyle(
+                          color: tc.muted,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w400,
                         ),
-                      ],
-                    ),
-            ),
-            for (var i = 0; i < 7; i++) Expanded(child: _day(tc, i, dates?[i])),
-          ],
-        ),
+                      ),
+                    ],
+                  ),
+          ),
+          for (var i = 0; i < 7; i++)
+            Expanded(child: _day(tc, i, dates?[i], headerScaler)),
+        ],
       ),
     );
   }
 
-  Widget _day(_TtColors tc, int i, DateTime? date) {
+  Widget _day(_TtColors tc, int i, DateTime? date, TextScaler scaler) {
     final today = date == null
         ? isCurrentWeek && now.weekday == i + 1
         : DateUtils.isSameDay(date, now);
@@ -157,6 +309,7 @@ class _WeekHeader extends StatelessWidget {
       children: [
         Text(
           ScheduleData.weekdayNames[i].substring(2),
+          textScaler: scaler,
           style: TextStyle(
             color: tc.ink,
             fontSize: 12,
@@ -186,6 +339,7 @@ class _WeekHeader extends StatelessWidget {
                 : null,
             child: Text(
               '${date.day}',
+              textScaler: scaler,
               style: TextStyle(
                 fontFeatures: _figures,
                 fontSize: 12,
@@ -231,7 +385,7 @@ class _WeekPagerState extends State<_WeekPager> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _reduced = MediaQuery.disableAnimationsOf(context);
+    _reduced = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     if (_reduced && _pages.hasClients) _settle();
   }
 
@@ -331,8 +485,11 @@ class _WeekGrid extends StatelessWidget {
     required this.todayIndex,
     required this.now,
     required this.busy,
+    required this.axisWidth,
+    required this.slotHeight,
+    required this.textScale,
     required this.onRefresh,
-    required this.onCourse,
+    required this.onBlock,
     required this.onAddAt,
   });
 
@@ -342,8 +499,11 @@ class _WeekGrid extends StatelessWidget {
   final int? todayIndex;
   final DateTime now;
   final bool busy;
+  final double axisWidth;
+  final double slotHeight;
+  final double textScale;
   final Future<void> Function() onRefresh;
-  final ValueChanged<Course> onCourse;
+  final ValueChanged<_MergedCourseBlock> onBlock;
   final void Function(int day, int section) onAddAt;
 
   Color _currentTimeColor(BuildContext context, _TtColors tc) {
@@ -358,22 +518,26 @@ class _WeekGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tc = _TtColors.of(context);
-    final blocks = CourseBlock.layout(courses);
-    final rows = blocks.any((block) => block.end > 10) ? 12 : 10;
-    final timeY = todayIndex != null
-        ? timetableCurrentTimeY(slots, now, rows)
+    final blocks = _MergedCourseBlock.layout(courses);
+    final rows = blocks.any((block) => block.endSection > 10) ? 12 : 10;
+    final visibleToday =
+        todayIndex != null && todayIndex! >= 0 && todayIndex! < 7
+        ? todayIndex
+        : null;
+    final timeY = visibleToday != null
+        ? timetableCurrentTimeY(slots, now, rows, rowHeight: slotHeight)
         : null;
     final timeColor = _currentTimeColor(context, tc);
     return LayoutBuilder(
       key: const ValueKey('schedule-grid'),
       builder: (context, bounds) {
-        final dayWidth = (bounds.maxWidth - _axisWidth) / 7;
+        final dayWidth = (bounds.maxWidth - axisWidth) / 7;
         return WarmScrollEdgeFade(
           top: false,
           bottom: true,
           bottomHeight: math.max(
             28.0,
-            MediaQuery.paddingOf(context).bottom + 12.0,
+            MediaQuery.viewPaddingOf(context).bottom + 12.0,
           ),
           color: tc.paper,
           child: WarmPullToRefresh(
@@ -385,11 +549,13 @@ class _WeekGrid extends StatelessWidget {
               physics: const TautBouncingScrollPhysics.pullToRefresh(),
               padding: EdgeInsets.only(bottom: bottom),
               child: SizedBox(
-                height: rows * CourseBlock.rowHeight,
+                height: rows * slotHeight,
                 child: CustomPaint(
                   painter: _GridLines(
                     rows: rows,
-                    todayIndex: todayIndex,
+                    axisWidth: axisWidth,
+                    slotHeight: slotHeight,
+                    todayIndex: visibleToday,
                     dark: tc.dark,
                     todayColor: tc.todayCol,
                   ),
@@ -397,7 +563,7 @@ class _WeekGrid extends StatelessWidget {
                     fit: StackFit.expand,
                     children: [
                       Positioned.fill(
-                        left: _axisWidth,
+                        left: axisWidth,
                         child: GestureDetector(
                           key: const ValueKey('schedule-blank-grid'),
                           behavior: HitTestBehavior.translucent,
@@ -407,8 +573,7 @@ class _WeekGrid extends StatelessWidget {
                               return;
                             }
                             final day = (local.dx / dayWidth).floor() + 1;
-                            final section =
-                                (local.dy / CourseBlock.rowHeight).floor() + 1;
+                            final section = (local.dy / slotHeight).floor() + 1;
                             if (day < 1 ||
                                 day > 7 ||
                                 section < 1 ||
@@ -417,9 +582,9 @@ class _WeekGrid extends StatelessWidget {
                             }
                             final occupied = blocks.any(
                               (b) =>
-                                  b.course.day == day &&
-                                  section >= b.start &&
-                                  section <= b.end,
+                                  b.day == day &&
+                                  section >= b.startSection &&
+                                  section <= b.endSection,
                             );
                             if (occupied) return;
                             PaperHaptics.tap();
@@ -430,24 +595,24 @@ class _WeekGrid extends StatelessWidget {
                       Positioned(
                         left: 0,
                         top: 0,
-                        width: _axisWidth,
+                        width: axisWidth,
                         child: Column(
                           children: [
                             for (var n = 1; n <= rows; n++)
                               _Period(
                                 number: n,
                                 range: ScheduleSlot.rangeFor(slots, [n]),
+                                width: axisWidth,
+                                height: slotHeight,
+                                textScale: textScale,
                               ),
                           ],
                         ),
                       ),
-                      if (todayIndex != null &&
-                          todayIndex! >= 0 &&
-                          todayIndex! < 7 &&
-                          timeY != null)
+                      if (visibleToday != null && timeY != null)
                         Positioned(
                           key: const ValueKey('schedule-current-time-line'),
-                          left: _axisWidth + todayIndex! * dayWidth,
+                          left: axisWidth + visibleToday * dayWidth,
                           top: timeY - 3,
                           width: dayWidth,
                           height: 6,
@@ -463,25 +628,29 @@ class _WeekGrid extends StatelessWidget {
                       for (final block in blocks)
                         Positioned(
                           left:
-                              _axisWidth +
-                              (block.course.day - 1 + block.lane / block.lanes) *
+                              axisWidth +
+                              (block.day - 1 + block.lane / block.lanes) *
                                   dayWidth +
                               CourseBlock.gap,
                           width: math.max(
                             0,
                             dayWidth / block.lanes - 2 * CourseBlock.gap,
                           ),
-                          top: block.top,
-                          height: block.height,
+                          top: block.topFor(slotHeight),
+                          height: block.heightFor(slotHeight),
                           child: _CourseTile(
                             block: block,
-                            ongoing: _isCourseOngoing(
-                              block.course,
-                              slots,
-                              now,
-                              todayIndex,
+                            blockHeight: block.heightFor(slotHeight),
+                            textScale: textScale,
+                            ongoing: block.courses.any(
+                              (c) => _isCourseOngoing(
+                                c,
+                                slots,
+                                now,
+                                visibleToday,
+                              ),
                             ),
-                            onTap: () => onCourse(block.course),
+                            onTap: () => onBlock(block),
                           ),
                         ),
                       if (blocks.isEmpty)
@@ -496,6 +665,7 @@ class _WeekGrid extends StatelessWidget {
                                   style: TextStyle(
                                     color: tc.muted,
                                     fontSize: 14,
+                                    fontWeight: FontWeight.w400,
                                   ),
                                 ),
                               ),
@@ -545,17 +715,28 @@ class _CurrentTimeLinePainter extends CustomPainter {
 }
 
 class _Period extends StatelessWidget {
-  const _Period({required this.number, required this.range});
+  const _Period({
+    required this.number,
+    required this.range,
+    required this.width,
+    required this.height,
+    required this.textScale,
+  });
+
   final int number;
   final String range;
+  final double width;
+  final double height;
+  final double textScale;
 
   @override
   Widget build(BuildContext context) {
     final tc = _TtColors.of(context);
+    final scaler = TextScaler.linear(textScale);
     return SizedBox(
       key: ValueKey('period-$number'),
-      height: CourseBlock.rowHeight,
-      width: _axisWidth,
+      height: height,
+      width: width,
       child: Center(
         child: FittedBox(
           fit: BoxFit.scaleDown,
@@ -564,6 +745,9 @@ class _Period extends StatelessWidget {
             children: [
               Text(
                 '$number',
+                maxLines: 1,
+                softWrap: false,
+                textScaler: scaler,
                 style: TextStyle(
                   fontSize: 13,
                   height: 1.3,
@@ -576,9 +760,13 @@ class _Period extends StatelessWidget {
               for (final time in range.split('-'))
                 Text(
                   time,
+                  maxLines: 1,
+                  softWrap: false,
+                  textScaler: scaler,
                   style: TextStyle(
                     fontSize: 9,
                     height: 1.25,
+                    fontWeight: FontWeight.w400,
                     color: tc.muted,
                     fontFeatures: _figures,
                   ),
@@ -594,20 +782,23 @@ class _Period extends StatelessWidget {
 class _CourseTile extends StatelessWidget {
   const _CourseTile({
     required this.block,
+    required this.blockHeight,
+    required this.textScale,
     required this.ongoing,
     required this.onTap,
   });
-  final CourseBlock block;
+
+  final _MergedCourseBlock block;
+  final double blockHeight;
+  final double textScale;
   final bool ongoing;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final tc = _TtColors.of(context);
-    final course = block.course;
-    final colors =
-        coursePalette.where((c) => c.stripe == course.colorValue).firstOrNull ??
-        colorsForCourse(course.name);
+    final course = block.primary;
+    final colors = _resolvedCourseColors(course);
     final accent = Color(tc.dark ? colors.darkStripe : colors.stripe);
     final tilePaper = accent.withValues(alpha: tc.dark ? 0.16 : 0.10);
     final borderColor = accent.withValues(
@@ -621,16 +812,42 @@ class _CourseTile extends StatelessWidget {
         : Color.lerp(accent, const Color(0xFF181816), 0.42)!.withValues(
             alpha: 0.86,
           );
+
+    const nameFontSize = 10.5;
+    const nameHeightRatio = 1.2;
+    const roomFontSize = 9.5;
+    const roomHeightRatio = 1.2;
+    const roomGap = 3.0;
+
+    final nameLineHeight = nameFontSize * nameHeightRatio * textScale;
+    final roomLineHeight = roomFontSize * roomHeightRatio * textScale;
+    final availHeight = math.max(0.0, blockHeight - 10.0);
     final room = course.room.trim();
-    final roomLines = room.isEmpty
-        ? 0
-        : block.height < 100
-        ? 1
-        : 2;
-    final maxLines = ((block.height - 12 - roomLines * 12) / 13).floor().clamp(
-      1,
-      6,
-    );
+
+    int roomMaxLines = 0;
+    int nameMaxLines = 1;
+    if (room.isEmpty) {
+      nameMaxLines = (availHeight / nameLineHeight).floor().clamp(1, 8);
+    } else {
+      final nameLinesWithTwoRoom =
+          ((availHeight - roomGap - roomLineHeight * 2) / nameLineHeight)
+              .floor();
+      if (blockHeight >= 100 && nameLinesWithTwoRoom >= 2) {
+        roomMaxLines = 2;
+        nameMaxLines = nameLinesWithTwoRoom.clamp(2, 8);
+      } else if (availHeight >= nameLineHeight + roomGap + roomLineHeight) {
+        roomMaxLines = 1;
+        nameMaxLines =
+            ((availHeight - roomGap - roomLineHeight) / nameLineHeight)
+                .floor()
+                .clamp(1, 8);
+      } else {
+        roomMaxLines = 0;
+        nameMaxLines = (availHeight / nameLineHeight).floor().clamp(1, 8);
+      }
+    }
+
+    final scaler = TextScaler.linear(textScale);
     const radius = BorderRadius.all(Radius.circular(10));
     final content = Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -639,41 +856,41 @@ class _CourseTile extends StatelessWidget {
         Expanded(
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 3),
-            child: MediaQuery.withClampedTextScaling(
-              maxScaleFactor: 1,
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Flexible(
-                    child: Text(
-                      course.name,
-                      textAlign: TextAlign.center,
-                      maxLines: maxLines,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: titleColor,
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w600,
-                        height: 1.2,
-                      ),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Flexible(
+                  child: Text(
+                    course.name,
+                    textAlign: TextAlign.center,
+                    maxLines: nameMaxLines,
+                    overflow: TextOverflow.ellipsis,
+                    textScaler: scaler,
+                    style: TextStyle(
+                      color: titleColor,
+                      fontSize: nameFontSize,
+                      fontWeight: FontWeight.w600,
+                      height: nameHeightRatio,
                     ),
                   ),
-                  if (room.isNotEmpty) ...[
-                    const SizedBox(height: 3),
-                    Text(
-                      '@$room',
-                      textAlign: TextAlign.center,
-                      maxLines: roomLines,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: roomColor,
-                        fontSize: 9.5,
-                        height: 1.2,
-                      ),
+                ),
+                if (room.isNotEmpty && roomMaxLines > 0) ...[
+                  const SizedBox(height: roomGap),
+                  Text(
+                    '@$room',
+                    textAlign: TextAlign.center,
+                    maxLines: roomMaxLines,
+                    overflow: TextOverflow.ellipsis,
+                    textScaler: scaler,
+                    style: TextStyle(
+                      color: roomColor,
+                      fontSize: roomFontSize,
+                      fontWeight: FontWeight.w400,
+                      height: roomHeightRatio,
                     ),
-                  ],
+                  ),
                 ],
-              ),
+              ],
             ),
           ),
         ),
@@ -719,23 +936,27 @@ class _CourseTile extends StatelessWidget {
 class _GridLines extends CustomPainter {
   const _GridLines({
     required this.rows,
+    required this.axisWidth,
+    required this.slotHeight,
     this.todayIndex,
     required this.dark,
     required this.todayColor,
   });
 
   final int rows;
+  final double axisWidth;
+  final double slotHeight;
   final int? todayIndex;
   final bool dark;
   final Color todayColor;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final colWidth = (size.width - _axisWidth) / 7;
+    final colWidth = (size.width - axisWidth) / 7;
     if (todayIndex != null && todayIndex! >= 0 && todayIndex! < 7) {
       canvas.drawRect(
         Rect.fromLTWH(
-          _axisWidth + todayIndex! * colWidth,
+          axisWidth + todayIndex! * colWidth,
           0,
           colWidth,
           size.height,
@@ -754,7 +975,7 @@ class _GridLines extends CustomPainter {
           ? Colors.white.withValues(alpha: 0.095)
           : WarmPaper.ink.withValues(alpha: 0.10);
     for (var period = 1; period <= rows; period++) {
-      final y = period * CourseBlock.rowHeight;
+      final y = period * slotHeight;
       final isBreak = period == 4 || period == 8;
       canvas.drawLine(
         Offset(0, y),
@@ -767,6 +988,8 @@ class _GridLines extends CustomPainter {
   @override
   bool shouldRepaint(_GridLines oldDelegate) =>
       oldDelegate.rows != rows ||
+      oldDelegate.axisWidth != axisWidth ||
+      oldDelegate.slotHeight != slotHeight ||
       oldDelegate.todayIndex != todayIndex ||
       oldDelegate.dark != dark ||
       oldDelegate.todayColor != todayColor;

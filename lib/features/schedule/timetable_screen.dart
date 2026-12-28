@@ -17,8 +17,10 @@ import '../../core/ui/reduced_glass.dart';
 import '../../core/ui/semester_wheel_sheet.dart';
 import '../../core/ui/taut_bouncing_scroll_physics.dart';
 import '../../core/ui/warm_glass_sheet.dart';
+import '../../core/ui/warm_grouped_card.dart';
 import '../../core/ui/warm_pull_to_refresh.dart';
 import '../../core/ui/warm_scroll_edge_fade.dart';
+import '../../core/ui/warm_segmented_control.dart';
 import '../../theme/palette.dart';
 import 'week_grid_layout.dart';
 
@@ -120,6 +122,129 @@ class _TimetableScreenState extends State<TimetableScreen> {
     } else {
       _selectWeek(state.currentWeek.clamp(1, _maxWeek));
     }
+  }
+
+  Future<void> _showMoreOptions() async {
+    final term = _term;
+    final choice = await showWarmGlassSheet<String>(
+      context: context,
+      semanticLabel: '更多选项',
+      builder: (sheetContext) => AnimatedBuilder(
+        animation: state,
+        builder: (context, _) {
+          final tc = _TtColors.of(context);
+          final colors = Theme.of(context).colorScheme;
+          final warm = isWarmToday(context);
+          final book = state.courseBook;
+          final editCount = book?.edits.length ?? 0;
+          final hasPending =
+              book != null && book.edits.values.any(book.pending);
+          final editSubtitle = editCount == 0
+              ? '暂无本地修改'
+              : hasPending
+              ? '已修改 $editCount 条 · 有待确认'
+              : '已修改 $editCount 条';
+          final rowTitleStyle = TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w600,
+            color: tc.ink,
+          );
+          final rowSubtitleStyle = TextStyle(
+            fontSize: 12.5,
+            fontWeight: FontWeight.w400,
+            color: tc.muted,
+            fontFeatures: _figures,
+          );
+          return SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20, 2, 20, 14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '更多选项',
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w700,
+                    color: tc.ink,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                WarmGroupedCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      WarmGroupRow(
+                        key: const ValueKey('timetable-local-edits'),
+                        minHeight: 64,
+                        leading: Badge(
+                          isLabelVisible: hasPending,
+                          child: WarmIconBadge(
+                            icon: Icons.edit_note_rounded,
+                            background: tc.dark
+                                ? const Color(0xFF2B271F)
+                                : (warm
+                                      ? const Color(0xFFF3ECE0)
+                                      : colors.primaryContainer),
+                            foreground: tc.dark
+                                ? const Color(0xFFF6C481)
+                                : (warm
+                                      ? const Color(0xFF8A5A1E)
+                                      : colors.onPrimaryContainer),
+                          ),
+                        ),
+                        title: Text('本地修改', style: rowTitleStyle),
+                        subtitle: Text(editSubtitle, style: rowSubtitleStyle),
+                        trailing: const WarmChevron(),
+                        onTap: () => Navigator.pop(sheetContext, 'edits'),
+                      ),
+                      const WarmCardDivider(indent: 68, endIndent: 16),
+                      WarmGroupRow(
+                        key: const ValueKey('timetable-calibrate-week'),
+                        minHeight: 64,
+                        leading: WarmIconBadge(
+                          icon: Icons.calendar_month_outlined,
+                          background: tc.dark
+                              ? const Color(0xFF1A2E24)
+                              : (warm
+                                    ? WarmPaper.lessonBackground
+                                    : colors.primaryContainer),
+                          foreground: tc.dark
+                              ? const Color(0xFF6FD4B0)
+                              : (warm
+                                    ? WarmPaper.lesson
+                                    : colors.onPrimaryContainer),
+                        ),
+                        title: Text('校准当前周次', style: rowTitleStyle),
+                        subtitle: Text(
+                          '调整校历第一周起始日期',
+                          style: rowSubtitleStyle,
+                        ),
+                        trailing: const WarmChevron(),
+                        onTap: state.busy
+                            ? null
+                            : () => Navigator.pop(sheetContext, 'calibrate'),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+    if (!mounted || choice == null) return;
+    if (choice == 'calibrate') {
+      await _calibrate(term);
+      return;
+    }
+    final book = state.courseBook;
+    if (book == null) {
+      showMessage(context, '请先同步课表');
+      return;
+    }
+    await _localChanges(book);
   }
 
   Future<void> _chooseWeek() async {
@@ -305,6 +430,146 @@ class _TimetableScreenState extends State<TimetableScreen> {
     }
   }
 
+  Future<void> _showBlock(_MergedCourseBlock block, int pageWeek) async {
+    if (!block.isMerged) {
+      await _showCourse(block.primary, pageWeek);
+      return;
+    }
+    final book = state.courseBook;
+    final segments = block.courses;
+    final weekday = ScheduleData.weekdayNames[block.day - 1];
+    final mergedPeriod =
+        '第${block.startSection}-${block.endSection}节（${segments.map((c) => c.periodLabel).join(' + ')}）';
+    final mergedTimes = [
+      for (final c in segments) state.timeRangeFor(c),
+    ].where((t) => t.isNotEmpty).join(' · ');
+    var selectedIndex = 0;
+
+    final result = await _sheet<({Course course, _CourseAction action})>(
+      context,
+      (sheet) => StatefulBuilder(
+        builder: (context, update) {
+          final tc = _TtColors.of(context);
+          final selected = segments[selectedIndex];
+          final edit = book?.lookup(selected);
+          final weeks = selected.rawWeeks.isNotEmpty
+              ? selected.rawWeeks
+              : selected.weeks.isEmpty
+              ? '每周'
+              : '第 ${selected.weeks.join('、')} 周';
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                selected.name,
+                style: const TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 18),
+              _row(
+                '时间',
+                [
+                  '$weekday · $mergedPeriod',
+                  if (mergedTimes.isNotEmpty) mergedTimes,
+                ].join('\n'),
+              ),
+              _row('教室', selected.room),
+              _row('教师', selected.teacher),
+              _row('周次', weeks),
+              if (selected.flag.isNotEmpty) _row('备注', selected.flag),
+              const SizedBox(height: 4),
+              Text(
+                '选择要操作的课段（共 ${segments.length} 段）',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: tc.muted,
+                  fontFeatures: _figures,
+                ),
+              ),
+              const SizedBox(height: 8),
+              if (segments.length <= 3)
+                WarmSegmentedControl<int>(
+                  value: selectedIndex,
+                  height: 36,
+                  tabularFigures: true,
+                  options: [
+                    for (var i = 0; i < segments.length; i++)
+                      WarmSegmentOption(
+                        key: ValueKey('merged-segment-$i'),
+                        value: i,
+                        label: segments[i].periodLabel,
+                      ),
+                  ],
+                  onChanged: (index) {
+                    PaperHaptics.tick();
+                    update(() => selectedIndex = index);
+                  },
+                )
+              else
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (var i = 0; i < segments.length; i++)
+                      ChoiceChip(
+                        key: ValueKey('merged-segment-$i'),
+                        label: Text(
+                          segments[i].periodLabel,
+                          style: const TextStyle(fontFeatures: _figures),
+                        ),
+                        selected: selectedIndex == i,
+                        onSelected: (_) {
+                          PaperHaptics.tick();
+                          update(() => selectedIndex = i);
+                        },
+                      ),
+                  ],
+                ),
+              const SizedBox(height: 14),
+              if (edit == null)
+                const Text('无法唯一识别该段排课，暂不能修改。')
+              else
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    FilledButton(
+                      onPressed: () => Navigator.pop(
+                        sheet,
+                        (course: selected, action: _CourseAction.edit),
+                      ),
+                      child: const Text('编辑'),
+                    ),
+                    OutlinedButton(
+                      onPressed: () => Navigator.pop(
+                        sheet,
+                        (course: selected, action: _CourseAction.delete),
+                      ),
+                      child: const Text('删除'),
+                    ),
+                    if (edit.changes > 0)
+                      TextButton(
+                        onPressed: () => Navigator.pop(
+                          sheet,
+                          (course: selected, action: _CourseAction.restore),
+                        ),
+                        child: const Text('恢复'),
+                      ),
+                  ],
+                ),
+            ],
+          );
+        },
+      ),
+    );
+    if (!mounted || result == null || book == null) return;
+    final edit = book.lookup(result.course);
+    if (edit == null) return;
+    await _actOnCourse(book, edit, result.course, pageWeek, result.action);
+  }
+
   Future<void> _showCourse(Course course, int pageWeek) async {
     final book = state.courseBook;
     final edit = book?.lookup(course);
@@ -374,7 +639,12 @@ class _TimetableScreenState extends State<TimetableScreen> {
           width: 52,
           child: Text(label, style: TextStyle(color: _TtColors.of(context).muted)),
         ),
-        Expanded(child: Text(value.isEmpty ? '未注明' : value)),
+        Expanded(
+          child: Text(
+            value.isEmpty ? '未注明' : value,
+            style: const TextStyle(fontFeatures: _figures),
+          ),
+        ),
       ],
     ),
   );
@@ -388,13 +658,24 @@ class _TimetableScreenState extends State<TimetableScreen> {
     final week = _weekShown;
     final maxWeek = _maxWeek;
     final away = term != state.defaultSemester || week != state.currentWeek;
-    final bottom = math.max(100.0, MediaQuery.paddingOf(context).bottom + 8);
+    final bottom = math.max(
+      100.0,
+      MediaQuery.viewPaddingOf(context).bottom + 8,
+    );
     final iconColor = tc.dark
         ? const Color(0xFFF2F0EA)
         : const Color(0xFF181816);
     final compact = MediaQuery.sizeOf(context).width < 360;
     final buttonWidth = compact ? 30.0 : 34.0;
-    final reduced = MediaQuery.disableAnimationsOf(context);
+    final reduced = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final textScale = _scheduleTextScale(context);
+    final axisWidth = _scheduleAxisWidth(textScale);
+    final slotHeight = _scheduleSlotHeight(textScale);
+    final titleTextScale = MediaQuery.textScalerOf(context)
+        .scale(1.0)
+        .clamp(1.0, 1.35);
+    final hasPendingEdits =
+        book != null && book.edits.values.any(book.pending);
     return Material(
       color: tc.paper,
       child: SafeArea(
@@ -403,25 +684,23 @@ class _TimetableScreenState extends State<TimetableScreen> {
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(14, 6, 12, 6),
-              child: Row(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Expanded(
-                    child: InkWell(
-                      key: const ValueKey('schedule-week-picker'),
-                      onTap: _chooseWeek,
-                      borderRadius: BorderRadius.circular(12),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 4,
-                          vertical: 4,
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            SizedBox(
-                              height:
-                                  MediaQuery.textScalerOf(context).scale(22) *
-                                  1.25,
+                  Row(
+                    children: [
+                      Expanded(
+                        child: InkWell(
+                          key: const ValueKey('schedule-week-picker'),
+                          onTap: _chooseWeek,
+                          borderRadius: BorderRadius.circular(12),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 4,
+                              vertical: 2,
+                            ),
+                            child: SizedBox(
+                              height: 22 * titleTextScale * 1.25,
                               child: Row(
                                 children: [
                                   Flexible(
@@ -431,6 +710,9 @@ class _TimetableScreenState extends State<TimetableScreen> {
                                       child: Text(
                                         '第 $week 周',
                                         maxLines: 1,
+                                        textScaler: TextScaler.linear(
+                                          titleTextScale,
+                                        ),
                                         style: TextStyle(
                                           fontSize: 22,
                                           height: 1.25,
@@ -448,144 +730,196 @@ class _TimetableScreenState extends State<TimetableScreen> {
                                 ],
                               ),
                             ),
-                            Text(
-                              '${term.label}${schedule != null && !state.hasSession ? ' · 离线' : ''}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: tc.muted,
-                                fontSize: 11,
-                                fontFeatures: _figures,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      if (schedule != null) ...[
+                        _GlassCapsule(
+                          dark: tc.dark,
+                          children: [
+                            _GlassCapsuleButton(
+                              buttonKey: const ValueKey(
+                                'schedule-previous-week',
+                              ),
+                              tooltip: '上一周',
+                              width: buttonWidth,
+                              enabled: week > 1,
+                              onTap: () => _selectWeek(_weekShown - 1),
+                              child: Icon(
+                                Icons.chevron_left_rounded,
+                                size: 18,
+                                color: week > 1
+                                    ? iconColor
+                                    : iconColor.withValues(alpha: 0.28),
+                              ),
+                            ),
+                            _GlassCapsuleDivider(dark: tc.dark),
+                            _GlassCapsuleButton(
+                              buttonKey: const ValueKey('schedule-next-week'),
+                              tooltip: '下一周',
+                              width: buttonWidth,
+                              enabled: week < maxWeek,
+                              onTap: () => _selectWeek(_weekShown + 1),
+                              child: Icon(
+                                Icons.chevron_right_rounded,
+                                size: 18,
+                                color: week < maxWeek
+                                    ? iconColor
+                                    : iconColor.withValues(alpha: 0.28),
                               ),
                             ),
                           ],
                         ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  if (schedule != null) ...[
-                    _GlassCapsule(
-                      dark: tc.dark,
-                      children: [
-                        _GlassCapsuleButton(
-                          buttonKey: const ValueKey('schedule-previous-week'),
-                          tooltip: '上一周',
-                          width: buttonWidth,
-                          enabled: week > 1,
-                          onTap: () => _selectWeek(_weekShown - 1),
-                          child: Icon(
-                            Icons.chevron_left_rounded,
-                            size: 18,
-                            color: week > 1
-                                ? iconColor
-                                : iconColor.withValues(alpha: 0.28),
-                          ),
-                        ),
-                        _GlassCapsuleDivider(dark: tc.dark),
-                        _GlassCapsuleButton(
-                          buttonKey: const ValueKey('schedule-next-week'),
-                          tooltip: '下一周',
-                          width: buttonWidth,
-                          enabled: week < maxWeek,
-                          onTap: () => _selectWeek(_weekShown + 1),
-                          child: Icon(
-                            Icons.chevron_right_rounded,
-                            size: 18,
-                            color: week < maxWeek
-                                ? iconColor
-                                : iconColor.withValues(alpha: 0.28),
-                          ),
-                        ),
+                        const SizedBox(width: 6),
                       ],
-                    ),
-                    const SizedBox(width: 6),
-                  ],
-                  _GlassCapsule(
-                    dark: tc.dark,
-                    children: [
-                      if (schedule != null) ...[
-                        PopupMenuButton<bool>(
-                          key: const ValueKey('course-menu'),
-                          tooltip: '添加课程或管理本地修改',
-                          color: tc.card,
-                          padding: EdgeInsets.zero,
-                          onOpened: PaperHaptics.tap,
-                          onSelected: (add) => _manageCourses(add, week),
-                          itemBuilder: (_) => const [
-                            PopupMenuItem(value: true, child: Text('添加课程')),
-                            PopupMenuItem(value: false, child: Text('本地修改')),
-                          ],
-                          child: SizedBox(
-                            width: buttonWidth,
-                            height: _GlassCapsule.height,
-                            child: Center(
+                      _GlassCapsule(
+                        dark: tc.dark,
+                        children: [
+                          if (schedule != null) ...[
+                            _GlassCapsuleButton(
+                              buttonKey: const ValueKey('timetable-add-course'),
+                              tooltip: '添加课程',
+                              width: buttonWidth,
+                              enabled: true,
+                              onTap: () => _addCourse(week),
+                              child: Icon(
+                                Icons.add_rounded,
+                                size: 18,
+                                color: iconColor,
+                              ),
+                            ),
+                            _GlassCapsuleDivider(dark: tc.dark),
+                            _GlassCapsuleButton(
+                              buttonKey: const ValueKey('timetable-more'),
+                              tooltip: '更多选项',
+                              width: buttonWidth,
+                              enabled: true,
+                              onTap: _showMoreOptions,
                               child: Badge(
-                                isLabelVisible:
-                                    book != null &&
-                                    book.edits.values.any(book.pending),
+                                isLabelVisible: hasPendingEdits,
                                 child: Icon(
-                                  Icons.add_rounded,
+                                  Icons.more_horiz_rounded,
                                   size: 18,
                                   color: iconColor,
                                 ),
                               ),
                             ),
+                            _GlassCapsuleDivider(dark: tc.dark),
+                          ],
+                          _GlassCapsuleButton(
+                            buttonKey: const ValueKey('refresh-课表'),
+                            tooltip: '刷新课表',
+                            width: buttonWidth,
+                            enabled: !state.busy,
+                            onTap: () => _refresh(
+                              term: term == state.defaultSemester ? null : term,
+                            ),
+                            child: SizedBox.square(
+                              dimension: 18,
+                              child: Center(
+                                child: AnimatedSwitcher(
+                                  duration: reduced
+                                      ? Duration.zero
+                                      : const Duration(milliseconds: 200),
+                                  child: state.busy
+                                      ? DotMatrixLoader(
+                                          key: const ValueKey(
+                                            'schedule-loader',
+                                          ),
+                                          size: 15,
+                                          color: iconColor,
+                                        )
+                                      : Icon(
+                                          Icons.refresh_rounded,
+                                          key: const ValueKey(
+                                            'schedule-refresh',
+                                          ),
+                                          size: 18,
+                                          color: iconColor,
+                                        ),
+                                ),
+                              ),
+                            ),
                           ),
-                        ),
-                        _GlassCapsuleDivider(dark: tc.dark),
-                      ],
-                      _GlassCapsuleButton(
-                        buttonKey: const ValueKey('schedule-current-term'),
-                        tooltip: '回到本周',
-                        width: buttonWidth,
-                        enabled: !state.busy,
-                        onTap: _returnToCurrent,
-                        child: Badge(
-                          isLabelVisible: away,
-                          backgroundColor: tc.green,
-                          child: Icon(
-                            Icons.my_location_rounded,
-                            size: 17,
-                            color: state.busy
-                                ? iconColor.withValues(alpha: 0.35)
-                                : iconColor,
-                          ),
-                        ),
+                        ],
                       ),
-                      _GlassCapsuleDivider(dark: tc.dark),
-                      _GlassCapsuleButton(
-                        buttonKey: const ValueKey('refresh-课表'),
-                        tooltip: '刷新课表',
-                        width: buttonWidth,
-                        enabled: !state.busy,
-                        onTap: () => _refresh(
-                          term: term == state.defaultSemester ? null : term,
-                        ),
-                        child: SizedBox.square(
-                          dimension: 18,
-                          child: Center(
-                            child: AnimatedSwitcher(
-                              duration: reduced
-                                  ? Duration.zero
-                                  : const Duration(milliseconds: 200),
-                              child: state.busy
-                                  ? DotMatrixLoader(
-                                      key: const ValueKey('schedule-loader'),
-                                      size: 15,
-                                      color: iconColor,
-                                    )
-                                  : Icon(
-                                      Icons.refresh_rounded,
-                                      key: const ValueKey('schedule-refresh'),
-                                      size: 18,
-                                      color: iconColor,
-                                    ),
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  SizedBox(
+                    height: 26,
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: InkWell(
+                            onTap: _chooseWeek,
+                            borderRadius: BorderRadius.circular(8),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                              ),
+                              child: Align(
+                                alignment: Alignment.centerLeft,
+                                child: Text(
+                                  '${term.label}${schedule != null && !state.hasSession ? ' · 离线' : ''}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: tc.muted,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w400,
+                                    fontFeatures: _figures,
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                    ],
+                        Builder(
+                          builder: (_) {
+                            final pill = away
+                                ? Padding(
+                                    padding: const EdgeInsets.only(left: 8),
+                                    child: _GlassCapsule(
+                                      dark: tc.dark,
+                                      height: 26,
+                                      children: [
+                                        _GlassCapsuleTextButton(
+                                          buttonKey: const ValueKey(
+                                            'timetable-back-today',
+                                          ),
+                                          tooltip: '回到本周',
+                                          label: '本周',
+                                          height: 26,
+                                          enabled: !state.busy,
+                                          textColor: state.busy
+                                              ? iconColor.withValues(
+                                                  alpha: 0.35,
+                                                )
+                                              : iconColor,
+                                          onTap: _returnToCurrent,
+                                        ),
+                                      ],
+                                    ),
+                                  )
+                                : const SizedBox.shrink();
+                            if (reduced) return pill;
+                            return AnimatedSize(
+                              duration: const Duration(milliseconds: 200),
+                              curve: Curves.easeOutCubic,
+                              alignment: Alignment.centerRight,
+                              child: AnimatedOpacity(
+                                opacity: away ? 1.0 : 0.0,
+                                duration: const Duration(milliseconds: 160),
+                                curve: Curves.easeOutCubic,
+                                child: pill,
+                              ),
+                            );
+                          },
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),
@@ -623,6 +957,7 @@ class _TimetableScreenState extends State<TimetableScreen> {
                       now,
                       isCurrentWeek,
                     );
+                    final pageCourses = schedule.coursesFor(week: pageWeek);
                     return Column(
                       key: ValueKey('schedule-page-$pageWeek'),
                       children: [
@@ -630,19 +965,23 @@ class _TimetableScreenState extends State<TimetableScreen> {
                           dates: dates,
                           now: now,
                           isCurrentWeek: isCurrentWeek,
+                          axisWidth: axisWidth,
                         ),
                         Expanded(
                           child: _WeekGrid(
-                            courses: schedule.coursesFor(week: pageWeek),
+                            courses: pageCourses,
                             slots: state.slots,
                             bottom: bottom,
                             todayIndex: todayIndex,
                             now: now,
                             busy: state.busy,
+                            axisWidth: axisWidth,
+                            slotHeight: slotHeight,
+                            textScale: textScale,
                             onRefresh: () => _refresh(
                               term: term == state.defaultSemester ? null : term,
                             ),
-                            onCourse: (course) => _showCourse(course, pageWeek),
+                            onBlock: (block) => _showBlock(block, pageWeek),
                             onAddAt: (day, section) => _addCourse(
                               pageWeek,
                               day: day,
@@ -687,11 +1026,16 @@ Future<T?> _sheet<T>(
 }
 
 class _GlassCapsule extends StatelessWidget {
-  const _GlassCapsule({required this.dark, required this.children});
+  const _GlassCapsule({
+    required this.dark,
+    required this.children,
+    this.height = defaultHeight,
+  });
 
-  static const double height = 36.0;
+  static const double defaultHeight = 36.0;
 
   final bool dark;
+  final double height;
   final List<Widget> children;
 
   @override
@@ -792,8 +1136,77 @@ class _GlassCapsuleButton extends StatelessWidget {
               : null,
           child: SizedBox(
             width: width,
-            height: _GlassCapsule.height,
+            height: _GlassCapsule.defaultHeight,
             child: Center(child: child),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _GlassCapsuleTextButton extends StatelessWidget {
+  const _GlassCapsuleTextButton({
+    required this.buttonKey,
+    required this.tooltip,
+    required this.label,
+    required this.height,
+    required this.enabled,
+    required this.textColor,
+    required this.onTap,
+  });
+
+  final Key buttonKey;
+  final String tooltip;
+  final String label;
+  final double height;
+  final bool enabled;
+  final Color textColor;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final textScale = MediaQuery.textScalerOf(context)
+        .scale(1.0)
+        .clamp(1.0, 1.15);
+    return Tooltip(
+      message: tooltip,
+      child: Semantics(
+        button: true,
+        enabled: enabled,
+        label: tooltip,
+        child: PaperPressable(
+          key: buttonKey,
+          weight: PressWeight.light,
+          borderRadius: BorderRadius.circular(999),
+          haptic: false,
+          onTap: enabled
+              ? () {
+                  PaperHaptics.tap();
+                  onTap();
+                }
+              : null,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              minWidth: 42,
+              minHeight: height,
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              child: Center(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  softWrap: false,
+                  textScaler: TextScaler.linear(textScale),
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: textColor,
+                  ),
+                ),
+              ),
+            ),
           ),
         ),
       ),

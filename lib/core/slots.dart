@@ -2,20 +2,21 @@ import 'dart:convert';
 
 import '../core/models/schedule_data.dart';
 
-/// Default reference times. They cover twelve periods, including evening classes,
-/// and every row can be adjusted on the settings page.
+/// Default Tianjin Renai College timetable times (periods 1-11 from the
+/// school schedule, with period 12 kept for legacy 11-12 section courses).
+/// Every row can be adjusted on the settings page.
 const defaultTimetableSlots = <ScheduleSlot>[
-  ScheduleSlot(label: '第1节', sections: [1], timeRange: '08:20-09:05'),
-  ScheduleSlot(label: '第2节', sections: [2], timeRange: '09:15-10:00'),
-  ScheduleSlot(label: '第3节', sections: [3], timeRange: '10:20-11:05'),
-  ScheduleSlot(label: '第4节', sections: [4], timeRange: '11:15-12:00'),
+  ScheduleSlot(label: '第1节', sections: [1], timeRange: '08:00-08:45'),
+  ScheduleSlot(label: '第2节', sections: [2], timeRange: '08:50-09:35'),
+  ScheduleSlot(label: '第3节', sections: [3], timeRange: '09:50-10:35'),
+  ScheduleSlot(label: '第4节', sections: [4], timeRange: '10:35-11:20'),
   ScheduleSlot(label: '第5节', sections: [5], timeRange: '14:00-14:45'),
-  ScheduleSlot(label: '第6节', sections: [6], timeRange: '14:55-15:40'),
-  ScheduleSlot(label: '第7节', sections: [7], timeRange: '16:00-16:45'),
-  ScheduleSlot(label: '第8节', sections: [8], timeRange: '16:55-17:40'),
+  ScheduleSlot(label: '第6节', sections: [6], timeRange: '14:50-15:35'),
+  ScheduleSlot(label: '第7节', sections: [7], timeRange: '15:45-16:30'),
+  ScheduleSlot(label: '第8节', sections: [8], timeRange: '16:35-17:20'),
   ScheduleSlot(label: '第9节', sections: [9], timeRange: '18:30-19:15'),
-  ScheduleSlot(label: '第10节', sections: [10], timeRange: '19:25-20:10'),
-  ScheduleSlot(label: '第11节', sections: [11], timeRange: '20:20-21:05'),
+  ScheduleSlot(label: '第10节', sections: [10], timeRange: '19:30-20:15'),
+  ScheduleSlot(label: '第11节', sections: [11], timeRange: '20:30-21:15'),
   ScheduleSlot(label: '第12节', sections: [12], timeRange: '21:15-22:00'),
 ];
 

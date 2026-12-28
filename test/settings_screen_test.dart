@@ -104,7 +104,7 @@ void main() {
         await t.pumpAndSettle();
         await t.tap(find.text('确认恢复'));
         await t.pumpAndSettle();
-        expect(state.slots.first.timeRange, '08:20-09:05');
+        expect(state.slots.first.timeRange, '08:00-08:45');
         expect(t.takeException(), isNull);
 
         await t.binding.handlePopRoute();

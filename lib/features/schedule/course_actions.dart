@@ -44,19 +44,6 @@ extension _CourseActions on _TimetableScreenState {
     scrollable: false,
   );
 
-  Future<void> _manageCourses(bool add, int week) async {
-    final book = state.courseBook;
-    if (book == null) {
-      showMessage(context, '请先同步课表');
-      return;
-    }
-    if (!add) {
-      await _localChanges(book);
-      return;
-    }
-    await _addCourse(week);
-  }
-
   Future<void> _addCourse(int week, {int? day, int? section}) async {
     final book = state.courseBook;
     if (book == null) {

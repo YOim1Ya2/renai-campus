@@ -41,8 +41,12 @@ class CourseBlock {
   final int lane;
   final int lanes;
 
-  double get top => (start - 1) * rowHeight + gap;
-  double get height => (end - start + 1) * rowHeight - 2 * gap;
+  double topFor(double slotHeight) => (start - 1) * slotHeight + gap;
+  double heightFor(double slotHeight) =>
+      (end - start + 1) * slotHeight - 2 * gap;
+
+  double get top => topFor(rowHeight);
+  double get height => heightFor(rowHeight);
 
   /// Adjacent lessons use the whole column. Only overlapping lessons share it.
   static List<CourseBlock> layout(Iterable<Course> courses) {

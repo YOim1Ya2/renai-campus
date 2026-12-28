@@ -76,9 +76,10 @@ void main() {
     WidgetTester t, {
     List<Course> lessons = const [lesson],
     double width = 390,
+    double height = 760,
   }) async {
     t.view.devicePixelRatio = 1;
-    t.view.physicalSize = Size(width, 760);
+    t.view.physicalSize = Size(width, height);
     addTearDown(t.view.reset);
     state.show(state.defaultSemester, lessons);
     await t.pumpWidget(RenaiApp(state: state));
@@ -136,7 +137,7 @@ void main() {
     expect(tile.left, closeTo(141.25, 0.01));
     expect(find.text('@东楼201'), findsOneWidget);
     await tap(t, name);
-    expect(find.text('星期三 · 第3-4节 · 10:20-12:00'), findsOneWidget);
+    expect(find.text('星期三 · 第3-4节 · 09:50-11:20'), findsOneWidget);
     for (final text in ['东楼201', '任课教师', '第2周']) {
       expect(find.text(text), findsOneWidget);
     }
@@ -256,24 +257,28 @@ void main() {
   });
 
   testWidgets(
-    'swipe changes local week, picker selects week, return does not fetch',
+    'swipe changes local week, picker selects week, back-today mini pill only appears away',
     (t) async {
       await render(t);
       expect(find.text('第 2 周'), findsOneWidget);
+      expect(key('timetable-back-today'), findsNothing);
       await t.drag(key('schedule-grid'), const Offset(-160, 0));
       await t.pumpAndSettle();
       expect(find.text('第 3 周'), findsOneWidget);
+      expect(key('timetable-back-today'), findsOneWidget);
       expect(key('schedule-today'), findsNothing);
       expect(find.text('本周无排课'), findsOneWidget);
       await tap(t, key('schedule-week-picker'));
-      expect(find.text('本周'), findsOneWidget);
+      expect(find.text('本周'), findsWidgets);
       expect(find.text('缓存于 2026-09-16 09:30'), findsOneWidget);
       await tap(t, key('schedule-week-1'));
       expect(find.text('第 1 周'), findsOneWidget);
+      expect(key('timetable-back-today'), findsOneWidget);
       await t.drag(key('schedule-grid'), const Offset(160, 0));
       await t.pumpAndSettle();
       expect(find.text('第 1 周'), findsOneWidget);
-      await tap(t, key('schedule-current-term'));
+      await tap(t, key('timetable-back-today'));
+      expect(key('timetable-back-today'), findsNothing);
       expect(key('schedule-today'), findsOneWidget);
       expect(find.text('高等数学'), findsOneWidget);
       expect(state.refreshes, isEmpty);
@@ -305,12 +310,14 @@ void main() {
       expect(state.refreshes, [previous]);
       expect(find.text(previous.label), findsOneWidget);
       expect(key('schedule-today'), findsNothing);
+      expect(key('timetable-back-today'), findsOneWidget);
       expect(find.text('本周无排课'), findsOneWidget);
       await tap(t, key('refresh-课表'));
-      await tap(t, key('schedule-current-term'));
+      await tap(t, key('timetable-back-today'));
       expect(state.refreshes, [previous, previous, null]);
       expect(find.text(state.defaultSemester.label), findsOneWidget);
       expect(find.text('第 2 周'), findsOneWidget);
+      expect(key('timetable-back-today'), findsNothing);
     },
   );
 
@@ -329,7 +336,7 @@ void main() {
     expect(key('schedule-today'), findsNothing);
     state.show(state.defaultSemester, [], dated: false);
     await t.pumpAndSettle();
-    await tap(t, key('schedule-current-term'));
+    await tap(t, key('timetable-back-today'));
     expect(
       find.descendant(of: key('weekday-3'), matching: key('schedule-today')),
       findsOneWidget,
@@ -359,7 +366,7 @@ void main() {
       ],
     );
     final before = t.getTopLeft(key('weekday-7'));
-    await t.drag(key('schedule-grid'), const Offset(0, -500));
+    await t.drag(key('schedule-grid'), const Offset(0, -600));
     await t.pumpAndSettle();
     expect(t.getTopLeft(key('weekday-7')), before);
     expect(
@@ -370,28 +377,283 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
-  testWidgets('schedule renders cleanly in light and dark modes without overflow', (
-    t,
-  ) async {
-    t.view.devicePixelRatio = 1;
-    t.view.physicalSize = const Size(360, 760);
-    addTearDown(t.view.reset);
-    state.show(state.defaultSemester, const [lesson, nextLesson]);
-    await t.pumpWidget(RenaiApp(state: state));
-    await t.pumpAndSettle();
-    await tap(t, find.text('课表'));
-    for (final dark in [false, true]) {
-      await state.setDarkMode(dark);
+  testWidgets(
+    'schedule renders cleanly in light and dark modes with compact single-row capsules',
+    (t) async {
+      await render(t, width: 360, lessons: const [lesson, nextLesson]);
+      for (final dark in [false, true]) {
+        await state.setDarkMode(dark);
+        await t.pumpAndSettle();
+        expect(find.byType(TimetableScreen), findsOneWidget);
+        expect(key('schedule-previous-week'), findsOneWidget);
+        expect(key('schedule-next-week'), findsOneWidget);
+        expect(key('timetable-add-course'), findsOneWidget);
+        expect(key('timetable-more'), findsOneWidget);
+        expect(key('timetable-back-today'), findsNothing);
+        expect(key('refresh-课表'), findsOneWidget);
+        // Single-row compact capsules share the same vertical center.
+        expect(
+          t.getCenter(key('schedule-previous-week')).dy,
+          closeTo(t.getCenter(key('timetable-add-course')).dy, 0.5),
+        );
+        expect(t.takeException(), isNull);
+      }
+      // Tapping + directly opens add course editor.
+      await tap(t, key('timetable-add-course'));
+      expect(find.text('添加课程'), findsOneWidget);
+      await t.binding.handlePopRoute();
       await t.pumpAndSettle();
+      // Tapping ⋯ opens more options sheet with local edits.
+      await tap(t, key('timetable-more'));
+      expect(key('timetable-local-edits'), findsOneWidget);
+      expect(find.text('暂无本地修改'), findsOneWidget);
+      await tap(t, key('timetable-local-edits'));
+      expect(find.text('本地修改'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'consecutive identical same-day courses merge into one continuous capsule and show merged details',
+    (t) async {
+      const morning = Course(
+        day: 3,
+        name: '建筑设计C',
+        sections: [1, 2, 3, 4],
+        weeks: [2],
+        teacher: '王老师',
+        room: '5教学楼403',
+        rawWeeks: '第2周',
+      );
+      const afternoon = Course(
+        day: 3,
+        name: '建筑设计C',
+        sections: [5, 6, 7, 8],
+        weeks: [2],
+        teacher: '王老师',
+        room: '5教学楼403',
+        rawWeeks: '第2周',
+      );
+      await render(t, lessons: const [morning, afternoon]);
+
+      // Merged into a single visual tile spanning period 1 top to period 8 bottom.
+      expect(find.text('建筑设计C'), findsOneWidget);
+      expect(find.text('@5教学楼403'), findsOneWidget);
+      final tile = t
+          .element(find.text('建筑设计C'))
+          .findAncestorWidgetOfExactType<Positioned>()!;
+      expect(tile.top, closeTo(1.25, 0.01));
+      expect(tile.height, closeTo(8 * 58.0 - 2.5, 0.01));
+
+      // Tapping opens merged details with full period summary, time ranges, and segment switcher.
+      await tap(t, find.text('建筑设计C'));
+      expect(
+        find.textContaining('星期三 · 第1-8节（第1-4节 + 第5-8节）'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('08:00-11:20 · 14:00-17:20'), findsOneWidget);
+      expect(key('merged-segment-0'), findsOneWidget);
+      expect(key('merged-segment-1'), findsOneWidget);
+      await tap(t, key('merged-segment-1'));
+      expect(find.text('编辑'), findsOneWidget);
+      expect(find.text('删除'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'three consecutive identical segments merge into one continuous block',
+    (t) async {
+      await render(
+        t,
+        lessons: const [
+          Course(
+            day: 2,
+            name: '综合设计实训',
+            sections: [1, 2, 3, 4],
+            weeks: [2],
+            teacher: '李老师',
+            room: '设计楼A201',
+          ),
+          Course(
+            day: 2,
+            name: '综合设计实训',
+            sections: [5, 6, 7, 8],
+            weeks: [2],
+            teacher: '李老师',
+            room: '设计楼A201',
+          ),
+          Course(
+            day: 2,
+            name: '综合设计实训',
+            sections: [9, 10],
+            weeks: [2],
+            teacher: '李老师',
+            room: '设计楼A201',
+          ),
+        ],
+      );
+      expect(find.text('综合设计实训'), findsOneWidget);
+      final tile = t
+          .element(find.text('综合设计实训'))
+          .findAncestorWidgetOfExactType<Positioned>()!;
+      expect(tile.top, closeTo(1.25, 0.01));
+      expect(tile.height, closeTo(10 * 58.0 - 2.5, 0.01));
+    },
+  );
+
+  testWidgets(
+    'courses with different rooms, gaps, different teachers, or conflicts do not merge',
+    (t) async {
+      await render(
+        t,
+        lessons: const [
+          // Different rooms on same day, consecutive -> must NOT merge.
+          Course(
+            day: 1,
+            name: '建筑设计C',
+            sections: [1, 2],
+            weeks: [2],
+            teacher: '王老师',
+            room: '106',
+          ),
+          Course(
+            day: 1,
+            name: '建筑设计C',
+            sections: [3, 4],
+            weeks: [2],
+            teacher: '王老师',
+            room: '201',
+          ),
+          // Gap between 1-2 and 5-6 -> must NOT merge.
+          Course(
+            day: 2,
+            name: '城市规划',
+            sections: [1, 2],
+            weeks: [2],
+            teacher: '张老师',
+            room: '301',
+          ),
+          Course(
+            day: 2,
+            name: '城市规划',
+            sections: [5, 6],
+            weeks: [2],
+            teacher: '张老师',
+            room: '301',
+          ),
+          // Different teacher -> must NOT merge.
+          Course(
+            day: 4,
+            name: '结构力学',
+            sections: [1, 2],
+            weeks: [2],
+            teacher: '赵老师',
+            room: '401',
+          ),
+          Course(
+            day: 4,
+            name: '结构力学',
+            sections: [3, 4],
+            weeks: [2],
+            teacher: '钱老师',
+            room: '401',
+          ),
+          // Overlapping course at 2-3 prevents 1-2 from merging with 3-4.
+          Course(
+            day: 5,
+            name: '工程制图',
+            sections: [1, 2],
+            weeks: [2],
+            teacher: '孙老师',
+            room: '501',
+          ),
+          Course(
+            day: 5,
+            name: '工程制图',
+            sections: [3, 4],
+            weeks: [2],
+            teacher: '孙老师',
+            room: '501',
+          ),
+          Course(
+            day: 5,
+            name: '选修冲突课',
+            sections: [2, 3],
+            weeks: [2],
+            teacher: '周老师',
+            room: '502',
+          ),
+        ],
+      );
+      expect(find.text('建筑设计C'), findsNWidgets(2));
+      expect(find.text('城市规划'), findsNWidgets(2));
+      expect(find.text('结构力学'), findsNWidgets(2));
+      expect(find.text('工程制图'), findsNWidgets(2));
+      expect(find.text('选修冲突课'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'full timetable renders without RenderFlex overflow at 1.35x text scale on 360x780',
+    (t) async {
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(360, 780);
+      addTearDown(t.view.reset);
+
+      final fullWeekCourses = <Course>[
+        for (var day = 1; day <= 7; day++) ...[
+          Course(
+            day: day,
+            name: '数据结构与算法分析课程设计$day',
+            sections: const [1, 2],
+            weeks: const [2],
+            room: '综合教学楼A区40$day',
+          ),
+          Course(
+            day: day,
+            name: '高等工程数学单节精讲$day',
+            sections: const [3],
+            weeks: const [2],
+            room: '东楼20$day',
+          ),
+          Course(
+            day: day,
+            name: '计算机组成原理实验与上机$day',
+            sections: const [5, 6],
+            weeks: const [2],
+            room: '信息楼机房30$day',
+          ),
+          Course(
+            day: day,
+            name: '大学英语听说与写作训练$day',
+            sections: const [9, 10],
+            weeks: const [2],
+            room: '外语楼10$day',
+          ),
+        ],
+      ];
+
+      state.show(state.defaultSemester, fullWeekCourses);
+      await t.pumpWidget(
+        MediaQuery(
+          data: const MediaQueryData(
+            size: Size(360, 780),
+            textScaler: TextScaler.linear(1.35),
+          ),
+          child: RenaiApp(state: state),
+        ),
+      );
+      await t.pumpAndSettle();
+      await tap(t, find.text('课表'));
       expect(find.byType(TimetableScreen), findsOneWidget);
-      expect(key('schedule-previous-week'), findsOneWidget);
-      expect(key('schedule-next-week'), findsOneWidget);
-      expect(key('course-menu'), findsOneWidget);
-      expect(key('schedule-current-term'), findsOneWidget);
-      expect(key('refresh-课表'), findsOneWidget);
+      expect(key('weekday-7'), findsOneWidget);
       expect(t.takeException(), isNull);
-    }
-  });
+
+      // Also verify away state with 本周 mini pill visible at 1.35x on 360px.
+      await tap(t, key('schedule-next-week'));
+      expect(key('timetable-back-today'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     'current time line appears on today column within slot hours and hides off-hours',
@@ -402,11 +664,11 @@ void main() {
         isNull,
       );
       expect(
-        timetableCurrentTimeY(state.slots, DateTime(2026, 9, 16, 9, 15), 10),
+        timetableCurrentTimeY(state.slots, DateTime(2026, 9, 16, 8, 50), 10),
         closeTo(58.0, 0.01),
       );
       expect(
-        timetableCurrentTimeY(state.slots, DateTime(2026, 9, 16, 9, 10), 10),
+        timetableCurrentTimeY(state.slots, DateTime(2026, 9, 16, 8, 47), 10),
         closeTo(58.0, 0.01),
       );
       expect(
@@ -414,7 +676,7 @@ void main() {
         isNull,
       );
 
-      // Clock is 2026-09-16 09:30 (inside slot 2: 09:15-10:00) on week 2.
+      // Clock is 2026-09-16 09:30 (inside slot 2: 08:50-09:35) on week 2.
       await render(t);
       expect(key('schedule-current-time-line'), findsOneWidget);
 
