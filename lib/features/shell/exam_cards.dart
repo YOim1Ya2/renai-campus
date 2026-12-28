@@ -821,123 +821,132 @@ class _DotMatrixGlassCard extends StatelessWidget {
                             child: Container(height: 1.0, color: rimColor),
                           ),
 
-                        // 居中两位 5×7 点阵 + 「天」字 + 极轻提示
-                        Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            AnimatedBuilder(
-                              animation: revealAnimation,
-                              builder: (context, _) {
-                                return CustomPaint(
-                                  size: const Size(144, 93),
-                                  painter: _TwoDigitDotMatrixPainter(
-                                    digits: daysLeft
-                                        .clamp(0, 99)
-                                        .toString()
-                                        .padLeft(2, '0'),
-                                    progress: revealAnimation.value,
-                                    speedMult: speedMult,
-                                    dark: dark,
-                                  ),
-                                );
-                              },
-                            ),
-                            const SizedBox(height: 14),
-                            Text(
-                              '天',
-                              style: TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w600,
-                                color: inkColor,
-                                height: 1.0,
-                                letterSpacing: -0.2,
+                          // 居中两位 5×7 点阵 + 「天」字 + 极轻提示
+                          Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              AnimatedBuilder(
+                                animation: revealAnimation,
+                                builder: (context, _) {
+                                  return CustomPaint(
+                                    size: const Size(144, 93),
+                                    painter: _TwoDigitDotMatrixPainter(
+                                      digits: daysLeft
+                                          .clamp(0, 99)
+                                          .toString()
+                                          .padLeft(2, '0'),
+                                      progress: revealAnimation.value,
+                                      speedMult: speedMult,
+                                      dark: dark,
+                                    ),
+                                  );
+                                },
                               ),
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              '轻点查看',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w500,
-                                color: inkColor.withValues(alpha: 0.40),
-                                height: 1.1,
-                                letterSpacing: 0.2,
+                              const SizedBox(height: 14),
+                              Text(
+                                '天',
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w600,
+                                  color: inkColor,
+                                  height: 1.0,
+                                  letterSpacing: -0.2,
+                                ),
                               ),
-                            ),
-                          ],
-                        ),
+                              const SizedBox(height: 6),
+                              Text(
+                                '轻点查看',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w500,
+                                  color: inkColor.withValues(alpha: 0.40),
+                                  height: 1.1,
+                                  letterSpacing: 0.2,
+                                ),
+                              ),
+                            ],
+                          ),
 
-                        // 一次性 112° 斜向微光扫过特效
-                        Positioned.fill(
-                          child: IgnorePointer(
-                            child: AnimatedBuilder(
-                              animation: shimmerAnimation,
-                              builder: (context, _) {
-                                if (shimmerAnimation.value <= 0.0 ||
-                                    shimmerAnimation.value >= 1.0) {
-                                  return const SizedBox.shrink();
-                                }
-                                final double t = _easeSmooth.transform(
-                                  shimmerAnimation.value,
-                                );
-                                final double dx = lerpDouble(-245.0, 250.0, t)!;
-                                return Transform.translate(
-                                  offset: Offset(dx, 0),
-                                  child: OverflowBox(
-                                    maxWidth: 404,
-                                    maxHeight: 404,
-                                    child: Container(
-                                      width: 404,
-                                      height: 404,
-                                      decoration: BoxDecoration(
-                                        gradient: LinearGradient(
-                                          begin: const Alignment(-1.0, -0.4),
-                                          end: const Alignment(1.0, 0.4),
-                                          stops: const [0.38, 0.48, 0.52, 0.62],
-                                          colors: dark
-                                              ? const [
-                                                  Color(0x00FFFFFF),
-                                                  Color(0x28FFFFFF),
-                                                  Color(0x16FFF8EC),
-                                                  Color(0x00FFFFFF),
-                                                ]
-                                              : const [
-                                                  Color.fromRGBO(
-                                                    255,
-                                                    255,
-                                                    255,
-                                                    0.0,
-                                                  ),
-                                                  Color.fromRGBO(
-                                                    255,
-                                                    255,
-                                                    255,
-                                                    0.82,
-                                                  ),
-                                                  Color.fromRGBO(
-                                                    255,
-                                                    248,
-                                                    236,
-                                                    0.44,
-                                                  ),
-                                                  Color.fromRGBO(
-                                                    255,
-                                                    255,
-                                                    255,
-                                                    0.0,
-                                                  ),
-                                                ],
+                          // 一次性 112° 斜向微光扫过特效
+                          Positioned.fill(
+                            child: IgnorePointer(
+                              child: AnimatedBuilder(
+                                animation: shimmerAnimation,
+                                builder: (context, _) {
+                                  if (shimmerAnimation.value <= 0.0 ||
+                                      shimmerAnimation.value >= 1.0) {
+                                    return const SizedBox.shrink();
+                                  }
+                                  final double t = _easeSmooth.transform(
+                                    shimmerAnimation.value,
+                                  );
+                                  final double dx = lerpDouble(
+                                    -245.0,
+                                    250.0,
+                                    t,
+                                  )!;
+                                  return Transform.translate(
+                                    offset: Offset(dx, 0),
+                                    child: OverflowBox(
+                                      maxWidth: 404,
+                                      maxHeight: 404,
+                                      child: Container(
+                                        width: 404,
+                                        height: 404,
+                                        decoration: BoxDecoration(
+                                          gradient: LinearGradient(
+                                            begin: const Alignment(-1.0, -0.4),
+                                            end: const Alignment(1.0, 0.4),
+                                            stops: const [
+                                              0.38,
+                                              0.48,
+                                              0.52,
+                                              0.62,
+                                            ],
+                                            colors: dark
+                                                ? const [
+                                                    Color(0x00FFFFFF),
+                                                    Color(0x28FFFFFF),
+                                                    Color(0x16FFF8EC),
+                                                    Color(0x00FFFFFF),
+                                                  ]
+                                                : const [
+                                                    Color.fromRGBO(
+                                                      255,
+                                                      255,
+                                                      255,
+                                                      0.0,
+                                                    ),
+                                                    Color.fromRGBO(
+                                                      255,
+                                                      255,
+                                                      255,
+                                                      0.82,
+                                                    ),
+                                                    Color.fromRGBO(
+                                                      255,
+                                                      248,
+                                                      236,
+                                                      0.44,
+                                                    ),
+                                                    Color.fromRGBO(
+                                                      255,
+                                                      255,
+                                                      255,
+                                                      0.0,
+                                                    ),
+                                                  ],
+                                          ),
                                         ),
                                       ),
                                     ),
-                                  ),
-                                );
-                              },
+                                  );
+                                },
+                              ),
                             ),
                           ),
-                        ),
-                      ],
-                    ),
+                        ],
+                      ),
                     );
                     if (reducedGlass) return body;
                     return BackdropFilter(
@@ -956,23 +965,15 @@ class _DotMatrixGlassCard extends StatelessWidget {
 }
 
 class _ViewAllExamsPill extends StatelessWidget {
-  const _ViewAllExamsPill({
-    super.key,
-    required this.dark,
-    required this.onTap,
-  });
+  const _ViewAllExamsPill({super.key, required this.dark, required this.onTap});
 
   final bool dark;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final fill = dark
-        ? const Color(0xCC262624)
-        : const Color(0xD4FCFBF8);
-    final border = dark
-        ? const Color(0x26FFFFFF)
-        : const Color(0xE0FFFFFF);
+    final fill = dark ? const Color(0xCC262624) : const Color(0xD4FCFBF8);
+    final border = dark ? const Color(0x26FFFFFF) : const Color(0xE0FFFFFF);
     final fg = dark ? const Color(0xFFF5F4EF) : const Color(0xFF181816);
     return DecoratedBox(
       decoration: ShapeDecoration(
@@ -1033,7 +1034,7 @@ class _ViewAllExamsPill extends StatelessWidget {
                         ),
                         const SizedBox(width: 4),
                         Icon(
-                          Icons.chevron_right_rounded,
+                          CupertinoIcons.chevron_right,
                           size: 16,
                           color: fg.withValues(alpha: 0.72),
                         ),
@@ -1315,42 +1316,27 @@ class _WarmPaperExamCard extends StatelessWidget {
         : (isFocused
               ? const [
                   BoxShadow(
-                    color: Color.fromRGBO(24, 22, 19, 0.26),
-                    blurRadius: 54,
-                    spreadRadius: -12,
-                    offset: Offset(0, 28),
-                  ),
-                  BoxShadow(
-                    color: Color.fromRGBO(24, 22, 19, 0.08),
-                    blurRadius: 18,
-                    offset: Offset(0, 8),
+                    color: Color.fromRGBO(24, 22, 19, 0.18),
+                    blurRadius: 28,
+                    spreadRadius: -10,
+                    offset: Offset(0, 14),
                   ),
                 ]
               : isActive
               ? const [
                   BoxShadow(
-                    color: Color.fromRGBO(24, 22, 19, 0.21),
-                    blurRadius: 44,
-                    spreadRadius: -12,
-                    offset: Offset(0, 22),
-                  ),
-                  BoxShadow(
-                    color: Color.fromRGBO(24, 22, 19, 0.07),
-                    blurRadius: 14,
-                    offset: Offset(0, 6),
+                    color: Color.fromRGBO(24, 22, 19, 0.14),
+                    blurRadius: 22,
+                    spreadRadius: -10,
+                    offset: Offset(0, 11),
                   ),
                 ]
               : const [
                   BoxShadow(
-                    color: Color.fromRGBO(24, 22, 19, 0.14),
-                    blurRadius: 32,
-                    spreadRadius: -10,
-                    offset: Offset(0, 14),
-                  ),
-                  BoxShadow(
-                    color: Color.fromRGBO(24, 22, 19, 0.05),
-                    blurRadius: 6,
-                    offset: Offset(0, 2),
+                    color: Color.fromRGBO(24, 22, 19, 0.10),
+                    blurRadius: 18,
+                    spreadRadius: -8,
+                    offset: Offset(0, 8),
                   ),
                 ]);
 
@@ -1445,15 +1431,13 @@ class _WarmPaperExamCard extends StatelessWidget {
           Container(
             padding: const EdgeInsets.only(top: 12),
             decoration: BoxDecoration(
-              border: Border(
-                top: BorderSide(color: dividerColor, width: 1.0),
-              ),
+              border: Border(top: BorderSide(color: dividerColor, width: 1.0)),
             ),
             child: Column(
               children: [
                 Row(
                   children: [
-                    Icon(Icons.schedule_rounded, size: 14, color: iconColor),
+                    Icon(CupertinoIcons.clock, size: 14, color: iconColor),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
@@ -1473,11 +1457,7 @@ class _WarmPaperExamCard extends StatelessWidget {
                 const SizedBox(height: 8),
                 Row(
                   children: [
-                    Icon(
-                      Icons.location_on_outlined,
-                      size: 14,
-                      color: iconColor,
-                    ),
+                    Icon(CupertinoIcons.location, size: 14, color: iconColor),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(

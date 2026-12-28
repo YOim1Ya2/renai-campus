@@ -186,7 +186,8 @@ class _CourseEditorState extends State<_CourseEditor> {
   Widget build(BuildContext context) {
     final weeks = List.generate(widget.max, (i) => i + 1);
     final usableHeight =
-        MediaQuery.sizeOf(context).height - MediaQuery.viewPaddingOf(context).top;
+        MediaQuery.sizeOf(context).height -
+        MediaQuery.viewPaddingOf(context).top;
     // Keep the outer locked sheet height stable (~84% of usable height minus
     // WarmGlassSheet's 48px drag header and 16px bottom padding).
     final bodyHeight = (usableHeight * 0.84 - 64.0).clamp(240.0, 720.0);
@@ -212,12 +213,7 @@ class _CourseEditorState extends State<_CourseEditor> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _field(
-                    '课程名',
-                    name,
-                    (v) => name = v,
-                    focusNode: _nameFocus,
-                  ),
+                  _field('课程名', name, (v) => name = v, focusNode: _nameFocus),
                   Row(
                     children: [
                       Expanded(
@@ -306,8 +302,8 @@ class _CourseEditorState extends State<_CourseEditor> {
                           onPressed: () => setState(() => color = c.stripe),
                           icon: Icon(
                             c.stripe == color
-                                ? Icons.check_circle
-                                : Icons.circle,
+                                ? CupertinoIcons.check_mark_circled_solid
+                                : CupertinoIcons.circle,
                             color: Color(c.stripe),
                           ),
                         ),

@@ -1216,8 +1216,8 @@ class _WaterCodeUnifiedCardState extends State<WaterCodeUnifiedCard>
             quietLoading: !_showSyncPulse,
             pulseAnimation:
                 _state.status == WaterStatus.loading && _showSyncPulse
-                    ? _pulseController
-                    : null,
+                ? _pulseController
+                : null,
             shimmerAnimation: _pendingAction == 'acquire'
                 ? _shimmerController
                 : null,
@@ -1299,7 +1299,7 @@ class _WaterCodeUnifiedCardState extends State<WaterCodeUnifiedCard>
                         height: 30,
                         child: Center(
                           child: Icon(
-                            Icons.more_horiz,
+                            CupertinoIcons.ellipsis,
                             color: wc.sub,
                             size: 22,
                           ),

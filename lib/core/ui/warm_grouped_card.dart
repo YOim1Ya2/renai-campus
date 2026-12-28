@@ -102,7 +102,7 @@ class WarmGroupedCard extends StatelessWidget {
 
 /// Hairline separator between rows inside a [WarmGroupedCard].
 class WarmCardDivider extends StatelessWidget {
-  const WarmCardDivider({super.key, this.indent = 68, this.endIndent = 16});
+  const WarmCardDivider({super.key, this.indent = 52, this.endIndent = 16});
 
   final double indent;
   final double endIndent;
@@ -140,16 +140,21 @@ class WarmChevron extends StatelessWidget {
   }
 }
 
-/// Borderless soft-tinted superellipse icon badge (38×38, r=10).
+/// Borderless 24×24 icon slot aligned with grouped-row text.
+///
+/// The icon is drawn directly in the semantic [foreground] colour without a
+/// coloured tile, border or shadow. [background], [size], [radius] and
+/// [iconSize] remain in the constructor only for source compatibility with
+/// callers from the previous badge-based visual system.
 class WarmIconBadge extends StatelessWidget {
   const WarmIconBadge({
     super.key,
     required this.icon,
     required this.background,
     required this.foreground,
-    this.size = 38,
+    this.size = 24,
     this.radius = 10,
-    this.iconSize = 19,
+    this.iconSize = 20,
   });
 
   final IconData icon;
@@ -163,16 +168,8 @@ class WarmIconBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     return SizedBox.square(
       dimension: size,
-      child: DecoratedBox(
-        decoration: ShapeDecoration(
-          color: background,
-          shape: RoundedSuperellipseBorder(
-            borderRadius: BorderRadius.circular(radius),
-          ),
-        ),
-        child: Center(
-          child: Icon(icon, size: iconSize, color: foreground),
-        ),
+      child: Center(
+        child: Icon(icon, size: iconSize, color: foreground),
       ),
     );
   }
@@ -238,7 +235,7 @@ class _WarmGroupRowState extends State<WarmGroupRow> {
           children: [
             if (widget.leading != null) ...[
               widget.leading!,
-              const SizedBox(width: 14),
+              const SizedBox(width: 12),
             ],
             Expanded(
               child: Column(

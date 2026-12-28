@@ -41,8 +41,7 @@ class _WaterCard extends StatelessWidget {
       WaterStatus.ready => '用水码已就绪',
       WaterStatus.ended => '本次用水码已结束',
       WaterStatus.loading => quietLoading ? '用水码' : '正在同步用水码…',
-      WaterStatus.missingAuth =>
-        state.message ?? '链接缺少融合凭证，请重新粘贴最初的一级入口链接',
+      WaterStatus.missingAuth => state.message ?? '链接缺少融合凭证，请重新粘贴最初的一级入口链接',
       WaterStatus.needManual => state.message ?? '请在原网页查看用水码',
       WaterStatus.error => state.message ?? '同步失败，请查看原网页',
     };
@@ -83,22 +82,8 @@ class _WaterCard extends StatelessWidget {
             color: wc.card,
             shape: RoundedSuperellipseBorder(
               borderRadius: radius,
-              side: BorderSide(color: wc.line, width: wc.dark ? 0.8 : 0.9),
+              side: BorderSide(color: wc.line, width: wc.dark ? 0.8 : 0.5),
             ),
-            shadows: wc.dark
-                ? null
-                : const [
-                    BoxShadow(
-                      color: Color(0x0B181816),
-                      blurRadius: 14,
-                      offset: Offset(0, 4),
-                    ),
-                    BoxShadow(
-                      color: Color(0x06181816),
-                      blurRadius: 2,
-                      offset: Offset(0, 1),
-                    ),
-                  ],
           );
 
     return DecoratedBox(
@@ -121,10 +106,7 @@ class _WaterCard extends StatelessWidget {
                         : const Duration(milliseconds: 180),
                     layoutBuilder: (currentChild, previousChildren) => Stack(
                       alignment: Alignment.centerLeft,
-                      children: [
-                        ...previousChildren,
-                        ?currentChild,
-                      ],
+                      children: [...previousChildren, ?currentChild],
                     ),
                     child: Text(
                       statusText,
@@ -230,9 +212,7 @@ class _WaterCard extends StatelessWidget {
                   height: 26,
                   child: Center(
                     child: Text(
-                      ready
-                          ? '点击下方按钮获取用水码'
-                          : (ended ? '已结束' : ''),
+                      ready ? '点击下方按钮获取用水码' : (ended ? '已结束' : ''),
                       style: TextStyle(color: wc.sub, fontSize: 13.5),
                     ),
                   ),

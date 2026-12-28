@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:renai_campus/core/app_state.dart';
@@ -103,27 +104,29 @@ void main() {
           reducedGlass ? findsNothing : findsOneWidget,
         );
         final decorations = shapeDecorations(t, card);
-        if (reducedGlass) {
+        if (dark && !reducedGlass) {
           expect(
-            hasFlatFill(
+            hasGradient(
               decorations,
-              dark
-                  ? WarmPaperFloatTokens.darkReduced
-                  : WarmPaperFloatTokens.lightReduced,
+              WarmPaperFloatTokens.darkTop,
+              WarmPaperFloatTokens.darkBottom,
             ),
             isTrue,
           );
         } else {
           expect(
-            hasGradient(
+            hasFlatFill(
               decorations,
               dark
-                  ? WarmPaperFloatTokens.darkTop
-                  : WarmPaperFloatTokens.lightTop,
-              dark
-                  ? WarmPaperFloatTokens.darkBottom
-                  : WarmPaperFloatTokens.lightBottom,
+                  ? WarmPaperFloatTokens.darkReduced
+                  : (reducedGlass
+                        ? WarmPaperFloatTokens.lightReduced
+                        : WarmPaperFloatTokens.light),
             ),
+            isTrue,
+          );
+          expect(
+            decorations.every((decoration) => decoration.gradient == null),
             isTrue,
           );
         }
@@ -133,12 +136,29 @@ void main() {
           matching: find.byType(WarmIconBadge),
         );
         expect(badges, findsNWidgets(3));
+        const expectedIcons = [
+          CupertinoIcons.bolt,
+          CupertinoIcons.wifi_slash,
+          CupertinoIcons.hand_raised,
+        ];
         for (var i = 0; i < 3; i++) {
-          expect(t.getSize(badges.at(i)), const Size(38, 38));
-          final deco = shapeDecorations(t, badges.at(i)).single;
-          final shape = deco.shape as RoundedSuperellipseBorder;
-          expect(shape.borderRadius, BorderRadius.circular(10));
-          expect(shape.side, BorderSide.none);
+          expect(t.getSize(badges.at(i)), const Size(24, 24));
+          expect(
+            find.descendant(
+              of: badges.at(i),
+              matching: find.byType(DecoratedBox),
+            ),
+            findsNothing,
+          );
+          final badge = t.widget<WarmIconBadge>(badges.at(i));
+          expect(badge.icon, expectedIcons[i]);
+          expect(badge.iconSize, 20);
+          final glyph = t.widget<Icon>(
+            find.descendant(of: badges.at(i), matching: find.byType(Icon)),
+          );
+          expect(glyph.icon, expectedIcons[i]);
+          expect(glyph.size, 20);
+          expect(glyph.color, badge.foreground);
           final title = t.widget<Text>(
             find.descendant(of: card, matching: find.text(titles[i])),
           );
@@ -331,7 +351,7 @@ void main() {
         expect(
           find.descendant(
             of: banner,
-            matching: find.byIcon(Icons.close_rounded),
+            matching: find.byIcon(CupertinoIcons.xmark),
           ),
           findsOneWidget,
         );
@@ -348,22 +368,29 @@ void main() {
           dark ? const Color(0xFFF0A662) : const Color(0xFFC2410C),
         );
         final decorations = shapeDecorations(t, banner);
-        if (reducedGlass) {
+        if (dark && !reducedGlass) {
           expect(
-            hasFlatFill(decorations, WarmPaperFloatTokens.darkReduced),
+            hasGradient(
+              decorations,
+              WarmPaperFloatTokens.darkTop,
+              WarmPaperFloatTokens.darkBottom,
+            ),
             isTrue,
           );
         } else {
           expect(
-            hasGradient(
+            hasFlatFill(
               decorations,
               dark
-                  ? WarmPaperFloatTokens.darkTop
-                  : WarmPaperFloatTokens.lightTop,
-              dark
-                  ? WarmPaperFloatTokens.darkBottom
-                  : WarmPaperFloatTokens.lightBottom,
+                  ? WarmPaperFloatTokens.darkReduced
+                  : (reducedGlass
+                        ? WarmPaperFloatTokens.lightReduced
+                        : WarmPaperFloatTokens.light),
             ),
+            isTrue,
+          );
+          expect(
+            decorations.every((decoration) => decoration.gradient == null),
             isTrue,
           );
         }

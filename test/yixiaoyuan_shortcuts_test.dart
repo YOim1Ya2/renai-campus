@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -34,7 +35,7 @@ class _Launcher implements ExternalAppLauncher {
 
 void main() {
   const rowTitle = '易校园';
-  const rowSubtitle = '用于付款码与宿舍电费';
+  const rowSubtitle = '付款码 · 宿舍电费';
   const install = '前往应用商店下载';
   const manual = '请手动在应用商店搜索“易校园”下载';
 
@@ -83,6 +84,11 @@ void main() {
     await render(tester, CampusScreen(state: state));
     expect(find.text(rowTitle), findsOneWidget);
     expect(find.text(rowSubtitle), findsOneWidget);
+    expect(find.byIcon(CupertinoIcons.qrcode), findsOneWidget);
+    final arrow = tester.widget<Icon>(
+      find.byIcon(CupertinoIcons.arrow_up_right),
+    );
+    expect(arrow.size, 15);
     await tap(tester, find.byKey(const ValueKey('campus-yixiaoyuan')));
     expect(calls, hasLength(1));
     expect(calls.last.method, 'launchPackage');

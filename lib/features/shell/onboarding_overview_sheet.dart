@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui' show ImageFilter, lerpDouble;
 
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 
 import '../../core/app_state.dart';
@@ -133,21 +134,21 @@ class _OnboardingOverviewCard extends StatelessWidget {
 
     final items = [
       (
-        icon: Icons.bolt_rounded,
+        icon: CupertinoIcons.bolt,
         bg: dark ? const Color(0x28F59E0B) : const Color(0xFFF9EFE0),
         fg: dark ? const Color(0xFFFBBF24) : const Color(0xFFB45309),
         title: '高频直达',
         body: '今日页顶部一键取用水码、查快递取件，课表与待考自动置顶。',
       ),
       (
-        icon: Icons.offline_pin_rounded,
+        icon: CupertinoIcons.wifi_slash,
         bg: dark ? const Color(0x264ADE80) : WarmPaper.lessonBackground,
         fg: dark ? const Color(0xFF4ADE80) : WarmPaper.lesson,
         title: '离线随查',
         body: '已同步的课表、成绩与考试本地留存，教务登录过期也不影响日常看课。',
       ),
       (
-        icon: Icons.accessibility_new_rounded,
+        icon: CupertinoIcons.hand_raised,
         bg: dark ? const Color(0x285B9BFF) : const Color(0xFFE7F0FD),
         fg: dark ? const Color(0xFF7DB2FF) : const Color(0xFF2563EB),
         title: '可选无障碍辅助',

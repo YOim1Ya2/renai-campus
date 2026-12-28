@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 
 import '../../theme/palette.dart';
@@ -25,8 +26,9 @@ class SemesterSelection {
   int get hashCode => Object.hash(allTerms, semester);
 
   @override
-  String toString() =>
-      allTerms ? 'SemesterSelection.allTerms()' : 'SemesterSelection($semester)';
+  String toString() => allTerms
+      ? 'SemesterSelection.allTerms()'
+      : 'SemesterSelection($semester)';
 }
 
 /// Shadowless secondary warm-paper trigger bar for choosing a semester.
@@ -98,11 +100,7 @@ class SemesterSelectorBar extends StatelessWidget {
                 ),
                 child: Row(
                   children: [
-                    Icon(
-                      Icons.calendar_today_outlined,
-                      size: 17,
-                      color: iconColor,
-                    ),
+                    Icon(CupertinoIcons.calendar, size: 17, color: iconColor),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
@@ -120,7 +118,7 @@ class SemesterSelectorBar extends StatelessWidget {
                     ),
                     const SizedBox(width: 8),
                     Icon(
-                      Icons.unfold_more_rounded,
+                      CupertinoIcons.chevron_up_chevron_down,
                       size: 19,
                       color: trailingColor,
                     ),
@@ -584,15 +582,9 @@ class _WheelItemCell extends StatelessWidget {
       onTap: onTap,
       child: Center(
         child: AnimatedDefaultTextStyle(
-          duration: reduced
-              ? Duration.zero
-              : const Duration(milliseconds: 140),
+          duration: reduced ? Duration.zero : const Duration(milliseconds: 140),
           style: selected ? selectedStyle : unselectedStyle,
-          child: Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
+          child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
         ),
       ),
     );
@@ -600,10 +592,7 @@ class _WheelItemCell extends StatelessWidget {
 }
 
 class _AllTermsPillButton extends StatelessWidget {
-  const _AllTermsPillButton({
-    required this.selected,
-    required this.onTap,
-  });
+  const _AllTermsPillButton({required this.selected, required this.onTap});
 
   final bool selected;
   final VoidCallback onTap;
@@ -675,7 +664,7 @@ class _AllTermsPillButton extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (selected) ...[
-                  Icon(Icons.check_rounded, size: 16, color: fg),
+                  Icon(CupertinoIcons.checkmark, size: 16, color: fg),
                   const SizedBox(width: 6),
                 ],
                 Text(

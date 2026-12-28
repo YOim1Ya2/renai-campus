@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 
 import '../../core/platform/external_app_launcher.dart';
@@ -85,7 +86,7 @@ class _YixiaoyuanExternalRowState extends State<YixiaoyuanExternalRow> {
       minHeight: 70,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
       leading: WarmIconBadge(
-        icon: Icons.qr_code_rounded,
+        icon: CupertinoIcons.qrcode,
         background: warm
             ? const Color(0xFFF4EEE2)
             : (dark ? const Color(0xFF30281F) : colors.primaryContainer),
@@ -94,10 +95,10 @@ class _YixiaoyuanExternalRowState extends State<YixiaoyuanExternalRow> {
             : (dark ? const Color(0xFFE6BE84) : colors.onPrimaryContainer),
       ),
       title: Text('易校园', style: rowTitleStyle),
-      subtitle: Text('用于付款码与宿舍电费', style: rowSubtitleStyle),
+      subtitle: Text('付款码 · 宿舍电费', style: rowSubtitleStyle),
       trailing: Icon(
-        Icons.north_east_rounded,
-        size: 17,
+        CupertinoIcons.arrow_up_right,
+        size: 15,
         color: arrowColor,
       ),
       onTap: _open,

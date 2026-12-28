@@ -12,13 +12,16 @@ import 'reduced_glass.dart';
 /// and non-blocking hints. Dark neutral palettes (including mono) use the same
 /// deep charcoal so no bright surface collides with the dark shell.
 abstract final class WarmPaperFloatTokens {
-  static const Color lightTop = Color(0xF2FAF8F2);
-  static const Color lightBottom = Color(0xEDF8F5EE);
+  /// Normal light surface: one clean translucent warm-white fill, no gradient.
+  static const Color light = Color(0xF5FFFFFE);
+  /// Legacy names retained for source compatibility; both map to [light].
+  static const Color lightTop = light;
+  static const Color lightBottom = light;
   static const Color darkTop = Color(0xF21F1F1D);
   static const Color darkBottom = Color(0xED1B1B19);
 
   /// Opacity is raised when the user turns off live glass transparency.
-  static const Color lightReduced = Color(0xFFFAF8F2);
+  static const Color lightReduced = Color(0xFFFFFEFC);
   static const Color darkReduced = Color(0xFF1F1F1D);
 
   static const Color lightInk = WarmPaper.ink;
@@ -27,11 +30,13 @@ abstract final class WarmPaperFloatTokens {
   static const Color darkSecondary = Color(0xFFD0CCC2);
 }
 
-/// High-translucency warm paper floating surface with a 0.8px top rim.
+/// High-translucency warm paper floating surface with a fine hairline rim.
 ///
-/// When [ReducedGlassScope.reduced] is on, live [BackdropFilter] blur is
-/// skipped and the paper becomes opaque. Callers keep ownership of their own
-/// outer size, semantics and padding.
+/// Light mode uses a single translucent warm-white face instead of a vertical
+/// gradient, with a quiet solid hairline and a restrained shadow. Dark mode
+/// keeps the warm-charcoal gradient. When [ReducedGlassScope.reduced] is on,
+/// live [BackdropFilter] blur is skipped and the paper becomes opaque. Callers
+/// keep ownership of their own outer size, semantics and padding.
 class WarmPaperFloatSurface extends StatelessWidget {
   const WarmPaperFloatSurface({
     super.key,
@@ -55,26 +60,21 @@ class WarmPaperFloatSurface extends StatelessWidget {
     final shape = RoundedSuperellipseBorder(
       borderRadius: BorderRadius.circular(radius),
     );
-    final fill = reducedGlass
-        ? (dark
-              ? WarmPaperFloatTokens.darkReduced
-              : WarmPaperFloatTokens.lightReduced)
-        : null;
-    final gradient = reducedGlass
-        ? null
-        : LinearGradient(
+    final fill = dark
+        ? (reducedGlass ? WarmPaperFloatTokens.darkReduced : null)
+        : (reducedGlass
+              ? WarmPaperFloatTokens.lightReduced
+              : WarmPaperFloatTokens.light);
+    final gradient = dark && !reducedGlass
+        ? const LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: dark
-                ? const [
-                    WarmPaperFloatTokens.darkTop,
-                    WarmPaperFloatTokens.darkBottom,
-                  ]
-                : const [
-                    WarmPaperFloatTokens.lightTop,
-                    WarmPaperFloatTokens.lightBottom,
-                  ],
-          );
+            colors: [
+              WarmPaperFloatTokens.darkTop,
+              WarmPaperFloatTokens.darkBottom,
+            ],
+          )
+        : null;
 
     final paper = DecoratedBox(
       decoration: ShapeDecoration(
@@ -99,9 +99,11 @@ class WarmPaperFloatSurface extends StatelessWidget {
         shape: shape,
         shadows: [
           BoxShadow(
-            color: dark ? const Color(0x66000000) : const Color(0x24181816),
-            blurRadius: shadowBlur,
-            offset: shadowOffset,
+            color: dark ? const Color(0x66000000) : const Color(0x12181816),
+            blurRadius: dark ? shadowBlur : shadowBlur * 0.7,
+            offset: dark
+                ? shadowOffset
+                : Offset(shadowOffset.dx * 0.7, shadowOffset.dy * 0.7),
           ),
         ],
       ),
@@ -122,8 +124,8 @@ class _WarmPaperRimPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     if (size.width <= 0.8 || size.height <= 0.8) return;
-    const stroke = 0.8;
-    const half = stroke / 2;
+    final stroke = dark ? 0.8 : 0.6;
+    final half = stroke / 2;
     final rect = Rect.fromLTWH(
       half,
       half,
@@ -136,15 +138,17 @@ class _WarmPaperRimPainter extends CustomPainter {
     final path = shape.getOuterPath(rect, textDirection: TextDirection.ltr);
     final paint = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = stroke
-      ..shader = LinearGradient(
+      ..strokeWidth = stroke;
+    if (dark) {
+      paint.shader = LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
-        colors: dark
-            ? const [Color(0x3DFFFFFF), Color(0x24FFFFFF), Color(0x14FFFFFF)]
-            : const [Color(0xF2FFFFFF), Color(0xB8FFFFFF), Color(0xCCE5E2D9)],
+        colors: const [Color(0x3DFFFFFF), Color(0x24FFFFFF), Color(0x14FFFFFF)],
         stops: const [0.0, 0.16, 1.0],
       ).createShader(rect);
+    } else {
+      paint.color = const Color(0xFFE0DDD4).withValues(alpha: 0.72);
+    }
     canvas.drawPath(path, paint);
   }
 

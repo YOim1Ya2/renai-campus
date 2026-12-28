@@ -963,8 +963,23 @@ void main() {
     expect(find.byKey(const ValueKey('campus-express')), findsNothing);
 
     // Grades preview inside open-grades block.
-    expect(find.byKey(const ValueKey('open-grades')), findsOneWidget);
-    expect(find.text('已出 3 门 · 9.0 学分 · 均绩 3.88'), findsOneWidget);
+    final gradesBlock = find.byKey(const ValueKey('open-grades'));
+    expect(gradesBlock, findsOneWidget);
+    expect(
+      find.descendant(
+        of: gradesBlock,
+        matching: find.byType(DecoratedBox),
+      ),
+      findsNothing,
+    );
+    expect(
+      find.descendant(
+        of: gradesBlock,
+        matching: find.byIcon(CupertinoIcons.chart_bar),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('3 门 · 9.0 学分 · 均绩 3.88'), findsOneWidget);
     expect(find.text('数据结构'), findsOneWidget);
     expect(find.text('92'), findsOneWidget);
     expect(find.text('计算机网络'), findsOneWidget);
@@ -972,11 +987,41 @@ void main() {
     expect(find.text('离散数学'), findsNothing);
 
     // Exams preview inside open-exams block.
-    expect(find.byKey(const ValueKey('open-exams')), findsOneWidget);
-    expect(find.text('待考 1 · 已结束 1'), findsOneWidget);
+    final examsBlock = find.byKey(const ValueKey('open-exams'));
+    expect(examsBlock, findsOneWidget);
+    expect(
+      find.descendant(
+        of: examsBlock,
+        matching: find.byType(DecoratedBox),
+      ),
+      findsNothing,
+    );
+    expect(
+      find.descendant(
+        of: examsBlock,
+        matching: find.byIcon(CupertinoIcons.doc_text),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: examsBlock,
+        matching: find.byIcon(CupertinoIcons.clock),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: examsBlock,
+        matching: find.byIcon(CupertinoIcons.location),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('待考 1 · 已结 1'), findsOneWidget);
     expect(find.text('数据库原理'), findsOneWidget);
     expect(find.text('2 天后'), findsOneWidget);
-    expect(find.text('12-24 09:00 · 东楼 201'), findsOneWidget);
+    expect(find.text('12-24 09:00'), findsOneWidget);
+    expect(find.text('东楼 201'), findsOneWidget);
 
     // Semester progress card.
     final currentWeek = state.currentWeek;
@@ -986,14 +1031,14 @@ void main() {
     );
     expect(find.text('第 $currentWeek / 18 周'), findsOneWidget);
     expect(
-        find.text('本周共 2 节课 · 学期进度 ${((currentWeek / 18) * 100).round()}%'),
+        find.text('本周 2 节 · 进度 ${((currentWeek / 18) * 100).round()}%'),
       findsOneWidget,
     );
 
     // Honest external app row.
     expect(find.byKey(const ValueKey('campus-yixiaoyuan')), findsOneWidget);
     expect(find.text('易校园'), findsOneWidget);
-    expect(find.text('用于付款码与宿舍电费'), findsOneWidget);
+    expect(find.text('付款码 · 宿舍电费'), findsOneWidget);
 
     // Tapping open-grades and open-exams pushes secondary screens.
     await tap(tester, find.byKey(const ValueKey('open-grades')));

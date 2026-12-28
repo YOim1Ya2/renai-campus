@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 
 import '../../core/app_state.dart';
@@ -134,16 +135,11 @@ class GradesScreen extends StatelessWidget {
     BuildContext context, {
     required CacheMeta? meta,
     required Semester currentSemester,
-  }) => runPortalAction(
-    context,
-    state,
-    () {
-      if (meta == null) return state.refreshGrades();
-      if (meta.allTerms) return state.refreshGrades(allTerms: true);
-      return state.refreshGrades(requested: currentSemester);
-    },
-    success: '成绩已刷新',
-  );
+  }) => runPortalAction(context, state, () {
+    if (meta == null) return state.refreshGrades();
+    if (meta.allTerms) return state.refreshGrades(allTerms: true);
+    return state.refreshGrades(requested: currentSemester);
+  }, success: '成绩已刷新');
 
   Future<void> _openSemesterPicker(
     BuildContext context, {
@@ -242,94 +238,94 @@ class GradesScreen extends StatelessWidget {
                 child: SingleChildScrollView(
                   physics: const TautBouncingScrollPhysics.pullToRefresh(),
                   padding: EdgeInsets.fromLTRB(20, 8, 20, bottomInset + 24),
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 720),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (!state.hasSession)
-                          const NoticeBanner(
-                            margin: EdgeInsets.only(bottom: 10),
-                            text: '未登录教务：以下为本地缓存，联网后请刷新并登录。',
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 720),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (!state.hasSession)
+                            const NoticeBanner(
+                              margin: EdgeInsets.only(bottom: 10),
+                              text: '未登录教务：以下为本地缓存，联网后请刷新并登录。',
+                            ),
+                          if (showMetaNotice)
+                            NoticeBanner(
+                              margin: const EdgeInsets.only(bottom: 10),
+                              text: rawNotice,
+                            ),
+                          SemesterSelectorBar(
+                            key: const ValueKey('grades-semester-selector'),
+                            label: termLabel,
+                            busy: state.busy,
+                            onTap: () => _openSemesterPicker(
+                              context,
+                              currentSemester: selectedSemester,
+                              isAllTerms: isAllTerms,
+                            ),
                           ),
-                        if (showMetaNotice)
-                          NoticeBanner(
-                            margin: const EdgeInsets.only(bottom: 10),
-                            text: rawNotice,
-                          ),
-                        SemesterSelectorBar(
-                          key: const ValueKey('grades-semester-selector'),
-                          label: termLabel,
-                          busy: state.busy,
-                          onTap: () => _openSemesterPicker(
-                            context,
-                            currentSemester: selectedSemester,
-                            isAllTerms: isAllTerms,
-                          ),
-                        ),
-                        if (summary != null) ...[
-                          const SizedBox(height: 12),
-                          _GradeSummaryCard(stats: summary),
-                        ],
-                        const SizedBox(height: 14),
-                        if (meta == null)
-                          ConstrainedBox(
-                            constraints: BoxConstraints(
-                              minHeight: math.max(
-                                220,
-                                constraints.maxHeight - 160,
+                          if (summary != null) ...[
+                            const SizedBox(height: 12),
+                            _GradeSummaryCard(stats: summary),
+                          ],
+                          const SizedBox(height: 14),
+                          if (meta == null)
+                            ConstrainedBox(
+                              constraints: BoxConstraints(
+                                minHeight: math.max(
+                                  220,
+                                  constraints.maxHeight - 160,
+                                ),
                               ),
-                            ),
-                            child: LoginHint(
-                              state: state,
-                              message: '登录教务后刷新即可查看成绩',
-                            ),
-                          )
-                        else if (state.grades.isEmpty)
-                          ConstrainedBox(
-                            constraints: BoxConstraints(
-                              minHeight: math.max(
-                                220,
-                                constraints.maxHeight - 160,
+                              child: LoginHint(
+                                state: state,
+                                message: '登录教务后刷新即可查看成绩',
                               ),
-                            ),
-                            child: const EmptyHint(
-                              icon: Icons.assignment_outlined,
-                              title: '暂无成绩记录',
-                              detail: '该学期可能尚未公布成绩，或还未参加考试',
-                            ),
-                          )
-                        else
-                          WarmGroupedCard(
-                            key: const ValueKey('grades-grouped-card'),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                for (
-                                  var i = 0;
-                                  i < state.grades.length;
-                                  i++
-                                ) ...[
-                                  if (i > 0)
-                                    const WarmCardDivider(
-                                      indent: 16,
-                                      endIndent: 16,
+                            )
+                          else if (state.grades.isEmpty)
+                            ConstrainedBox(
+                              constraints: BoxConstraints(
+                                minHeight: math.max(
+                                  220,
+                                  constraints.maxHeight - 160,
+                                ),
+                              ),
+                              child: const EmptyHint(
+                                icon: CupertinoIcons.doc_text,
+                                title: '暂无成绩记录',
+                                detail: '该学期可能尚未公布成绩，或还未参加考试',
+                              ),
+                            )
+                          else
+                            WarmGroupedCard(
+                              key: const ValueKey('grades-grouped-card'),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  for (
+                                    var i = 0;
+                                    i < state.grades.length;
+                                    i++
+                                  ) ...[
+                                    if (i > 0)
+                                      const WarmCardDivider(
+                                        indent: 16,
+                                        endIndent: 16,
+                                      ),
+                                    _GradeRow(
+                                      record: state.grades[i],
+                                      dark: dark,
+                                      warm: warm,
                                     ),
-                                  _GradeRow(
-                                    record: state.grades[i],
-                                    dark: dark,
-                                    warm: warm,
-                                  ),
+                                  ],
                                 ],
-                              ],
+                              ),
                             ),
-                          ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
-              ),
               ),
             ),
           ),
@@ -373,17 +369,19 @@ class _GradeSummaryCard extends StatelessWidget {
       color: labelColor,
     );
 
-    Widget metric({
-      required Widget value,
-      required String label,
-    }) => Expanded(
+    Widget metric({required Widget value, required String label}) => Expanded(
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         mainAxisSize: MainAxisSize.min,
         children: [
           value,
           const SizedBox(height: 4),
-          Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: labelStyle),
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: labelStyle,
+          ),
         ],
       ),
     );
@@ -452,10 +450,11 @@ class _GradeRow extends StatelessWidget {
     final scoreColor = gradeScoreColor(rawScore, dark: dark, colors: colors);
     final credit = record.credit.trim();
     final gpa = record.gpa.trim();
-    final metaText = [record.nature, record.examType, record.teacher]
-        .map((e) => e.trim())
-        .where((e) => e.isNotEmpty && e != '无')
-        .join(' · ');
+    final metaText = [
+      record.nature,
+      record.examType,
+      record.teacher,
+    ].map((e) => e.trim()).where((e) => e.isNotEmpty && e != '无').join(' · ');
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),

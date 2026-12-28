@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 
 import '../../core/app_state.dart';
@@ -35,17 +36,12 @@ class ExamScreen extends StatelessWidget {
     BuildContext context, {
     required CacheMeta? meta,
     required Semester currentSemester,
-  }) => runPortalAction(
-    context,
-    state,
-    () {
-      if (meta == null && state.selectedSemester == null) {
-        return state.refreshExams();
-      }
-      return state.refreshExams(term: currentSemester);
-    },
-    success: '考试安排已刷新',
-  );
+  }) => runPortalAction(context, state, () {
+    if (meta == null && state.selectedSemester == null) {
+      return state.refreshExams();
+    }
+    return state.refreshExams(term: currentSemester);
+  }, success: '考试安排已刷新');
 
   Future<void> _openSemesterPicker(
     BuildContext context, {
@@ -80,11 +76,7 @@ class ExamScreen extends StatelessWidget {
     for (var i = 0; i < source.length; i++) {
       final record = source[i];
       final start = examStart(record.time);
-      final entry = _ExamEntry(
-        record: record,
-        start: start,
-        originalIndex: i,
-      );
+      final entry = _ExamEntry(record: record, start: start, originalIndex: i);
       if (start != null && !start.isAfter(now)) {
         ended.add(entry);
       } else {
@@ -163,11 +155,7 @@ class ExamScreen extends StatelessWidget {
                     busy: state.busy,
                     onTap: () {
                       PaperHaptics.tap();
-                      _refresh(
-                        context,
-                        meta: meta,
-                        currentSemester: selected,
-                      );
+                      _refresh(context, meta: meta, currentSemester: selected);
                     },
                   ),
                 ),
@@ -181,155 +169,152 @@ class ExamScreen extends StatelessWidget {
               builder: (context, constraints) => WarmPullToRefresh(
                 topOffset: 8,
                 busy: state.busy,
-                onRefresh: () => _refresh(
-                  context,
-                  meta: meta,
-                  currentSemester: selected,
-                ),
+                onRefresh: () =>
+                    _refresh(context, meta: meta, currentSemester: selected),
                 child: SingleChildScrollView(
                   physics: const TautBouncingScrollPhysics.pullToRefresh(),
                   padding: EdgeInsets.fromLTRB(20, 8, 20, bottomInset + 24),
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 720),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (!state.hasSession)
-                          const NoticeBanner(
-                            margin: EdgeInsets.only(bottom: 10),
-                            text: '未登录教务：以下为本地缓存，联网后请刷新并登录。',
-                          ),
-                        if (showMetaNotice)
-                          NoticeBanner(
-                            margin: const EdgeInsets.only(bottom: 10),
-                            text: rawNotice,
-                          ),
-                        SemesterSelectorBar(
-                          key: const ValueKey('exams-semester-selector'),
-                          label: termLabel,
-                          busy: state.busy,
-                          onTap: () => _openSemesterPicker(
-                            context,
-                            currentSemester: selected,
-                          ),
-                        ),
-                        if (meta != null && state.exams.isNotEmpty) ...[
-                          const SizedBox(height: 10),
-                          Padding(
-                            padding: const EdgeInsets.only(left: 4),
-                            child: Text(
-                              _summaryText(
-                                sections.upcoming.length,
-                                sections.ended.length,
-                              ),
-                              key: const ValueKey('exams-summary-line'),
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w500,
-                                color: mutedColor,
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures(),
-                                ],
-                              ),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 720),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (!state.hasSession)
+                            const NoticeBanner(
+                              margin: EdgeInsets.only(bottom: 10),
+                              text: '未登录教务：以下为本地缓存，联网后请刷新并登录。',
+                            ),
+                          if (showMetaNotice)
+                            NoticeBanner(
+                              margin: const EdgeInsets.only(bottom: 10),
+                              text: rawNotice,
+                            ),
+                          SemesterSelectorBar(
+                            key: const ValueKey('exams-semester-selector'),
+                            label: termLabel,
+                            busy: state.busy,
+                            onTap: () => _openSemesterPicker(
+                              context,
+                              currentSemester: selected,
                             ),
                           ),
-                        ],
-                        if (meta == null) ...[
-                          const SizedBox(height: 14),
-                          ConstrainedBox(
-                            constraints: BoxConstraints(
-                              minHeight: math.max(
-                                220,
-                                constraints.maxHeight - 160,
-                              ),
-                            ),
-                            child: LoginHint(
-                              state: state,
-                              message: '登录教务后刷新即可查看考试安排',
-                            ),
-                          ),
-                        ] else if (state.exams.isEmpty) ...[
-                          const SizedBox(height: 14),
-                          ConstrainedBox(
-                            constraints: BoxConstraints(
-                              minHeight: math.max(
-                                220,
-                                constraints.maxHeight - 160,
-                              ),
-                            ),
-                            child: const EmptyHint(
-                              icon: Icons.event_available_outlined,
-                              title: '暂无考试安排',
-                              detail: '该学期可能尚未发布考试安排',
-                            ),
-                          ),
-                        ] else ...[
-                          if (sections.upcoming.isNotEmpty) ...[
-                            const SizedBox(height: 16),
+                          if (meta != null && state.exams.isNotEmpty) ...[
+                            const SizedBox(height: 10),
                             Padding(
-                              padding: const EdgeInsets.only(
-                                left: 4,
-                                bottom: 10,
-                              ),
+                              padding: const EdgeInsets.only(left: 4),
                               child: Text(
-                                '即将考试',
-                                style: warmSectionTitleStyle(context),
+                                _summaryText(
+                                  sections.upcoming.length,
+                                  sections.ended.length,
+                                ),
+                                key: const ValueKey('exams-summary-line'),
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w500,
+                                  color: mutedColor,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
                               ),
                             ),
-                            for (
-                              var i = 0;
-                              i < sections.upcoming.length;
-                              i++
-                            ) ...[
-                              if (i > 0) const SizedBox(height: 11),
-                              _ExamCard(
-                                entry: sections.upcoming[i],
-                                now: now,
-                                ended: false,
-                                dark: dark,
-                                warm: warm,
-                              ),
-                            ],
                           ],
-                          if (sections.ended.isNotEmpty) ...[
-                            SizedBox(
-                              height: sections.upcoming.isNotEmpty ? 22 : 16,
-                            ),
-                            Padding(
-                              padding: const EdgeInsets.only(
-                                left: 4,
-                                bottom: 10,
+                          if (meta == null) ...[
+                            const SizedBox(height: 14),
+                            ConstrainedBox(
+                              constraints: BoxConstraints(
+                                minHeight: math.max(
+                                  220,
+                                  constraints.maxHeight - 160,
+                                ),
                               ),
-                              child: Text(
-                                '已结束',
-                                style: warmSectionTitleStyle(context),
+                              child: LoginHint(
+                                state: state,
+                                message: '登录教务后刷新即可查看考试安排',
                               ),
                             ),
-                            for (
-                              var i = 0;
-                              i < sections.ended.length;
-                              i++
-                            ) ...[
-                              if (i > 0) const SizedBox(height: 11),
-                              Opacity(
-                                opacity: 0.62,
-                                child: _ExamCard(
-                                  entry: sections.ended[i],
+                          ] else if (state.exams.isEmpty) ...[
+                            const SizedBox(height: 14),
+                            ConstrainedBox(
+                              constraints: BoxConstraints(
+                                minHeight: math.max(
+                                  220,
+                                  constraints.maxHeight - 160,
+                                ),
+                              ),
+                              child: const EmptyHint(
+                                icon: CupertinoIcons.calendar_badge_minus,
+                                title: '暂无考试安排',
+                                detail: '该学期可能尚未发布考试安排',
+                              ),
+                            ),
+                          ] else ...[
+                            if (sections.upcoming.isNotEmpty) ...[
+                              const SizedBox(height: 16),
+                              Padding(
+                                padding: const EdgeInsets.only(
+                                  left: 4,
+                                  bottom: 10,
+                                ),
+                                child: Text(
+                                  '即将考试',
+                                  style: warmSectionTitleStyle(context),
+                                ),
+                              ),
+                              for (
+                                var i = 0;
+                                i < sections.upcoming.length;
+                                i++
+                              ) ...[
+                                if (i > 0) const SizedBox(height: 11),
+                                _ExamCard(
+                                  entry: sections.upcoming[i],
                                   now: now,
-                                  ended: true,
+                                  ended: false,
                                   dark: dark,
                                   warm: warm,
                                 ),
+                              ],
+                            ],
+                            if (sections.ended.isNotEmpty) ...[
+                              SizedBox(
+                                height: sections.upcoming.isNotEmpty ? 22 : 16,
                               ),
+                              Padding(
+                                padding: const EdgeInsets.only(
+                                  left: 4,
+                                  bottom: 10,
+                                ),
+                                child: Text(
+                                  '已结束',
+                                  style: warmSectionTitleStyle(context),
+                                ),
+                              ),
+                              for (
+                                var i = 0;
+                                i < sections.ended.length;
+                                i++
+                              ) ...[
+                                if (i > 0) const SizedBox(height: 11),
+                                Opacity(
+                                  opacity: 0.62,
+                                  child: _ExamCard(
+                                    entry: sections.ended[i],
+                                    now: now,
+                                    ended: true,
+                                    dark: dark,
+                                    warm: warm,
+                                  ),
+                                ),
+                              ],
                             ],
                           ],
                         ],
-                      ],
+                      ),
                     ),
                   ),
                 ),
-              ),
               ),
             ),
           ),
@@ -435,7 +420,7 @@ class _ExamCard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 10),
-                _ExamCountdownPill(
+                _ExamCountdownText(
                   start: start,
                   now: now,
                   ended: ended,
@@ -451,7 +436,7 @@ class _ExamCard extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.only(top: 1.5),
                   child: Icon(
-                    Icons.schedule_rounded,
+                    CupertinoIcons.clock,
                     size: 15,
                     color: clockColor,
                   ),
@@ -478,7 +463,7 @@ class _ExamCard extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.only(top: 1.5),
                   child: Icon(
-                    Icons.location_on_outlined,
+                    CupertinoIcons.location,
                     size: 15,
                     color: mutedColor,
                   ),
@@ -505,8 +490,8 @@ class _ExamCard extends StatelessWidget {
   }
 }
 
-class _ExamCountdownPill extends StatelessWidget {
-  const _ExamCountdownPill({
+class _ExamCountdownText extends StatelessWidget {
+  const _ExamCountdownText({
     required this.start,
     required this.now,
     required this.ended,
@@ -523,62 +508,74 @@ class _ExamCountdownPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final String label;
-    final Color fg;
-    final Color bg;
+    final inactive = dark
+        ? colors.onSurfaceVariant
+        : (warm ? WarmPaper.inkMuted : colors.onSurfaceVariant);
 
     if (start == null) {
-      label = '待安排';
-      fg = dark
-          ? colors.onSurfaceVariant
-          : (warm ? WarmPaper.inkMuted : colors.onSurfaceVariant);
-      bg = dark
-          ? Colors.white.withValues(alpha: 0.07)
-          : (warm ? WarmPaper.groove : colors.surfaceContainerHighest);
-    } else if (ended) {
-      label = '已结束';
-      fg = dark
-          ? colors.onSurfaceVariant
-          : (warm ? WarmPaper.inkMuted : colors.onSurfaceVariant);
-      bg = dark
-          ? Colors.white.withValues(alpha: 0.07)
-          : (warm ? WarmPaper.groove : colors.surfaceContainerHighest);
-    } else {
-      final days = examDays(start!, now);
-      label = switch (days) {
-        0 => '今天',
-        1 => '明天',
-        _ => '$days 天后',
-      };
-      if (days <= 7) {
-        fg = dark ? const Color(0xFFFDBA74) : const Color(0xFFC2410C);
-        bg = dark ? const Color(0xFF3A2418) : const Color(0xFFF9ECE6);
-      } else {
-        fg = dark ? const Color(0xFFE5C494) : const Color(0xFF8C5E2A);
-        bg = dark ? const Color(0xFF332A1E) : const Color(0xFFF5EFE4);
-      }
+      return _plain('待安排', inactive);
     }
+    if (ended) return _plain('已结束', inactive);
 
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8.5, vertical: 3.5),
-        child: Text(
-          label,
-          softWrap: false,
-          maxLines: 1,
-          style: TextStyle(
-            fontSize: 11,
-            fontWeight: FontWeight.w700,
-            height: 1.15,
-            color: fg,
-            fontFeatures: const [FontFeature.tabularFigures()],
-          ),
+    final days = examDays(start!, now);
+    final urgent = days <= 7;
+    final fg = urgent
+        ? (dark ? const Color(0xFFFDBA74) : const Color(0xFFC2410C))
+        : (dark ? const Color(0xFFE5C494) : const Color(0xFF8C5E2A));
+    if (days <= 1) {
+      return Text(
+        days == 0 ? '今天' : '明天',
+        maxLines: 1,
+        softWrap: false,
+        style: TextStyle(
+          fontSize: 16,
+          fontWeight: FontWeight.w700,
+          height: 1.15,
+          color: fg,
+          fontFeatures: const [FontFeature.tabularFigures()],
         ),
+      );
+    }
+    return Text.rich(
+      TextSpan(
+        children: [
+          TextSpan(
+            text: '$days',
+            style: TextStyle(
+              fontSize: 22,
+              fontWeight: FontWeight.w700,
+              height: 1.0,
+              color: fg,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+          TextSpan(
+            text: ' 天后',
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w500,
+              height: 1.0,
+              color: urgent ? fg : inactive,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
       ),
+      maxLines: 1,
+      softWrap: false,
     );
   }
+
+  Widget _plain(String label, Color color) => Text(
+    label,
+    maxLines: 1,
+    softWrap: false,
+    style: TextStyle(
+      fontSize: 13,
+      fontWeight: FontWeight.w600,
+      height: 1.2,
+      color: color,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    ),
+  );
 }

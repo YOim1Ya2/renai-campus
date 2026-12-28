@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 
 import '../../core/app_state.dart';
@@ -17,11 +18,7 @@ import 'yixiaoyuan_shortcuts.dart';
 part 'campus_widgets.dart';
 
 class CampusScreen extends StatelessWidget {
-  const CampusScreen({
-    super.key,
-    required this.state,
-    this.onOpenTimetable,
-  });
+  const CampusScreen({super.key, required this.state, this.onOpenTimetable});
 
   final AppState state;
   final VoidCallback? onOpenTimetable;
@@ -42,7 +39,7 @@ class CampusScreen extends StatelessWidget {
           20,
           mediaPadding.top + 16,
           20,
-          mediaPadding.bottom + 12,
+          mediaPadding.bottom + 88,
         ),
         children: [
           Text('校园', style: warmPageTitleStyle(context)),
@@ -79,16 +76,11 @@ class CampusScreen extends StatelessWidget {
           const SizedBox(height: 22),
           Text('本学期进度', style: warmSectionTitleStyle(context)),
           const SizedBox(height: 10),
-          _SemesterProgressCard(
-            state: state,
-            onTap: onOpenTimetable,
-          ),
+          _SemesterProgressCard(state: state, onTap: onOpenTimetable),
           const SizedBox(height: 22),
           Text('外部校园应用', style: warmSectionTitleStyle(context)),
           const SizedBox(height: 10),
-          const WarmGroupedCard(
-            child: YixiaoyuanExternalRow(),
-          ),
+          const WarmGroupedCard(child: YixiaoyuanExternalRow()),
         ],
       ),
     );

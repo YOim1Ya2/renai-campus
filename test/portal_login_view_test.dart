@@ -701,7 +701,7 @@ void main() {
 
       final refreshesBefore = state.refreshes;
       state.refreshFailure = const ScheduleSessionExpiredException();
-      await t.tap(find.text('刷新全部数据'));
+      await t.tap(find.text('刷新数据'));
       await t.pumpAndSettle();
       expect(state.refreshes, refreshesBefore + 1);
       expect(
@@ -758,7 +758,7 @@ void main() {
       await t.tap(find.descendant(of: dock, matching: find.text('设置')));
       await t.pumpAndSettle();
       state.refreshFailure = const ScheduleSessionExpiredException();
-      await t.tap(find.text('刷新全部数据'));
+      await t.tap(find.text('刷新数据'));
       await t.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('portal-expired-confirm-card')),

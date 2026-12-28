@@ -6,24 +6,24 @@ import com.schedule.rachelding.ui.theme.IsDark
 /**
  * CDS 暖纸白 × 深暖炭双态颜色令牌（对齐主 App WarmPaper 体系）。
  *
- * 浅色：画布 #F6F5F0、卡片 #FCFBF8、凹槽 #ECEAE3、墨黑主操作 #1B1A18。
+ * 浅色：画布 #F2F0EA、卡片 #FFFEFC、凹槽 #E9E6DE、墨黑主操作 #1B1A18。
  * 深色：画布 #141413、卡片 #1F1F1D、凹槽 #171715、浮起面 #2C2C2A、柔暖白主操作 #F2F0EB。
  * 彻底移除历史冷灰（#F7F7F9/#EDEDF1）与冷蓝（#174B8E/#2A78D6/#4E6EF2）。
  */
 
 // ── 1. 暖中性灰原始阶 ──
 object Gray {
-    val G0 = Color(0xFFFCFBF8)    // 暖纸白卡片面
-    val G10 = Color(0xFFF6F5F0)   // 暖纸白画布
-    val G20 = Color(0xFFF2F0E9)   // 次级轻底
-    val G30 = Color(0xFFECEAE3)   // 凹槽 / 未激活胶囊底
-    val G40 = Color(0xFFE6E2D8)   // 浅色细描边 / 分割线
+    val G0 = Color(0xFFFFFEFC)    // 暖纸白卡片面
+    val G10 = Color(0xFFF2F0EA)   // 暖纸白画布
+    val G20 = Color(0xFFECE9E1)   // 次级轻底
+    val G30 = Color(0xFFE9E6DE)   // 凹槽 / 未激活胶囊底
+    val G40 = Color(0xFFE0DDD4)   // 浅色细描边 / 分割线
     val G50 = Color(0xFFF2F0EB)   // 深色主文字
     val G100 = Color(0xFFD8D4CC)  // 深色文字操作链
     val G200 = Color(0xFFA6A299)  // 深色次文字
-    val G300 = Color(0xFF96928A)  // 浅色弱文字 / 占位符
+    val G300 = Color(0xFF78746D)  // 浅色弱文字 / 占位符
     val G400 = Color(0xFF78746D)  // 深色弱文字 / 占位符
-    val G500 = Color(0xFF6E6B64)  // 浅色次文字
+    val G500 = Color(0xFF64615A)  // 浅色次文字
     val G600 = Color(0xFF3D3A35)  // 浅色文字操作链
     val G750 = Color(0xFF2C2C2A)  // 深色浮起滑块 / 激活次级面
     val G780 = Color(0xFF242320)  // 深色中性轻底 / 空态图标圈
@@ -58,22 +58,22 @@ val Neutral400: Color get() = if (IsDark) Gray.G400 else Gray.G300
 
 // ── 3. Surface 四层阶梯 + 凹槽/轻底 ──
 object CdsSurface {
-    /** 页面画布：浅 #F6F5F0 / 深 #141413 */
+    /** 页面画布：浅 #F2F0EA / 深 #141413 */
     val s0: Color get() = if (IsDark) Gray.G850 else Gray.G10
 
-    /** 卡片/次级主表面：浅 #FCFBF8 / 深 #1F1F1D */
+    /** 卡片/次级主表面：浅 #FFFEFC / 深 #1F1F1D */
     val s1: Color get() = if (IsDark) Gray.G800 else Gray.G0
 
-    /** 卡片/弹窗主表面：浅 #FCFBF8 / 深 #1F1F1D */
+    /** 卡片/弹窗主表面：浅 #FFFEFC / 深 #1F1F1D */
     val s2: Color get() = if (IsDark) Gray.G800 else Gray.G0
 
-    /** 浮起滑块/激活态次级面：浅 #FCFBF8 / 深 #2C2C2A */
+    /** 浮起滑块/激活态次级面：浅 #FFFEFC / 深 #2C2C2A */
     val s3: Color get() = if (IsDark) Gray.G750 else Gray.G0
 
-    /** 凹槽底（分段槽、输入框底）：浅 #ECEAE3 / 深 #171715（深色严格深于卡片） */
+    /** 凹槽底（分段槽、输入框底）：浅 #E9E6DE / 深 #171715（深色严格深于卡片） */
     val groove: Color get() = if (IsDark) Gray.G830 else Gray.G30
 
-    /** 次级轻底（空态图标圈、未激活胶囊、次级块）：浅 #F2F0E9 / 深 #242320 */
+    /** 次级轻底（空态图标圈、未激活胶囊、次级块）：浅 #ECE9E1 / 深 #242320 */
     val softBg: Color get() = if (IsDark) Gray.G780 else Gray.G20
 
     val panel: Color get() = s2
@@ -85,10 +85,10 @@ object CdsText {
     /** 主文字：浅 #1B1A18 / 深 #F2F0EB */
     val primary: Color get() = if (IsDark) Gray.G50 else Gray.G900
 
-    /** 次文字：浅 #6E6B64 / 深 #A6A299 */
+    /** 次文字：浅 #64615A / 深 #A6A299 */
     val secondary: Color get() = if (IsDark) Gray.G200 else Gray.G500
 
-    /** 弱文字 / 占位符：浅 #96928A / 深 #78746D */
+    /** 弱文字 / 占位符：浅 #78746D / 深 #78746D */
     val muted: Color get() = if (IsDark) Gray.G400 else Gray.G300
 
     /** 禁用态文字 */
@@ -111,7 +111,7 @@ object CdsFill {
     val brand: Color get() = CdsBrand.fill
     val brandHover: Color get() = if (IsDark) Color(0xFFE5E1D8) else Color(0xFF2F2D29)
 
-    /** 主按钮前景色：浅 #FCFBF8 / 深 #141413 */
+    /** 主按钮前景色：浅 #FFFEFC / 深 #141413 */
     val onBrand: Color get() = CdsBrand.onFill
 
     /** 文字操作链色：浅 #3D3A35 / 深 #D8D4CC（去刺眼蓝） */
@@ -125,16 +125,16 @@ object CdsFill {
 }
 
 object CdsBorder {
-    /** 常规细描边：浅 #E6E2D8 / 深 0x1AFFFFFF */
+    /** 常规细描边：浅 #E0DDD4 / 深 0x1AFFFFFF */
     val normal: Color get() = if (IsDark) Color(0x1AFFFFFF) else Gray.G40
 
     /** 强调描边：浅 #D5D0C5 / 深 0x33FFFFFF */
     val strong: Color get() = if (IsDark) Color(0x33FFFFFF) else Color(0xFFD5D0C5)
 
-    /** 卡片细边与分割线：浅 #E6E2D8 / 深 0x1AFFFFFF */
+    /** 卡片细边与分割线：浅 #E0DDD4 / 深 0x1AFFFFFF */
     val hairline: Color get() = if (IsDark) Color(0x1AFFFFFF) else Gray.G40
 
-    /** 极淡内部分割线：浅 #E6E2D8 / 深 0x14FFFFFF */
+    /** 极淡内部分割线：浅 #E0DDD4 / 深 0x14FFFFFF */
     val divider: Color get() = if (IsDark) Color(0x14FFFFFF) else Gray.G40
 }
 
@@ -157,7 +157,7 @@ object CdsBrand {
     /** 主操作实心底（按钮底、选中胶囊底）：浅 #1B1A18 / 深 #F2F0EB */
     val fill: Color get() = if (IsDark) Gray.G50 else Gray.G900
 
-    /** 主操作实心前景：浅 #FCFBF8 / 深 #141413 */
+    /** 主操作实心前景：浅 #FFFEFC / 深 #141413 */
     val onFill: Color get() = if (IsDark) Gray.G850 else Gray.G0
 
     /** 选中高亮淡底（如平台卡选中态、中性徽章底）：浅 #EFECE4 / 深 #2B2A27 */

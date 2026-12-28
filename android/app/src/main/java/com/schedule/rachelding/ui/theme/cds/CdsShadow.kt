@@ -14,10 +14,9 @@ import com.schedule.rachelding.ui.theme.IsDark
 /**
  * CDS 阴影与发丝边。
  *
- * ── 双层阴影（原版的关键做法）────────────────────────────────────
- * 不是说「一层大阴影」，而是**近场硬边 + 远场弥散**两层叠加：
- *   shadow-md: 0 2px 4px 7%  +  0 6px 16px 8%
- * 近场给边界，远场给体积。只有一层时，要么发虚要么发脏。
+ * ── 分层使用 ────────────────────────────────────────────────────
+ * 主站暖纸卡片统一改为「纯实面 + 0.5dp 轻描边」，默认不挂阴影；
+ * sm 仅留给输入框、贴身控件等需要轻微浮起的局部，S3 与弹窗才保留投影。
  *
  * ── 暗色补偿 ────────────────────────────────────────────────────
  * 暗色下把 shadow-color 从 8% 提到 24%。
@@ -29,8 +28,7 @@ object CdsShadow {
     private val darkBoost: Float get() = if (IsDark) 0.24f else 0.08f
 
     /**
-     * 小阴影：0 1px 2px 6% + 0 2px 8px
-     * 用于按钮、输入框这类贴身控件。
+     * 小阴影：仅用于按钮、输入框这类贴身控件，不再用于主站默认卡片。
      */
     fun sm(shape: Shape = RoundedCornerShape(CdsRadius.lg)): Modifier =
         Modifier.shadow(

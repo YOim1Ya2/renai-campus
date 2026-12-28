@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:renai_campus/app.dart';
@@ -9,6 +10,7 @@ import 'package:renai_campus/core/ui/reduced_glass.dart';
 import 'package:renai_campus/core/ui/warm_ios_switch.dart';
 import 'package:renai_campus/core/ui/warm_glass_sheet.dart';
 import 'package:renai_campus/core/ui/warm_paper_dialog.dart';
+import 'package:renai_campus/data/tjrac_models.dart';
 import 'package:renai_campus/features/auth/tjrac_login_screen.dart';
 import 'package:renai_campus/features/settings/settings_screen.dart';
 import 'package:renai_campus/features/settings/timetable_slots_page.dart';
@@ -125,7 +127,7 @@ void main() {
         );
         await t.pumpAndSettle();
 
-        final slotsEntry = find.text('作息时间（第 1–12 节）');
+        final slotsEntry = find.text('作息时间');
         await t.ensureVisible(slotsEntry);
         await t.pumpAndSettle();
         await t.tap(slotsEntry);
@@ -206,6 +208,18 @@ void main() {
         expect(loginFinder, findsOneWidget);
         expect(loginFinder.hitTestable(), findsOneWidget);
         expect(t.getBottomLeft(loginFinder).dy, lessThan(844));
+        expect(
+          find.text(signedIn ? '教务已登录' : '未登录教务'),
+          findsOneWidget,
+        );
+        expect(find.text('仅保存会话 Cookie，不存密码'), findsNothing);
+        expect(find.text('桌面课表组件'), findsOneWidget);
+        expect(find.text('作息时间'), findsOneWidget);
+        expect(find.text('添加「今日课表」到桌面'), findsNothing);
+        expect(find.text('桌面直接查看今日课程'), findsNothing);
+        expect(find.text('作息时间（第 1–12 节）'), findsNothing);
+        expect(find.text('自定义每节课上下课时间'), findsNothing);
+        expect(find.text('仅使用最近同步的考试安排'), findsNothing);
 
         // 3 equal-width reminder day segments remain mounted and preserve height.
         for (final label in ['提前 1 天', '提前 3 天', '提前 7 天']) {
@@ -423,7 +437,7 @@ void main() {
       );
       await t.pumpAndSettle();
 
-      final refreshPill = find.text('刷新全部数据');
+      final refreshPill = find.text('刷新数据');
       expect(refreshPill, findsOneWidget);
       await t.tap(refreshPill);
       await t.pump();
@@ -528,8 +542,8 @@ void main() {
         expect(find.text('清除会话 Cookie'), findsNothing);
         expect(find.text('退出并清除缓存'), findsNothing);
         expect(find.byKey(const ValueKey('settings-login')), findsOneWidget);
-        expect(find.text('刷新全部数据'), findsOneWidget);
-        expect(find.text('重新登录教务'), findsOneWidget);
+        expect(find.text('刷新数据'), findsOneWidget);
+        expect(find.text('重新登录'), findsOneWidget);
 
         final logoutRect = t.getRect(logout);
         final clearRect = t.getRect(clear);
@@ -552,18 +566,21 @@ void main() {
         final fillBox = t.widget<DecoratedBox>(
           find.descendant(of: clear, matching: find.byType(DecoratedBox)).first,
         );
-        final fill = (fillBox.decoration as ShapeDecoration).color;
+        final clearShape = fillBox.decoration as ShapeDecoration;
+        final fill = clearShape.color;
         expect(
           fill,
-          Color.alphaBlend(
-            danger.withValues(alpha: dark ? 0.14 : 0.075),
-            dark ? const Color(0xFF1F1F1D) : WarmPaper.card,
-          ),
+          dark ? const Color(0xFF1F1F1D) : WarmPaper.card,
         );
         expect(fill, isNot(const Color(0xFFFFFFFF)));
+        final outline = clearShape.shape as RoundedSuperellipseBorder;
+        expect(outline.side.width, 0.6);
+        expect(outline.side.color, danger.withValues(alpha: 0.22));
         expect(
-          fill,
-          isNot(dark ? const Color(0xFF2C2B28) : const Color(0xFFEFECE5)),
+          t.widget<Icon>(
+            find.descendant(of: clear, matching: find.byType(Icon)),
+          ).icon,
+          CupertinoIcons.trash,
         );
         expect(t.takeException(), isNull);
 
@@ -716,15 +733,15 @@ void main() {
             )
             .map((w) => w.decoration)
             .whereType<ShapeDecoration>();
-        if (reducedGlass) {
+        if (dark && !reducedGlass) {
           expect(
             decorations.any(
               (d) =>
-                  d.gradient == null &&
-                  d.color ==
-                      (dark
-                          ? WarmPaperFloatTokens.darkReduced
-                          : WarmPaperFloatTokens.lightReduced),
+                  d.gradient is LinearGradient &&
+                  (d.gradient as LinearGradient).colors.first ==
+                      WarmPaperFloatTokens.darkTop &&
+                  (d.gradient as LinearGradient).colors.last ==
+                      WarmPaperFloatTokens.darkBottom,
             ),
             isTrue,
           );
@@ -732,16 +749,18 @@ void main() {
           expect(
             decorations.any(
               (d) =>
-                  d.gradient is LinearGradient &&
-                  (d.gradient as LinearGradient).colors.first ==
+                  d.gradient == null &&
+                  d.color ==
                       (dark
-                          ? WarmPaperFloatTokens.darkTop
-                          : WarmPaperFloatTokens.lightTop) &&
-                  (d.gradient as LinearGradient).colors.last ==
-                      (dark
-                          ? WarmPaperFloatTokens.darkBottom
-                          : WarmPaperFloatTokens.lightBottom),
+                          ? WarmPaperFloatTokens.darkReduced
+                          : (reducedGlass
+                                ? WarmPaperFloatTokens.lightReduced
+                                : WarmPaperFloatTokens.light)),
             ),
+            isTrue,
+          );
+          expect(
+            decorations.every((decoration) => decoration.gradient == null),
             isTrue,
           );
         }
@@ -826,6 +845,44 @@ void main() {
         expect(find.byKey(cardKey), findsNothing);
         expect(t.takeException(), isNull);
       }
+    },
+  );
+
+  testWidgets(
+    'compact reminder and timetable rows stay single-line without explanatory subtitles',
+    (t) async {
+      final state = await pumpSettings(t);
+      state.examMeta = CacheMeta(
+        termKey: '2026-2027-1',
+        termLabel: '2026-2027 学年 · 第1学期',
+        allTerms: false,
+        notice: null,
+        fetchedAt: DateTime(2026, 12, 28),
+      );
+      state.notifyListeners();
+      await t.pumpAndSettle();
+
+      expect(find.text('2026-2027 第1学期'), findsOneWidget);
+      expect(find.text('考前提醒'), findsOneWidget);
+      expect(find.text('桌面课表组件'), findsOneWidget);
+      expect(find.text('作息时间'), findsOneWidget);
+      expect(find.byKey(const ValueKey('pin-schedule-widget')), findsOneWidget);
+      expect(find.text('提前 1 天'), findsOneWidget);
+      expect(find.text('提前 3 天'), findsOneWidget);
+      expect(find.text('提前 7 天'), findsOneWidget);
+      for (final label in ['桌面课表组件', '作息时间']) {
+        expect(t.getSize(find.text(label)).height, lessThan(28));
+      }
+      for (final retired in [
+        '仅使用最近同步的考试安排',
+        '桌面直接查看今日课程',
+        '自定义每节课上下课时间',
+        '关闭实时毛玻璃与折射，提升流畅度与续航',
+      ]) {
+        expect(find.text(retired), findsNothing);
+      }
+      expect(find.byKey(const ValueKey('reduce-glass-switch')), findsOneWidget);
+      expect(t.takeException(), isNull);
     },
   );
 }

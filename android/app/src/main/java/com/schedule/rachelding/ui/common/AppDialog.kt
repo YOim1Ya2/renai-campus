@@ -60,10 +60,10 @@ import com.schedule.rachelding.ui.theme.cds.CdsSurface
 import com.schedule.rachelding.ui.theme.cds.CdsText
 import com.schedule.rachelding.ui.theme.cds.CdsType
 
-/** 统一弹窗 / 底表暖纸双态容器底色（浅 #FAF8F2 / 深 #1F1F1D）。 */
-val CdsDialogContainerColor: Color get() = if (IsDark) Color(0xFF1F1F1D) else Color(0xFFFAF8F2)
+/** 统一弹窗 / 底表暖纸双态容器底色（浅 #FFFEFC / 深 #1F1F1D）。 */
+val CdsDialogContainerColor: Color get() = if (IsDark) Color(0xFF1F1F1D) else Color(0xFFFFFEFC)
 
-/** 统一 ModalBottomSheet 暖纸双态容器底色（浅 #FAF8F2 / 深 #1F1F1D）。 */
+/** 统一 ModalBottomSheet 暖纸双态容器底色（浅 #FFFEFC / 深 #1F1F1D）。 */
 val CdsSheetContainerColor: Color get() = CdsDialogContainerColor
 
 /** 统一 ModalBottomSheet 顶部 28dp 圆角壳层。 */
@@ -161,7 +161,7 @@ fun CdsDialog(
                 val dialogBorder = if (dark) {
                     BorderStroke(0.8.dp, Color(0x1AFFFFFF))
                 } else {
-                    BorderStroke(0.6.dp, Color(0xFFE8E4DA))
+                    BorderStroke(0.6.dp, Color(0xFFE0DDD4))
                 }
                 val shadowMod = if (dark) Modifier else CdsShadow.popover(shape)
                 Surface(

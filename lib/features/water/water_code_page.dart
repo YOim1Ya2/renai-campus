@@ -680,13 +680,17 @@ class _WaterCodePageState extends State<WaterCodePage>
       Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          item(Icons.more_horiz, '更多', () => setState(() => _menu = !_menu)),
+          item(
+            CupertinoIcons.ellipsis,
+            '更多',
+            () => setState(() => _menu = !_menu),
+          ),
           Container(
             width: .7,
             height: 16,
             color: wc.ink.withValues(alpha: .14),
           ),
-          item(Icons.close, '关闭', () => Navigator.pop(context)),
+          item(CupertinoIcons.xmark, '关闭', () => Navigator.pop(context)),
         ],
       ),
     );

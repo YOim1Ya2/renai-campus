@@ -235,7 +235,7 @@ void main() {
       );
       expect(find.byType(WarmGlassDragHandle), findsNothing);
       expect(find.byKey(const ValueKey('express-drag')), findsNothing);
-      expect(find.byIcon(Icons.close_rounded), findsNothing);
+      expect(find.byIcon(CupertinoIcons.xmark), findsNothing);
       expect(find.byType(WarmGlassBackdrop), findsOneWidget);
       expect(
         find.descendant(of: panel, matching: find.text('快递取件')),
@@ -246,7 +246,7 @@ void main() {
           of: panel,
           matching: find.byIcon(CupertinoIcons.cube_box),
         ),
-        findsOneWidget,
+        findsNWidgets(3),
       );
       expect(
         find.descendant(
@@ -256,8 +256,38 @@ void main() {
                 widget is SizedBox && widget.width == 24 && widget.height == 24,
           ),
         ),
-        findsOneWidget,
+        findsNWidgets(5),
       );
+      expect(
+        find.descendant(
+          of: panel,
+          matching: find.byIcon(CupertinoIcons.qrcode),
+        ),
+        findsNWidgets(2),
+      );
+      expect(
+        find.descendant(
+          of: panel,
+          matching: find.byIcon(CupertinoIcons.cube_box),
+        ),
+        findsNWidgets(3),
+      );
+      for (final (_, keyName, tab, _) in entries.take(4)) {
+        final shortcut = find.byKey(ValueKey(keyName));
+        expect(
+          find.descendant(
+            of: shortcut,
+            matching: find.byIcon(
+              tab == 0 ? CupertinoIcons.qrcode : CupertinoIcons.cube_box,
+            ),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: shortcut, matching: find.byType(DecoratedBox)),
+          findsNothing,
+        );
+      }
       expect(find.text('快捷取件工具'), findsNothing);
       expect(find.textContaining('顺丰'), findsNothing);
       for (final (title, keyName, _, _) in entries) {
@@ -335,7 +365,7 @@ void main() {
           of: panel,
           matching: find.byIcon(CupertinoIcons.cube_box),
         ),
-        findsOneWidget,
+        findsNWidgets(3),
       );
       expect(
         find.descendant(
@@ -345,7 +375,7 @@ void main() {
                 widget is SizedBox && widget.width == 24 && widget.height == 24,
           ),
         ),
-        findsOneWidget,
+        findsNWidgets(5),
       );
       expect(
         t

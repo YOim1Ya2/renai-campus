@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 
 import '../../core/app_state.dart';
@@ -49,9 +50,8 @@ class TimetableSlotsPage extends StatelessWidget {
         '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
     if (fmt(start).compareTo(fmt(end)) >= 0) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('结束时间必须晚于开始时间')),
-        );
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('结束时间必须晚于开始时间')));
       }
       return;
     }
@@ -155,11 +155,7 @@ class TimetableSlotsPage extends StatelessWidget {
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              for (
-                                var i = 0;
-                                i < groups[g].$2.length;
-                                i++
-                              ) ...[
+                              for (var i = 0; i < groups[g].$2.length; i++) ...[
                                 if (i > 0)
                                   const WarmCardDivider(
                                     indent: 58,
@@ -226,7 +222,7 @@ class TimetableSlotsPage extends StatelessWidget {
                                           ),
                                           const SizedBox(width: 8),
                                           Icon(
-                                            Icons.edit_outlined,
+                                            CupertinoIcons.pencil,
                                             size: 16,
                                             color: muted,
                                           ),

@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:renai_campus/core/app_state.dart';
@@ -335,7 +336,7 @@ void main() {
         // Reopening wheel while on allTerms shows checkmark, tapping again skips request.
         await tester.tap(find.byKey(const ValueKey('grades-semester-selector')));
         await tester.pumpAndSettle();
-        expect(find.byIcon(Icons.check_rounded), findsOneWidget);
+        expect(find.byIcon(CupertinoIcons.checkmark), findsOneWidget);
         await tester.tap(find.byKey(const ValueKey('semester-wheel-all-terms')));
         await tester.pumpAndSettle();
         expect(state.gradeRefreshCalls, hasLength(2));
@@ -467,15 +468,19 @@ void main() {
         expect(find.text('西楼 302 · 第3考场'), findsOneWidget);
         expect(find.textContaining('座位号'), findsNothing);
 
-        // Countdown pill colors: <=7d orange, >7d amber.
-        expect(
-          tester.widget<Text>(find.text('3 天后')).style?.color,
-          const Color(0xFFC2410C),
-        );
-        expect(
-          tester.widget<Text>(find.text('14 天后')).style?.color,
-          const Color(0xFF8C5E2A),
-        );
+        // Contrast countdown text: <=7d warm orange, >7d soft amber.
+        final urgentText =
+            tester.widget<Text>(find.text('3 天后')).textSpan! as TextSpan;
+        final urgentSpans = urgentText.children!.cast<TextSpan>();
+        expect(urgentSpans.first.style?.color, const Color(0xFFC2410C));
+        expect(urgentSpans.first.style?.fontSize, 22);
+        expect(urgentSpans.last.style?.color, const Color(0xFFC2410C));
+        final distantText =
+            tester.widget<Text>(find.text('14 天后')).textSpan! as TextSpan;
+        final distantSpans = distantText.children!.cast<TextSpan>();
+        expect(distantSpans.first.style?.color, const Color(0xFF8C5E2A));
+        expect(distantSpans.first.style?.fontSize, 22);
+        expect(distantSpans.last.style?.color, WarmPaper.inkMuted);
 
         // Refresh button passes examMeta's term (2025-2026-2), not defaultSemester.
         await tester.tap(find.byKey(const ValueKey('refresh-考试安排')));

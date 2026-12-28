@@ -78,7 +78,7 @@ class _TileState extends State<AdSkipSettingsTile>
     return WarmGroupRow(
       minHeight: 68,
       leading: WarmIconBadge(
-        icon: Icons.skip_next_rounded,
+        icon: CupertinoIcons.forward_end,
         background: dark
             ? const Color(0xFF282236)
             : (warm ? const Color(0xFFEEEBF6) : colors.primaryContainer),
@@ -109,9 +109,7 @@ class _TileState extends State<AdSkipSettingsTile>
       onTap: () async {
         await Navigator.push<void>(
           context,
-          MaterialPageRoute(
-            builder: (_) => AdSkipSettingsPage(bridge: bridge),
-          ),
+          MaterialPageRoute(builder: (_) => AdSkipSettingsPage(bridge: bridge)),
         );
         if (mounted) refresh();
       },
@@ -433,11 +431,7 @@ class _BatteryStatusPill extends StatelessWidget {
       ),
       child: Text(
         enabled ? '已开启' : '去设置',
-        style: TextStyle(
-          fontSize: 12,
-          fontWeight: FontWeight.w500,
-          color: fg,
-        ),
+        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: fg),
       ),
     );
   }
@@ -579,7 +573,7 @@ class _AppsState extends State<_AppList> {
                   horizontal: 14,
                   vertical: 12,
                 ),
-                prefixIcon: Icon(Icons.search, size: 20, color: muted),
+                prefixIcon: Icon(CupertinoIcons.search, size: 20, color: muted),
                 hintText: '搜索名称或包名',
                 border: searchBorder,
                 enabledBorder: searchBorder,

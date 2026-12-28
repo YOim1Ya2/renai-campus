@@ -36,12 +36,12 @@ object StylePreference {
     }
 }
 
-val SageBg: Color get() = if (themeDark) Color(0xFF141413) else Color(0xFFF6F5F0)
-val CardWhite: Color get() = if (themeDark) Color(0xFF1F1F1D) else Color(0xFFFCFBF8)
-val Hairline: Color get() = if (themeDark) Color(0x1AFFFFFF) else Color(0xFFE6E2D8)
+val SageBg: Color get() = if (themeDark) Color(0xFF141413) else Color(0xFFF2F0EA)
+val CardWhite: Color get() = if (themeDark) Color(0xFF1F1F1D) else Color(0xFFFFFEFC)
+val Hairline: Color get() = if (themeDark) Color(0x1AFFFFFF) else Color(0xFFE0DDD4)
 val InkDark: Color get() = if (themeDark) Color(0xFFF2F0EB) else Color(0xFF1B1A18)
-val InkMid: Color get() = if (themeDark) Color(0xFFA6A299) else Color(0xFF6E6B64)
-val InkGray: Color get() = if (themeDark) Color(0xFF78746D) else Color(0xFF96928A)
+val InkMid: Color get() = if (themeDark) Color(0xFFA6A299) else Color(0xFF64615A)
+val InkGray: Color get() = if (themeDark) Color(0xFF78746D) else Color(0xFF78746D)
 val BrandGreen: Color get() = if (themeDark) Color(0xFFF2F0EB) else Color(0xFF1B1A18)
 
 // 无色系水晶液态玻璃令牌（对齐主 App PrismLiquidDock，绝不泛冷蓝）

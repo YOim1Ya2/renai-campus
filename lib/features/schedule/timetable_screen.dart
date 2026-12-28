@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 
 import '../../core/app_state.dart';
@@ -180,7 +181,7 @@ class _TimetableScreenState extends State<TimetableScreen> {
                         leading: Badge(
                           isLabelVisible: hasPending,
                           child: WarmIconBadge(
-                            icon: Icons.edit_note_rounded,
+                            icon: CupertinoIcons.pencil_ellipsis_rectangle,
                             background: tc.dark
                                 ? const Color(0xFF2B271F)
                                 : (warm
@@ -198,12 +199,12 @@ class _TimetableScreenState extends State<TimetableScreen> {
                         trailing: const WarmChevron(),
                         onTap: () => Navigator.pop(sheetContext, 'edits'),
                       ),
-                      const WarmCardDivider(indent: 68, endIndent: 16),
+                      const WarmCardDivider(indent: 52, endIndent: 16),
                       WarmGroupRow(
                         key: const ValueKey('timetable-calibrate-week'),
                         minHeight: 64,
                         leading: WarmIconBadge(
-                          icon: Icons.calendar_month_outlined,
+                          icon: CupertinoIcons.calendar,
                           background: tc.dark
                               ? const Color(0xFF1A2E24)
                               : (warm
@@ -216,10 +217,7 @@ class _TimetableScreenState extends State<TimetableScreen> {
                                     : colors.onPrimaryContainer),
                         ),
                         title: Text('校准当前周次', style: rowTitleStyle),
-                        subtitle: Text(
-                          '调整校历第一周起始日期',
-                          style: rowSubtitleStyle,
-                        ),
+                        subtitle: Text('调整校历第一周起始日期', style: rowSubtitleStyle),
                         trailing: const WarmChevron(),
                         onTap: state.busy
                             ? null
@@ -254,82 +252,79 @@ class _TimetableScreenState extends State<TimetableScreen> {
     final meta = state.scheduleMeta;
     final cached = meta?.fetchedAt ?? state.schedule?.fetchedAt;
     var calibrate = false;
-    final choice = await _sheet<({Semester term, int? week})>(
-      context,
-      (sheet) {
-        final tc = _TtColors.of(sheet);
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Text(
-              '学期与周次',
-              style: TextStyle(fontSize: 21, fontWeight: FontWeight.w700),
-            ),
+    final choice = await _sheet<({Semester term, int? week})>(context, (sheet) {
+      final tc = _TtColors.of(sheet);
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            '学期与周次',
+            style: TextStyle(fontSize: 21, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 16),
+          SemesterSelectorBar(
+            key: const ValueKey('schedule-term'),
+            label: term.label,
+            busy: state.busy,
+            onTap: () async {
+              final selection = await showSemesterWheelSheet(
+                context: sheet,
+                choices: terms,
+                initialSemester: term,
+              );
+              if (!sheet.mounted || selection?.semester == null) return;
+              final next = selection!.semester!;
+              if (next != term) {
+                Navigator.pop(sheet, (term: next, week: null));
+              }
+            },
+          ),
+          const SizedBox(height: 4),
+          TextButton.icon(
+            onPressed: state.busy
+                ? null
+                : () {
+                    calibrate = true;
+                    Navigator.pop(sheet);
+                  },
+            icon: const Icon(CupertinoIcons.calendar),
+            label: const Text('校准当前周次'),
+          ),
+          LayoutBuilder(
+            builder: (context, bounds) {
+              final columns = (bounds.maxWidth / 56).floor().clamp(1, 6);
+              final width = (bounds.maxWidth - (columns - 1) * 8) / columns;
+              return Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (var i = 1; i <= _maxWeek; i++)
+                    _WeekOption(
+                      week: i,
+                      width: width,
+                      selected: _weekShown == i,
+                      current: i == state.currentWeek,
+                      onTap: () => Navigator.pop(sheet, (term: term, week: i)),
+                    ),
+                ],
+              );
+            },
+          ),
+          if (cached != null) ...[
             const SizedBox(height: 16),
-            SemesterSelectorBar(
-              key: const ValueKey('schedule-term'),
-              label: term.label,
-              busy: state.busy,
-              onTap: () async {
-                final selection = await showSemesterWheelSheet(
-                  context: sheet,
-                  choices: terms,
-                  initialSemester: term,
-                );
-                if (!sheet.mounted || selection?.semester == null) return;
-                final next = selection!.semester!;
-                if (next != term) {
-                  Navigator.pop(sheet, (term: next, week: null));
-                }
-              },
+            Text(
+              cachedHint(cached),
+              style: TextStyle(color: tc.muted, fontSize: 12),
             ),
-            const SizedBox(height: 4),
-            TextButton.icon(
-              onPressed: state.busy
-                  ? null
-                  : () {
-                      calibrate = true;
-                      Navigator.pop(sheet);
-                    },
-              icon: const Icon(Icons.calendar_month_outlined),
-              label: const Text('校准当前周次'),
-            ),
-            LayoutBuilder(
-              builder: (context, bounds) {
-                final columns = (bounds.maxWidth / 56).floor().clamp(1, 6);
-                final width = (bounds.maxWidth - (columns - 1) * 8) / columns;
-                return Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (var i = 1; i <= _maxWeek; i++)
-                      _WeekOption(
-                        week: i,
-                        width: width,
-                        selected: _weekShown == i,
-                        current: i == state.currentWeek,
-                        onTap: () => Navigator.pop(sheet, (term: term, week: i)),
-                      ),
-                  ],
-                );
-              },
-            ),
-            if (cached != null) ...[
-              const SizedBox(height: 16),
-              Text(
-                cachedHint(cached),
-                style: TextStyle(color: tc.muted, fontSize: 12),
-              ),
-            ],
-            if (meta?.notice != null)
-              Text(
-                meta!.notice!,
-                style: TextStyle(color: tc.muted, fontSize: 12),
-              ),
           ],
-        );
-      },
-    );
+          if (meta?.notice != null)
+            Text(
+              meta!.notice!,
+              style: TextStyle(color: tc.muted, fontSize: 12),
+            ),
+        ],
+      );
+    });
     if (!mounted) return;
     if (calibrate) {
       await _calibrate(term);
@@ -367,7 +362,10 @@ class _TimetableScreenState extends State<TimetableScreen> {
             Text(term.label),
             Text(
               '本周 ${format(monday)} 至 ${format(sunday)}',
-              style: TextStyle(color: _TtColors.of(context).muted, fontSize: 13),
+              style: TextStyle(
+                color: _TtColors.of(context).muted,
+                fontSize: 13,
+              ),
             ),
             const SizedBox(height: 16),
             DropdownButton<int>(
@@ -440,9 +438,9 @@ class _TimetableScreenState extends State<TimetableScreen> {
     final weekday = ScheduleData.weekdayNames[block.day - 1];
     final mergedPeriod =
         '第${block.startSection}-${block.endSection}节（${segments.map((c) => c.periodLabel).join(' + ')}）';
-    final mergedTimes = [
-      for (final c in segments) state.timeRangeFor(c),
-    ].where((t) => t.isNotEmpty).join(' · ');
+    final mergedTimes = [for (final c in segments) state.timeRangeFor(c)]
+        .where((t) => t.isNotEmpty)
+        .join(' · ');
     var selectedIndex = 0;
 
     final result = await _sheet<({Course course, _CourseAction action})>(
@@ -536,25 +534,25 @@ class _TimetableScreenState extends State<TimetableScreen> {
                   spacing: 8,
                   children: [
                     FilledButton(
-                      onPressed: () => Navigator.pop(
-                        sheet,
-                        (course: selected, action: _CourseAction.edit),
-                      ),
+                      onPressed: () => Navigator.pop(sheet, (
+                        course: selected,
+                        action: _CourseAction.edit,
+                      )),
                       child: const Text('编辑'),
                     ),
                     OutlinedButton(
-                      onPressed: () => Navigator.pop(
-                        sheet,
-                        (course: selected, action: _CourseAction.delete),
-                      ),
+                      onPressed: () => Navigator.pop(sheet, (
+                        course: selected,
+                        action: _CourseAction.delete,
+                      )),
                       child: const Text('删除'),
                     ),
                     if (edit.changes > 0)
                       TextButton(
-                        onPressed: () => Navigator.pop(
-                          sheet,
-                          (course: selected, action: _CourseAction.restore),
-                        ),
+                        onPressed: () => Navigator.pop(sheet, (
+                          course: selected,
+                          action: _CourseAction.restore,
+                        )),
                         child: const Text('恢复'),
                       ),
                   ],
@@ -637,7 +635,10 @@ class _TimetableScreenState extends State<TimetableScreen> {
       children: [
         SizedBox(
           width: 52,
-          child: Text(label, style: TextStyle(color: _TtColors.of(context).muted)),
+          child: Text(
+            label,
+            style: TextStyle(color: _TtColors.of(context).muted),
+          ),
         ),
         Expanded(
           child: Text(
@@ -674,8 +675,7 @@ class _TimetableScreenState extends State<TimetableScreen> {
     final titleTextScale = MediaQuery.textScalerOf(context)
         .scale(1.0)
         .clamp(1.0, 1.35);
-    final hasPendingEdits =
-        book != null && book.edits.values.any(book.pending);
+    final hasPendingEdits = book != null && book.edits.values.any(book.pending);
     return Material(
       color: tc.paper,
       child: SafeArea(
@@ -724,7 +724,7 @@ class _TimetableScreenState extends State<TimetableScreen> {
                                     ),
                                   ),
                                   Icon(
-                                    Icons.arrow_drop_down_rounded,
+                                    CupertinoIcons.chevron_down,
                                     color: tc.ink,
                                   ),
                                 ],
@@ -747,7 +747,7 @@ class _TimetableScreenState extends State<TimetableScreen> {
                               enabled: week > 1,
                               onTap: () => _selectWeek(_weekShown - 1),
                               child: Icon(
-                                Icons.chevron_left_rounded,
+                                CupertinoIcons.chevron_left,
                                 size: 18,
                                 color: week > 1
                                     ? iconColor
@@ -762,7 +762,7 @@ class _TimetableScreenState extends State<TimetableScreen> {
                               enabled: week < maxWeek,
                               onTap: () => _selectWeek(_weekShown + 1),
                               child: Icon(
-                                Icons.chevron_right_rounded,
+                                CupertinoIcons.chevron_right,
                                 size: 18,
                                 color: week < maxWeek
                                     ? iconColor
@@ -784,7 +784,7 @@ class _TimetableScreenState extends State<TimetableScreen> {
                               enabled: true,
                               onTap: () => _addCourse(week),
                               child: Icon(
-                                Icons.add_rounded,
+                                CupertinoIcons.plus,
                                 size: 18,
                                 color: iconColor,
                               ),
@@ -799,7 +799,7 @@ class _TimetableScreenState extends State<TimetableScreen> {
                               child: Badge(
                                 isLabelVisible: hasPendingEdits,
                                 child: Icon(
-                                  Icons.more_horiz_rounded,
+                                  CupertinoIcons.ellipsis,
                                   size: 18,
                                   color: iconColor,
                                 ),
@@ -831,7 +831,7 @@ class _TimetableScreenState extends State<TimetableScreen> {
                                           color: iconColor,
                                         )
                                       : Icon(
-                                          Icons.refresh_rounded,
+                                          CupertinoIcons.arrow_clockwise,
                                           key: const ValueKey(
                                             'schedule-refresh',
                                           ),
@@ -1073,9 +1073,7 @@ class _GlassCapsule extends StatelessWidget {
     final inner = DecoratedBox(
       decoration: ShapeDecoration(
         color: fillColor,
-        shape: StadiumBorder(
-          side: BorderSide(color: borderColor, width: 0.8),
-        ),
+        shape: StadiumBorder(side: BorderSide(color: borderColor, width: 0.8)),
       ),
       child: SizedBox(
         height: height,
@@ -1084,7 +1082,10 @@ class _GlassCapsule extends StatelessWidget {
     );
 
     return DecoratedBox(
-      decoration: ShapeDecoration(shape: const StadiumBorder(), shadows: shadows),
+      decoration: ShapeDecoration(
+        shape: const StadiumBorder(),
+        shadows: shadows,
+      ),
       child: ClipPath(
         clipper: const ShapeBorderClipper(shape: StadiumBorder()),
         child: reducedGlass
@@ -1187,10 +1188,7 @@ class _GlassCapsuleTextButton extends StatelessWidget {
                 }
               : null,
           child: ConstrainedBox(
-            constraints: BoxConstraints(
-              minWidth: 42,
-              minHeight: height,
-            ),
+            constraints: BoxConstraints(minWidth: 42, minHeight: height),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10),
               child: Center(

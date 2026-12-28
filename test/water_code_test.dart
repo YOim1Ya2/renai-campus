@@ -226,7 +226,7 @@ void main() {
   }
 
   Future<void> menu(WidgetTester t) async {
-    await t.tap(find.byIcon(Icons.more_horiz));
+    await t.tap(find.byIcon(CupertinoIcons.ellipsis));
     await t.pump();
   }
 
@@ -378,7 +378,7 @@ void main() {
       await send(t, {'status': 'ended'});
       await t.pumpAndSettle();
       // Dismiss by tapping outside scrim (no close [x] button on unified card).
-      expect(find.byIcon(Icons.close), findsNothing);
+      expect(find.byIcon(CupertinoIcons.xmark), findsNothing);
       await t.tapAt(const Offset(195, 24));
       await t.pumpAndSettle();
       expect(entry, findsOneWidget);
@@ -959,7 +959,7 @@ void main() {
       expect(find.byType(LinearProgressIndicator), findsNothing);
       expect(find.byType(CircularProgressIndicator), findsNothing);
       expect(find.text('获取用水码'), findsOneWidget);
-      expect(find.byIcon(Icons.close), findsNothing);
+      expect(find.byIcon(CupertinoIcons.xmark), findsNothing);
       expect(find.byKey(const ValueKey('water-more-button')), findsOneWidget);
 
       // Let 340ms morph land at visual center; still within 300ms silent grace.

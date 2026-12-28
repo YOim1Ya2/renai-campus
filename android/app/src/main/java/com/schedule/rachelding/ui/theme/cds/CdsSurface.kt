@@ -20,7 +20,7 @@ enum class CdsElevation { S0, S1, S2, S3 }
 /**
  * CDS 暖纸表面容器。
  *
- * 浅色：暖纸白微对比 + 0.5dp #E6E2D8 细边；
+ * 浅色：纯实面 + 0.5dp #E0DDD4 细边；S0/S1/S2 无阴影，仅 S3 浮起面按需保留投影；
  * 深色：#1F1F1D 暖炭面，去掉厚重阴影，统一使用 0.8dp 0x1AFFFFFF 微光细边。
  */
 @Composable
@@ -40,14 +40,12 @@ fun CdsSurface(
         CdsElevation.S3 -> CdsSurface.s3
     }
     val shape = RoundedCornerShape(radius)
-    var m = modifier.clip(shape).background(bg)
-    if (shadow && !IsDark) {
-        m = when (elevation) {
-            CdsElevation.S0, CdsElevation.S1 -> m
-            CdsElevation.S2 -> m.then(CdsShadow.sm(shape))
-            CdsElevation.S3 -> m.then(CdsShadow.md(shape))
-        }
+    val shadowModifier = if (shadow && !IsDark && elevation == CdsElevation.S3) {
+        CdsShadow.md(shape)
+    } else {
+        Modifier
     }
+    var m = modifier.then(shadowModifier).clip(shape).background(bg)
     if (hairline) {
         val borderWidth = if (IsDark) 0.8.dp else 0.5.dp
         m = m.border(borderWidth, CdsBorder.hairline, shape)

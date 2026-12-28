@@ -326,9 +326,6 @@ class _ShortcutState extends State<_Shortcut> {
     final pressed = _pressed && widget.onTap != null;
     final pdd = item.platform == 'pdd';
     final ink = dark ? const Color(0xFFF5F5F5) : WarmPaper.ink;
-    final badgeBg = pdd
-        ? (dark ? const Color(0xFF3D2422) : const Color(0xFFF5E3E0))
-        : (dark ? const Color(0xFF3B2D19) : const Color(0xFFF8EBD5));
     final badgeFg = pdd
         ? (dark ? const Color(0xFFF4A9A3) : const Color(0xFF983E39))
         : (dark ? const Color(0xFFF5C78E) : const Color(0xFF8F531D));
@@ -423,32 +420,20 @@ class _ShortcutState extends State<_Shortcut> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               SizedBox.square(
-                dimension: 36,
-                child: DecoratedBox(
-                  decoration: ShapeDecoration(
-                    color: badgeBg,
-                    shape: RoundedSuperellipseBorder(
-                      borderRadius: BorderRadius.circular(11),
-                      side: BorderSide(
-                        color: badgeFg.withValues(alpha: 0.14),
-                        width: 0.6,
-                      ),
-                    ),
-                  ),
-                  child: Center(
-                    child: widget.loading
-                        ? spinner
-                        : Icon(
-                            item.tab == 0
-                                ? Icons.qr_code_2_rounded
-                                : Icons.inventory_2_outlined,
-                            color: badgeFg,
-                            size: 20,
-                          ),
-                  ),
+                dimension: 24,
+                child: Center(
+                  child: widget.loading
+                      ? spinner
+                      : Icon(
+                          item.tab == 0
+                              ? CupertinoIcons.qrcode
+                              : CupertinoIcons.cube_box,
+                          color: badgeFg,
+                          size: 20,
+                        ),
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 10),
               label,
             ],
           ),

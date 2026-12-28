@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 
 import '../../theme/palette.dart';
@@ -307,7 +308,7 @@ class PortalExpiredBanner extends StatelessWidget {
                                       ),
                                       const SizedBox(width: 2),
                                       Icon(
-                                        Icons.chevron_right_rounded,
+                                        CupertinoIcons.chevron_right,
                                         size: 16,
                                         color: capsuleFg,
                                       ),
@@ -336,7 +337,7 @@ class PortalExpiredBanner extends StatelessWidget {
                                 dimension: 40,
                                 child: Center(
                                   child: Icon(
-                                    Icons.close_rounded,
+                                    CupertinoIcons.xmark,
                                     size: 18,
                                     color: muted,
                                   ),

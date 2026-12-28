@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 
 import '../../core/app_state.dart';
@@ -69,9 +70,7 @@ class SettingsScreen extends StatelessWidget {
     if (!context.mounted) return;
     showMessage(
       context,
-      ok
-          ? '已请求添加「今日课表」组件；若没有弹窗请在桌面长按添加'
-          : '请长按桌面空白处 → 小组件 → 仁爱校园 → 今日课表',
+      ok ? '已请求添加「今日课表」组件；若没有弹窗请在桌面长按添加' : '请长按桌面空白处 → 小组件 → 仁爱校园 → 今日课表',
     );
   }
 
@@ -94,6 +93,11 @@ class SettingsScreen extends StatelessWidget {
     final ink = warm ? WarmPaper.ink : colors.onSurface;
     final secondary = warm ? WarmPaper.inkSecondary : colors.onSurfaceVariant;
     final muted = warm ? WarmPaper.inkMuted : colors.onSurfaceVariant;
+    final rawReminderTerm = state.examMeta?.termLabel.trim() ?? '';
+    final reminderTerm = rawReminderTerm
+        .replaceAll(RegExp(r'\s*学年\s*[·•]\s*'), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
     final canClear =
         state.hasSession ||
         state.schedule != null ||
@@ -128,298 +132,287 @@ class SettingsScreen extends StatelessWidget {
       topKey: const ValueKey('settings-top-fade'),
       bottomKey: const ValueKey('settings-bottom-fade'),
       child: SingleChildScrollView(
-          key: const PageStorageKey<String>('settings-scroll'),
-          physics: const TautBouncingScrollPhysics(
-            parent: AlwaysScrollableScrollPhysics(),
-          ),
-          padding: EdgeInsets.fromLTRB(
-            20,
-            mediaPadding.top + 16,
-            20,
-            mediaPadding.bottom + 12,
-          ),
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 720),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text('设置', style: warmPageTitleStyle(context)),
-                  const SizedBox(height: 18),
-                  _SessionCard(
-                    state: state,
-                    canClear: canClear,
-                    onLogoutKeep: () => _logoutKeepingData(context),
-                    onClearAll: () => _clearEverything(context),
-                  ),
-                  const SizedBox(height: 22),
-                  _section(context, '提醒与课表'),
-                  WarmGroupedCard(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        WarmGroupRow(
-                          minHeight: 68,
-                          haptic: false,
-                          padding: const EdgeInsets.fromLTRB(16, 13, 16, 10),
-                          leading: WarmIconBadge(
-                            icon: Icons.notifications_active_outlined,
-                            background: warm
-                                ? WarmPaper.examBackground
-                                : (dark
-                                      ? const Color(0xFF3A2418)
-                                      : WarmPaper.examBackground),
-                            foreground: warm
-                                ? WarmPaper.exam
-                                : (dark
-                                      ? const Color(0xFFFDBA74)
-                                      : WarmPaper.exam),
-                          ),
-                          title: Text('考前提醒', style: rowTitleStyle),
-                          subtitle: Text(
-                            '仅使用最近同步的考试安排${state.examMeta == null ? '' : '\n${state.examMeta!.termLabel}'}',
-                            style: rowSubtitleStyle,
-                          ),
-                          trailing: WarmIosSwitch(
-                            key: const ValueKey('exam-reminder-switch'),
-                            value: state.remindersEnabled,
-                            onChanged: (value) {
-                              PaperHaptics.tick();
-                              _configure(context, value, state.reminderDays);
-                            },
-                          ),
-                          onTap: () {
+        key: const PageStorageKey<String>('settings-scroll'),
+        physics: const TautBouncingScrollPhysics(
+          parent: AlwaysScrollableScrollPhysics(),
+        ),
+        padding: EdgeInsets.fromLTRB(
+          20,
+          mediaPadding.top + 16,
+          20,
+          mediaPadding.bottom + 88,
+        ),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 720),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('设置', style: warmPageTitleStyle(context)),
+                const SizedBox(height: 18),
+                _SessionCard(
+                  state: state,
+                  canClear: canClear,
+                  onLogoutKeep: () => _logoutKeepingData(context),
+                  onClearAll: () => _clearEverything(context),
+                ),
+                const SizedBox(height: 22),
+                _section(context, '提醒与课表'),
+                WarmGroupedCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      WarmGroupRow(
+                        minHeight: 68,
+                        haptic: false,
+                        padding: const EdgeInsets.fromLTRB(16, 13, 16, 10),
+                        leading: WarmIconBadge(
+                          icon: CupertinoIcons.bell,
+                          background: warm
+                              ? WarmPaper.examBackground
+                              : (dark
+                                    ? const Color(0xFF3A2418)
+                                    : WarmPaper.examBackground),
+                          foreground: warm
+                              ? WarmPaper.exam
+                              : (dark
+                                    ? const Color(0xFFFDBA74)
+                                    : WarmPaper.exam),
+                        ),
+                        title: Text('考前提醒', style: rowTitleStyle),
+                        subtitle: reminderTerm.isEmpty
+                            ? null
+                            : Text(reminderTerm, style: rowSubtitleStyle),
+                        trailing: WarmIosSwitch(
+                          key: const ValueKey('exam-reminder-switch'),
+                          value: state.remindersEnabled,
+                          onChanged: (value) {
                             PaperHaptics.tick();
-                            _configure(
-                              context,
-                              !state.remindersEnabled,
-                              state.reminderDays,
-                            );
+                            _configure(context, value, state.reminderDays);
                           },
                         ),
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 2, 16, 14),
-                          child: WarmSegmentedControl<int>(
-                            value: state.reminderDays,
-                            enabled: state.remindersEnabled,
-                            tabularFigures: true,
-                            options: const [
-                              WarmSegmentOption(value: 1, label: '提前 1 天'),
-                              WarmSegmentOption(value: 3, label: '提前 3 天'),
-                              WarmSegmentOption(value: 7, label: '提前 7 天'),
-                            ],
-                            onChanged: (days) {
-                              PaperHaptics.tick();
-                              _configure(context, true, days);
-                            },
-                          ),
-                        ),
-                        const WarmCardDivider(indent: 68, endIndent: 16),
-                        WarmGroupRow(
-                          minHeight: 68,
-                          leading: WarmIconBadge(
-                            icon: Icons.widgets_outlined,
-                            background: dark
-                                ? const Color(0xFF1F2B38)
-                                : (warm
-                                      ? const Color(0xFFEAF0F6)
-                                      : colors.primaryContainer),
-                            foreground: dark
-                                ? const Color(0xFF8FB8FF)
-                                : (warm
-                                      ? const Color(0xFF355C87)
-                                      : colors.onPrimaryContainer),
-                          ),
-                          title: Text('添加「今日课表」到桌面', style: rowTitleStyle),
-                          subtitle: Text('桌面直接查看今日课程', style: rowSubtitleStyle),
-                          trailing: Semantics(
-                            button: true,
-                            label: '添加',
-                            child: PaperPressable(
-                              key: const ValueKey('pin-schedule-widget'),
-                              weight: PressWeight.light,
-                              borderRadius: BorderRadius.circular(12),
-                              onTap: () => _pin(context),
-                              child: DecoratedBox(
-                                decoration: ShapeDecoration(
-                                  color: pinPillBg,
-                                  shape: RoundedSuperellipseBorder(
-                                    borderRadius: BorderRadius.circular(12),
-                                    side: BorderSide(
-                                      color: pinPillBorder,
-                                      width: 0.7,
-                                    ),
-                                  ),
-                                ),
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 14,
-                                    vertical: 8,
-                                  ),
-                                  child: Text(
-                                    '添加',
-                                    style: TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w600,
-                                      color: pinPillFg,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                        const WarmCardDivider(indent: 68, endIndent: 16),
-                        WarmGroupRow(
-                          minHeight: 68,
-                          leading: WarmIconBadge(
-                            icon: Icons.schedule_rounded,
-                            background: dark
-                                ? const Color(0xFF1A2E24)
-                                : (warm
-                                      ? WarmPaper.lessonBackground
-                                      : colors.primaryContainer),
-                            foreground: dark
-                                ? const Color(0xFF6FD4B0)
-                                : (warm
-                                      ? WarmPaper.lesson
-                                      : colors.onPrimaryContainer),
-                          ),
-                          title: Text('作息时间（第 1–12 节）', style: rowTitleStyle),
-                          subtitle: Text('自定义每节课上下课时间', style: rowSubtitleStyle),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                _slotsSummary(),
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w500,
-                                  color: muted,
-                                  fontFeatures: const [
-                                    FontFeature.tabularFigures(),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(width: 4),
-                              const WarmChevron(),
-                            ],
-                          ),
-                          onTap: () => Navigator.push(
+                        onTap: () {
+                          PaperHaptics.tick();
+                          _configure(
                             context,
-                            MaterialPageRoute<void>(
-                              builder: (_) => TimetableSlotsPage(state: state),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 22),
-                  _section(context, '外观与触感'),
-                  WarmGroupedCard(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        _ThemeModeSection(state: state),
-                        const WarmCardDivider(indent: 16, endIndent: 16),
-                        _PaletteMatrix(state: state),
-                        const WarmCardDivider(indent: 16, endIndent: 16),
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 13, 16, 15),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              Text(
-                                '触感反馈',
-                                style: theme.textTheme.titleSmall?.copyWith(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w600,
-                                  color: ink,
-                                ),
-                              ),
-                              const SizedBox(height: 10),
-                              _HapticStrengthControl(state: state),
-                            ],
-                          ),
-                        ),
-                        const WarmCardDivider(indent: 16, endIndent: 16),
-                        WarmGroupRow(
-                          key: const ValueKey('reduce-glass-switch'),
-                          minHeight: 64,
-                          haptic: false,
-                          title: Text('减弱玻璃透明效果', style: rowTitleStyle),
-                          subtitle: Text(
-                            '关闭实时毛玻璃与折射，提升流畅度与续航',
-                            style: rowSubtitleStyle,
-                          ),
-                          trailing: WarmIosSwitch(
-                            value: state.reduceGlass,
-                            onChanged: (value) {
-                              PaperHaptics.tick();
-                              state.setReduceGlass(value);
-                            },
-                          ),
-                          onTap: () {
+                            !state.remindersEnabled,
+                            state.reminderDays,
+                          );
+                        },
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 2, 16, 14),
+                        child: WarmSegmentedControl<int>(
+                          value: state.reminderDays,
+                          enabled: state.remindersEnabled,
+                          tabularFigures: true,
+                          options: const [
+                            WarmSegmentOption(value: 1, label: '提前 1 天'),
+                            WarmSegmentOption(value: 3, label: '提前 3 天'),
+                            WarmSegmentOption(value: 7, label: '提前 7 天'),
+                          ],
+                          onChanged: (days) {
                             PaperHaptics.tick();
-                            state.setReduceGlass(!state.reduceGlass);
+                            _configure(context, true, days);
                           },
                         ),
+                      ),
+                      const WarmCardDivider(indent: 52, endIndent: 16),
+                      WarmGroupRow(
+                        minHeight: 68,
+                        leading: WarmIconBadge(
+                          icon: CupertinoIcons.square_grid_2x2,
+                          background: dark
+                              ? const Color(0xFF1F2B38)
+                              : (warm
+                                    ? const Color(0xFFEAF0F6)
+                                    : colors.primaryContainer),
+                          foreground: dark
+                              ? const Color(0xFF8FB8FF)
+                              : (warm
+                                    ? const Color(0xFF355C87)
+                                    : colors.onPrimaryContainer),
+                        ),
+                        title: Text('桌面课表组件', style: rowTitleStyle),
+                        trailing: Semantics(
+                          button: true,
+                          label: '添加',
+                          child: PaperPressable(
+                            key: const ValueKey('pin-schedule-widget'),
+                            weight: PressWeight.light,
+                            borderRadius: BorderRadius.circular(12),
+                            onTap: () => _pin(context),
+                            child: DecoratedBox(
+                              decoration: ShapeDecoration(
+                                color: pinPillBg,
+                                shape: RoundedSuperellipseBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                  side: BorderSide(
+                                    color: pinPillBorder,
+                                    width: 0.7,
+                                  ),
+                                ),
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 8,
+                                ),
+                                child: Text(
+                                  '添加',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                    color: pinPillFg,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const WarmCardDivider(indent: 52, endIndent: 16),
+                      WarmGroupRow(
+                        minHeight: 68,
+                        leading: WarmIconBadge(
+                          icon: CupertinoIcons.clock,
+                          background: dark
+                              ? const Color(0xFF1A2E24)
+                              : (warm
+                                    ? WarmPaper.lessonBackground
+                                    : colors.primaryContainer),
+                          foreground: dark
+                              ? const Color(0xFF6FD4B0)
+                              : (warm
+                                    ? WarmPaper.lesson
+                                    : colors.onPrimaryContainer),
+                        ),
+                        title: Text('作息时间', style: rowTitleStyle),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              _slotsSummary(),
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w500,
+                                color: muted,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            const WarmChevron(),
+                          ],
+                        ),
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute<void>(
+                            builder: (_) => TimetableSlotsPage(state: state),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 22),
+                _section(context, '外观与触感'),
+                WarmGroupedCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _ThemeModeSection(state: state),
+                      const WarmCardDivider(indent: 16, endIndent: 16),
+                      _PaletteMatrix(state: state),
+                      const WarmCardDivider(indent: 16, endIndent: 16),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 13, 16, 15),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text(
+                              '触感反馈',
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                color: ink,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            _HapticStrengthControl(state: state),
+                          ],
+                        ),
+                      ),
+                      const WarmCardDivider(indent: 16, endIndent: 16),
+                      WarmGroupRow(
+                        key: const ValueKey('reduce-glass-switch'),
+                        minHeight: 64,
+                        haptic: false,
+                        title: Text('减弱玻璃透明效果', style: rowTitleStyle),
+                        trailing: WarmIosSwitch(
+                          value: state.reduceGlass,
+                          onChanged: (value) {
+                            PaperHaptics.tick();
+                            state.setReduceGlass(value);
+                          },
+                        ),
+                        onTap: () {
+                          PaperHaptics.tick();
+                          state.setReduceGlass(!state.reduceGlass);
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 22),
+                _section(context, '辅助与服务'),
+                const WarmGroupedCard(child: AdSkipSettingsTile()),
+                const SizedBox(height: 22),
+                _section(context, '关于与开源'),
+                WarmGroupedCard(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '仁爱校园 1.0.0 · Android',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            color: ink,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        SelectableText(
+                          '本项目基于 adnogpu/newclass（MIT License）二次开发，保留原作者 Copyright (c) 2026 adnogpu 声明与完整 MIT 许可文本。',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            fontSize: 12.5,
+                            height: 1.5,
+                            color: secondary,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        SelectableText(
+                          '天津仁爱学院一站式校园 App · 仅进行课表、成绩、考试等只读查询。',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            fontSize: 12.5,
+                            height: 1.5,
+                            color: muted,
+                          ),
+                        ),
                       ],
                     ),
                   ),
-                  const SizedBox(height: 22),
-                  _section(context, '辅助与服务'),
-                  const WarmGroupedCard(
-                    child: AdSkipSettingsTile(),
-                  ),
-                  const SizedBox(height: 22),
-                  _section(context, '关于与开源'),
-                  WarmGroupedCard(
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '仁爱校园 1.0.0 · Android',
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w700,
-                              color: ink,
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          SelectableText(
-                            '本项目基于 adnogpu/newclass（MIT License）二次开发，保留原作者 Copyright (c) 2026 adnogpu 声明与完整 MIT 许可文本。',
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              fontSize: 12.5,
-                              height: 1.5,
-                              color: secondary,
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          SelectableText(
-                            '天津仁爱学院一站式校园 App · 仅进行课表、成绩、考试等只读查询。',
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              fontSize: 12.5,
-                              height: 1.5,
-                              color: muted,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ),
-      );
+      ),
+    );
 
     return ColoredBox(color: colors.surface, child: page);
   }
@@ -475,95 +468,102 @@ class _SessionCard extends StatelessWidget {
           ? (isNeutral ? const Color(0xFF181816) : colors.onPrimary)
           : (isNeutral ? WarmPaper.card : Colors.white);
 
-      return WarmGroupedCard(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 15, 16, 14),
-              child: Row(
-                children: [
-                  WarmIconBadge(
-                    icon: Icons.lock_open_outlined,
-                    background: badgeBg,
-                    foreground: badgeFg,
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          WarmGroupedCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 15, 16, 14),
+                  child: Row(
+                    children: [
+                      WarmIconBadge(
+                        icon: CupertinoIcons.lock_open,
+                        background: badgeBg,
+                        foreground: badgeFg,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              '未登录教务',
+                              style: theme.textTheme.titleMedium?.copyWith(
+                                fontSize: 15.5,
+                                fontWeight: FontWeight.w600,
+                                height: 1.25,
+                                color: ink,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              '登录后同步课表、成绩与考试',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                fontSize: 12.5,
+                                color: muted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          '尚未登录教务',
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            fontSize: 15.5,
-                            fontWeight: FontWeight.w600,
-                            height: 1.25,
-                            color: ink,
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+                  child: PaperPressable(
+                    key: const ValueKey('settings-login'),
+                    weight: PressWeight.medium,
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: () =>
+                        openPortalLogin(context, state, showBack: false),
+                    child: SizedBox(
+                      height: 44,
+                      child: DecoratedBox(
+                        decoration: ShapeDecoration(
+                          color: primaryBg,
+                          shape: RoundedSuperellipseBorder(
+                            borderRadius: BorderRadius.circular(14),
                           ),
                         ),
-                        const SizedBox(height: 3),
-                        Text(
-                          '登录后同步课表、成绩与考试',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            fontSize: 12.5,
-                            color: muted,
-                          ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              CupertinoIcons.arrow_right_circle,
+                              size: 18,
+                              color: primaryFg,
+                            ),
+                            const SizedBox(width: 7),
+                            Text(
+                              '登录教务',
+                              style: TextStyle(
+                                fontSize: 14.5,
+                                fontWeight: FontWeight.w600,
+                                color: primaryFg,
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
-              child: PaperPressable(
-                key: const ValueKey('settings-login'),
-                weight: PressWeight.medium,
-                borderRadius: BorderRadius.circular(14),
-                onTap: () => openPortalLogin(context, state, showBack: false),
-                child: SizedBox(
-                  height: 44,
-                  child: DecoratedBox(
-                    decoration: ShapeDecoration(
-                      color: primaryBg,
-                      shape: RoundedSuperellipseBorder(
-                        borderRadius: BorderRadius.circular(14),
                       ),
                     ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(Icons.login_rounded, size: 18, color: primaryFg),
-                        const SizedBox(width: 7),
-                        Text(
-                          '登录教务',
-                          style: TextStyle(
-                            fontSize: 14.5,
-                            fontWeight: FontWeight.w600,
-                            color: primaryFg,
-                          ),
-                        ),
-                      ],
-                    ),
                   ),
                 ),
-              ),
+              ],
             ),
-            if (canClear) ...[
-              const WarmCardDivider(indent: 16, endIndent: 16),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(14, 10, 14, 14),
-                child: _DangerSessionAction(
-                  key: const ValueKey('settings-clear-all'),
-                  onTap: onClearAll,
-                ),
-              ),
-            ],
+          ),
+          if (canClear) ...[
+            const SizedBox(height: 12),
+            _DangerSessionAction(
+              key: const ValueKey('settings-clear-all'),
+              onTap: onClearAll,
+            ),
           ],
-        ),
+        ],
       );
     }
 
@@ -653,34 +653,20 @@ class _SessionCard extends StatelessWidget {
                 child: Row(
                   children: [
                     WarmIconBadge(
-                      icon: Icons.verified_user_outlined,
+                      icon: CupertinoIcons.checkmark_shield,
                       background: badgeBg,
                       foreground: badgeFg,
                     ),
-                    const SizedBox(width: 14),
+                    const SizedBox(width: 12),
                     Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            '教务会话已保存',
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              fontSize: 15.5,
-                              fontWeight: FontWeight.w600,
-                              height: 1.25,
-                              color: ink,
-                            ),
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            '仅保存会话 Cookie，不存密码',
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              fontSize: 12.5,
-                              color: muted,
-                            ),
-                          ),
-                        ],
+                      child: Text(
+                        '教务已登录',
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w600,
+                          height: 1.25,
+                          color: ink,
+                        ),
                       ),
                     ),
                   ],
@@ -693,14 +679,15 @@ class _SessionCard extends StatelessWidget {
                   children: [
                     actionPill(
                       key: const ValueKey('settings-login'),
-                      icon: Icons.login_rounded,
-                      label: '重新登录教务',
-                      onTap: () => openPortalLogin(context, state, showBack: true),
+                      icon: CupertinoIcons.arrow_right_circle,
+                      label: '重新登录',
+                      onTap: () =>
+                          openPortalLogin(context, state, showBack: true),
                     ),
                     const SizedBox(width: 10),
                     actionPill(
-                      icon: Icons.refresh_rounded,
-                      label: '刷新全部数据',
+                      icon: CupertinoIcons.arrow_clockwise,
+                      label: '刷新数据',
                       loading: state.busy,
                       onTap: state.busy
                           ? null
@@ -738,9 +725,7 @@ class _SessionLogoutRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final warm = isWarmToday(context);
-    final foreground = warm
-        ? WarmPaper.inkSecondary
-        : colors.onSurfaceVariant;
+    final foreground = warm ? WarmPaper.inkSecondary : colors.onSurfaceVariant;
 
     return Semantics(
       button: true,
@@ -749,9 +734,7 @@ class _SessionLogoutRow extends StatelessWidget {
         key: const ValueKey('settings-clear-session'),
         weight: PressWeight.light,
         haptic: false,
-        borderRadius: const BorderRadius.vertical(
-          bottom: Radius.circular(22),
-        ),
+        borderRadius: const BorderRadius.vertical(bottom: Radius.circular(22)),
         onTap: () {
           PaperHaptics.tick();
           onTap();
@@ -764,7 +747,11 @@ class _SessionLogoutRow extends StatelessWidget {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.logout_rounded, size: 17, color: foreground),
+                  Icon(
+                    CupertinoIcons.square_arrow_right,
+                    size: 17,
+                    color: foreground,
+                  ),
                   const SizedBox(width: 6),
                   Text(
                     '退出登录（保留课表）',
@@ -794,13 +781,8 @@ class _DangerSessionAction extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final danger = dark
-        ? const Color(0xFFFFB4AB)
-        : const Color(0xFFA52E2A);
-    final background = Color.alphaBlend(
-      danger.withValues(alpha: dark ? 0.14 : 0.075),
-      dark ? const Color(0xFF1F1F1D) : WarmPaper.card,
-    );
+    final danger = dark ? const Color(0xFFFFB4AB) : const Color(0xFFA52E2A);
+    final background = dark ? const Color(0xFF1F1F1D) : WarmPaper.card;
     final enabled = onTap != null;
 
     return Semantics(
@@ -827,8 +809,8 @@ class _DangerSessionAction extends StatelessWidget {
                 shape: RoundedSuperellipseBorder(
                   borderRadius: BorderRadius.circular(18),
                   side: BorderSide(
-                    color: danger.withValues(alpha: dark ? 0.24 : 0.16),
-                    width: 0.8,
+                    color: danger.withValues(alpha: 0.22),
+                    width: 0.6,
                   ),
                 ),
               ),
@@ -838,11 +820,7 @@ class _DangerSessionAction extends StatelessWidget {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(
-                        Icons.delete_outline_rounded,
-                        size: 18,
-                        color: danger,
-                      ),
+                      Icon(CupertinoIcons.trash, size: 18, color: danger),
                       const SizedBox(width: 7),
                       Text(
                         '退出并清除全部数据',
@@ -1146,10 +1124,7 @@ class _PaletteTile extends StatelessWidget {
 }
 
 class _DualPaletteSwatch extends StatelessWidget {
-  const _DualPaletteSwatch({
-    required this.tone,
-    required this.darkPreview,
-  });
+  const _DualPaletteSwatch({required this.tone, required this.darkPreview});
 
   final PaletteColors tone;
   final bool darkPreview;

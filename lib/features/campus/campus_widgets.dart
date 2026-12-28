@@ -59,34 +59,8 @@ class _CampusPressableBlockState extends State<_CampusPressableBlock> {
   }
 }
 
-class _CampusRecessBox extends StatelessWidget {
-  const _CampusRecessBox({required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    return DecoratedBox(
-      decoration: ShapeDecoration(
-        color: dark ? const Color(0xFF161615) : const Color(0xFFF2EFE8),
-        shape: RoundedSuperellipseBorder(
-          borderRadius: BorderRadius.circular(12),
-        ),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: child,
-      ),
-    );
-  }
-}
-
 class _GradesOverviewBlock extends StatelessWidget {
-  const _GradesOverviewBlock({
-    required this.state,
-    required this.onTap,
-  });
+  const _GradesOverviewBlock({required this.state, required this.onTap});
 
   final AppState state;
   final VoidCallback onTap;
@@ -98,11 +72,9 @@ class _GradesOverviewBlock extends StatelessWidget {
     final dark = colors.brightness == Brightness.dark;
     final warm = isWarmToday(context);
     final ink = warm ? WarmPaper.ink : colors.onSurface;
-    final secondary = warm ? WarmPaper.inkSecondary : colors.onSurfaceVariant;
     final muted = warm ? WarmPaper.inkMuted : colors.onSurfaceVariant;
     final grades = state.grades;
     final hasGrades = grades.isNotEmpty;
-    final termLabel = state.gradeMeta?.termLabel ?? state.defaultSemester.label;
     final dividerColor = dark
         ? Colors.white.withValues(alpha: 0.08)
         : WarmPaper.border.withValues(alpha: 0.55);
@@ -124,7 +96,7 @@ class _GradesOverviewBlock extends StatelessWidget {
             Row(
               children: [
                 WarmIconBadge(
-                  icon: Icons.assessment_outlined,
+                  icon: CupertinoIcons.chart_bar,
                   background: warm
                       ? const Color(0xFFF2ECE1)
                       : (dark
@@ -147,103 +119,78 @@ class _GradesOverviewBlock extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 10),
-                Expanded(
-                  child: hasGrades
-                      ? Text(
-                          termLabel,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          textAlign: TextAlign.right,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w400,
-                            color: muted,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
-                        )
-                      : const SizedBox.shrink(),
-                ),
-                const SizedBox(width: 6),
+                const Spacer(),
                 const WarmChevron(),
               ],
             ),
             const SizedBox(height: 12),
-            _CampusRecessBox(
-              child: hasGrades
-                  ? Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          '已出 ${stats!.count} 门 · ${stats.creditText} 学分 · 均绩 ${stats.gpaText}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
-                            height: 1.25,
-                            color: secondary,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
+            if (hasGrades) ...[
+              Text(
+                '${stats!.count} 门 · ${stats.creditText} 学分 · 均绩 ${stats.gpaText}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w500,
+                  height: 1.25,
+                  color: muted,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+              Container(
+                height: 0.5,
+                margin: const EdgeInsets.symmetric(vertical: 9),
+                color: dividerColor,
+              ),
+              for (var i = 0; i < preview.length; i++) ...[
+                if (i > 0) const SizedBox(height: 6),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        preview[i].courseName.trim().isEmpty
+                            ? '未命名课程'
+                            : preview[i].courseName.trim(),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w500,
+                          height: 1.25,
+                          color: ink,
                         ),
-                        Container(
-                          height: 0.5,
-                          margin: const EdgeInsets.symmetric(vertical: 8),
-                          color: dividerColor,
-                        ),
-                        for (var i = 0; i < preview.length; i++) ...[
-                          if (i > 0) const SizedBox(height: 6),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  preview[i].courseName.trim().isEmpty
-                                      ? '未命名课程'
-                                      : preview[i].courseName.trim(),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.bodyMedium?.copyWith(
-                                    fontSize: 13.5,
-                                    fontWeight: FontWeight.w500,
-                                    height: 1.25,
-                                    color: ink,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              Text(
-                                preview[i].score.trim().isEmpty
-                                    ? '—'
-                                    : preview[i].score.trim(),
-                                style: theme.textTheme.bodyMedium?.copyWith(
-                                  fontSize: 13.5,
-                                  fontWeight: FontWeight.w600,
-                                  height: 1.25,
-                                  // ignore: invalid_use_of_visible_for_testing_member
-                                  color: gradeScoreColor(
-                                    preview[i].score,
-                                    dark: dark,
-                                    colors: colors,
-                                  ),
-                                  fontFeatures: const [
-                                    FontFeature.tabularFigures(),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ],
-                    )
-                  : Text(
-                      '暂未同步成绩，点击进入查询',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w400,
-                        color: muted,
                       ),
                     ),
-            ),
+                    const SizedBox(width: 12),
+                    Text(
+                      preview[i].score.trim().isEmpty
+                          ? '—'
+                          : preview[i].score.trim(),
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                        height: 1.25,
+                        // ignore: invalid_use_of_visible_for_testing_member
+                        color: gradeScoreColor(
+                          preview[i].score,
+                          dark: dark,
+                          colors: colors,
+                        ),
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ] else
+              Text(
+                '暂未同步成绩，点击进入查询',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w400,
+                  color: muted,
+                ),
+              ),
           ],
         ),
       ),
@@ -313,9 +260,7 @@ class _ExamsOverviewBlock extends StatelessWidget {
     final dark = colors.brightness == Brightness.dark;
     final warm = isWarmToday(context);
     final ink = warm ? WarmPaper.ink : colors.onSurface;
-    final secondary = warm ? WarmPaper.inkSecondary : colors.onSurfaceVariant;
     final muted = warm ? WarmPaper.inkMuted : colors.onSurfaceVariant;
-    final amber = dark ? const Color(0xFFF59E0B) : WarmPaper.exam;
 
     final partitioned = _partitionCampusExams(state.exams, now);
     final upcoming = partitioned.upcoming;
@@ -323,14 +268,14 @@ class _ExamsOverviewBlock extends StatelessWidget {
 
     String? countLabel;
     if (upcoming.isNotEmpty && ended.isNotEmpty) {
-      countLabel = '待考 ${upcoming.length} · 已结束 ${ended.length}';
+      countLabel = '待考 ${upcoming.length} · 已结 ${ended.length}';
     } else if (upcoming.isNotEmpty) {
-      countLabel = '待考 ${upcoming.length} 场';
+      countLabel = '待考 ${upcoming.length}';
     } else if (ended.isNotEmpty) {
-      countLabel = '已结束 ${ended.length} 场';
+      countLabel = '已结 ${ended.length}';
     }
 
-    Widget recessContent;
+    Widget previewContent;
     if (upcoming.isNotEmpty) {
       final next = upcoming.first;
       final title = next.record.courseName.trim().isNotEmpty
@@ -338,112 +283,28 @@ class _ExamsOverviewBlock extends StatelessWidget {
           : (next.record.name.trim().isNotEmpty
                 ? next.record.name.trim()
                 : '近期考试');
-      final String badgeLabel;
-      final String metaText;
       final room = next.record.room.trim();
+      final rawTime = next.record.time.trim();
+      final String timeLabel;
+      final int? countdownDays;
       if (next.start != null) {
-        final days = examDays(next.start!, now);
-        badgeLabel = switch (days) {
-          0 => '今天',
-          1 => '明天',
-          final int d => '$d 天后',
-        };
-        final dateTime =
+        final start = next.start!;
+        timeLabel =
             '${_campusTwoDigits(next.start!.month)}-${_campusTwoDigits(next.start!.day)} '
             '${_campusTwoDigits(next.start!.hour)}:${_campusTwoDigits(next.start!.minute)}';
-        metaText = [dateTime, if (room.isNotEmpty) room].join(' · ');
+        countdownDays = examDays(start, now);
       } else {
-        badgeLabel = '待公布';
-        final rawTime = next.record.time.trim();
-        metaText = [
-          if (rawTime.isNotEmpty) rawTime,
-          if (room.isNotEmpty) room,
-          if (rawTime.isEmpty && room.isEmpty) '时间待公布',
-        ].join(' · ');
+        timeLabel = rawTime.isNotEmpty ? rawTime : '时间待公布';
+        countdownDays = null;
       }
-
-      recessContent = IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Container(
-              width: 3,
-              decoration: BoxDecoration(
-                color: amber,
-                borderRadius: BorderRadius.circular(999),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w600,
-                            height: 1.25,
-                            color: ink,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: amber.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 7.5,
-                            vertical: 2,
-                          ),
-                          child: Text(
-                            badgeLabel,
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                              height: 1.15,
-                              color: amber,
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  if (metaText.isNotEmpty) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      metaText,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w400,
-                        height: 1.25,
-                        color: secondary,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ],
-        ),
+      previewContent = _CampusExamPreview(
+        title: title,
+        timeLabel: timeLabel,
+        roomLabel: room.isEmpty ? null : room,
+        countdownDays: countdownDays,
       );
     } else if (ended.isNotEmpty) {
-      recessContent = Text(
+      previewContent = Text(
         '本学期共 ${ended.length} 场考试，已全部结束',
         style: theme.textTheme.bodySmall?.copyWith(
           fontSize: 12.5,
@@ -453,7 +314,7 @@ class _ExamsOverviewBlock extends StatelessWidget {
         ),
       );
     } else {
-      recessContent = Text(
+      previewContent = Text(
         '暂无考试安排，点击进入刷新',
         style: theme.textTheme.bodySmall?.copyWith(
           fontSize: 12.5,
@@ -475,7 +336,7 @@ class _ExamsOverviewBlock extends StatelessWidget {
             Row(
               children: [
                 WarmIconBadge(
-                  icon: Icons.event_note_outlined,
+                  icon: CupertinoIcons.doc_text,
                   background: warm
                       ? WarmPaper.examBackground
                       : (dark
@@ -519,7 +380,7 @@ class _ExamsOverviewBlock extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 12),
-            _CampusRecessBox(child: recessContent),
+            previewContent,
           ],
         ),
       ),
@@ -527,11 +388,191 @@ class _ExamsOverviewBlock extends StatelessWidget {
   }
 }
 
-class _SemesterProgressCard extends StatelessWidget {
-  const _SemesterProgressCard({
-    required this.state,
-    this.onTap,
+/// Tomorrow-page exam grammar reused inside Campus: title + compact icon meta
+/// on the left, with a tabular right-aligned countdown and no tinted container.
+class _CampusExamPreview extends StatelessWidget {
+  const _CampusExamPreview({
+    required this.title,
+    required this.timeLabel,
+    required this.roomLabel,
+    required this.countdownDays,
   });
+
+  final String title;
+  final String timeLabel;
+  final String? roomLabel;
+  final int? countdownDays;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final dark = colors.brightness == Brightness.dark;
+    final warm = isWarmToday(context);
+    final ink = warm ? WarmPaper.ink : colors.onSurface;
+    final muted = warm ? WarmPaper.inkMuted : colors.onSurfaceVariant;
+    final days = countdownDays;
+    final urgent = days != null && days <= 3;
+    final countdownColor = urgent
+        ? (dark ? const Color(0xFFFDBA74) : WarmPaper.exam)
+        : ink;
+    final unitColor = urgent ? countdownColor : muted;
+
+    final Widget countdown;
+    if (days == null) {
+      countdown = Text(
+        '待公布',
+        maxLines: 1,
+        softWrap: false,
+        style: theme.textTheme.labelMedium?.copyWith(
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+          height: 1.2,
+          color: muted,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
+      );
+    } else if (days <= 1) {
+      countdown = Text(
+        days == 0 ? '今天' : '明天',
+        maxLines: 1,
+        softWrap: false,
+        style: theme.textTheme.titleMedium?.copyWith(
+          fontSize: 16,
+          fontWeight: FontWeight.w700,
+          height: 1.15,
+          color: countdownColor,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
+      );
+    } else {
+      countdown = Text.rich(
+        TextSpan(
+          children: [
+            TextSpan(
+              text: '$days',
+              style: theme.textTheme.titleLarge?.copyWith(
+                fontSize: 22,
+                fontWeight: FontWeight.w700,
+                height: 1.0,
+                color: countdownColor,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+            TextSpan(
+              text: ' 天后',
+              style: theme.textTheme.bodySmall?.copyWith(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w500,
+                height: 1.0,
+                color: unitColor,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ],
+        ),
+        maxLines: 1,
+        softWrap: false,
+      );
+    }
+
+    final metaStyle = theme.textTheme.bodySmall?.copyWith(
+      fontSize: 12,
+      fontWeight: FontWeight.w400,
+      height: 1.25,
+      color: muted,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    final room = roomLabel;
+    final meta = LayoutBuilder(
+      builder: (context, constraints) {
+        final painter = TextPainter(
+          text: TextSpan(text: timeLabel, style: metaStyle),
+          maxLines: 1,
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+          locale: Localizations.localeOf(context),
+        )..layout();
+        final naturalTimeWidth = painter.width.ceilToDouble();
+        painter.dispose();
+        final fixedWidth = 15.0 + (room == null ? 0.0 : 25.0);
+        final available = (constraints.maxWidth - fixedWidth)
+            .clamp(0.0, double.infinity)
+            .toDouble();
+        final roomReserve = room == null
+            ? 0.0
+            : (available * 0.32).clamp(0.0, 64.0).toDouble();
+        final maxTimeWidth = (available - roomReserve)
+            .clamp(0.0, double.infinity)
+            .toDouble();
+        final timeWidth = naturalTimeWidth < maxTimeWidth
+            ? naturalTimeWidth
+            : maxTimeWidth;
+        return Row(
+          children: [
+            Icon(CupertinoIcons.clock, size: 12, color: muted),
+            const SizedBox(width: 3),
+            SizedBox(
+              width: timeWidth,
+              child: Text(
+                timeLabel,
+                maxLines: 1,
+                softWrap: false,
+                overflow: TextOverflow.ellipsis,
+                style: metaStyle,
+              ),
+            ),
+            if (room != null) ...[
+              const SizedBox(width: 10),
+              Icon(CupertinoIcons.location, size: 12, color: muted),
+              const SizedBox(width: 3),
+              Expanded(
+                child: Text(
+                  room,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: metaStyle,
+                ),
+              ),
+            ],
+          ],
+        );
+      },
+    );
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.w600,
+                  height: 1.25,
+                  color: ink,
+                ),
+              ),
+              const SizedBox(height: 4),
+              meta,
+            ],
+          ),
+        ),
+        const SizedBox(width: 8),
+        countdown,
+      ],
+    );
+  }
+}
+
+class _SemesterProgressCard extends StatelessWidget {
+  const _SemesterProgressCard({required this.state, this.onTap});
 
   final AppState state;
   final VoidCallback? onTap;
@@ -578,7 +619,7 @@ class _SemesterProgressCard extends StatelessWidget {
       footerText = '同步课表后显示本学期周次进度';
     } else if (inTerm) {
       statusLabel = '第 $week / $totalWeeks 周';
-      footerText = '本周共 $weekLessonCount 节课 · 学期进度 ${(ratio * 100).round()}%';
+      footerText = '本周 $weekLessonCount 节 · 进度 ${(ratio * 100).round()}%';
     } else if (finished) {
       statusLabel = '当前非教学周';
       footerText = '本学期教学周已结束';
@@ -587,9 +628,7 @@ class _SemesterProgressCard extends StatelessWidget {
       footerText = '本学期尚未开课';
     }
 
-    final trackColor = dark
-        ? const Color(0xFF161615)
-        : const Color(0xFFEAE6DC);
+    final trackColor = dark ? const Color(0xFF161615) : const Color(0xFFEAE6DC);
     final Color fillColor;
     if (finished) {
       fillColor = dark ? const Color(0xFF4A4A46) : const Color(0xFFB5B0A6);
@@ -643,7 +682,7 @@ class _SemesterProgressCard extends StatelessWidget {
             ClipRRect(
               borderRadius: BorderRadius.circular(999),
               child: Container(
-                height: 7,
+                height: 5,
                 color: trackColor,
                 alignment: Alignment.centerLeft,
                 child: FractionallySizedBox(

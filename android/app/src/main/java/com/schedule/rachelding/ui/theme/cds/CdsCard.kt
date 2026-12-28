@@ -44,7 +44,7 @@ fun Modifier.cdsTouchTarget(): Modifier = this.sizeIn(
 /**
  * 标准卡片容器（暖纸白 × 深暖炭双态）。
  *
- * 浅色：#FCFBF8 卡片面 + 柔和阴影 + 0.5dp #E6E2D8 细边；
+ * 浅色：#FFFEFC 纯实面 + 无阴影 + 0.5dp #E0DDD4 细边（仅 S3 浮起面保留投影）；
  * 深色：#1F1F1D 暖炭面 + 去阴影 + 0.8dp 0x1AFFFFFF 微光细边；
  * 同时向下提供 LocalContentColor = CdsText.primary，彻底杜绝深色默认黑字。
  */
@@ -74,15 +74,13 @@ fun CdsCard(
         CdsElevation.S2 -> CdsSurface.s2
         CdsElevation.S3 -> CdsSurface.s3
     }
-    val shadowModifier = if (IsDark) {
+    val shadowModifier = if (IsDark || elevation != CdsElevation.S3) {
         Modifier
-    } else if (elevation == CdsElevation.S3) {
-        CdsShadow.md(shape)
     } else {
-        CdsShadow.sm(shape)
+        CdsShadow.md(shape)
     }
-    val resolvedBorderWidth = borderWidth ?: if (IsDark) 0.8.dp else 0.6.dp
-    val resolvedBorderColor = borderColor ?: if (IsDark) Color(0x1AFFFFFF) else Color(0xFFE8E4DA)
+    val resolvedBorderWidth = borderWidth ?: if (IsDark) 0.8.dp else 0.5.dp
+    val resolvedBorderColor = borderColor ?: CdsBorder.normal
 
     CompositionLocalProvider(LocalContentColor provides CdsText.primary) {
         Column(
