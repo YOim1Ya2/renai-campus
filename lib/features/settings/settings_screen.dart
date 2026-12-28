@@ -12,6 +12,7 @@ import '../../core/ui/taut_bouncing_scroll_physics.dart';
 import '../../core/ui/theme_shockwave_overlay.dart';
 import '../../core/ui/warm_grouped_card.dart';
 import '../../core/ui/warm_ios_switch.dart';
+import '../../core/ui/warm_paper_dialog.dart';
 import '../../core/ui/warm_scroll_edge_fade.dart';
 import '../../core/ui/warm_segmented_control.dart';
 import '../../theme/palette.dart';
@@ -24,37 +25,37 @@ class SettingsScreen extends StatelessWidget {
   final AppState state;
 
   Future<void> _clearEverything(BuildContext context) async {
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showWarmPaperConfirmDialog(
       context: context,
-      builder: (dialog) => AlertDialog(
-        title: const Text('清除会话与本地缓存'),
-        content: const Text(
-          '将删除保存的教务 Cookie 以及所有学期的周次校准、手动课程、本地修改和待确认记录、课表、成绩、考试缓存、提醒关闭记录和桌面小组件数据。确定继续？',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialog, false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              minimumSize: const Size(0, 42),
-              padding: const EdgeInsets.symmetric(horizontal: 18),
-              backgroundColor: dark
-                  ? const Color(0xFF4A1D1B)
-                  : const Color(0xFFC62828),
-              foregroundColor: dark ? const Color(0xFFFFB4AB) : Colors.white,
-            ),
-            onPressed: () => Navigator.pop(dialog, true),
-            child: const Text('确认清除'),
-          ),
-        ],
-      ),
+      title: '退出并清除全部数据？',
+      message: '将清空登录账号、本地课表缓存、成绩记录与个性化外观设置，操作无法撤销。',
+      cancelLabel: '取消',
+      confirmLabel: '确认清除',
+      tone: WarmConfirmTone.destructive,
+      semanticLabel: '退出并清除全部数据？',
+      cardKey: const ValueKey('settings-clear-confirm-card'),
+      cancelKey: const ValueKey('settings-clear-confirm-cancel'),
+      confirmKey: const ValueKey('settings-clear-confirm-submit'),
     );
-    if (confirmed == true) {
-      PaperHaptics.confirm();
+    if (confirmed) {
       await state.clearSession(clearCache: true);
+    }
+  }
+
+  Future<void> _logoutKeepingData(BuildContext context) async {
+    final confirmed = await showWarmPaperConfirmDialog(
+      context: context,
+      title: '退出登录？',
+      message: '已缓存的课表与考试安排仍会保留供离线查看，重新登录后可继续同步最新数据。',
+      cancelLabel: '取消',
+      confirmLabel: '确认退出',
+      semanticLabel: '退出登录？',
+      cardKey: const ValueKey('settings-logout-confirm-card'),
+      cancelKey: const ValueKey('settings-logout-confirm-cancel'),
+      confirmKey: const ValueKey('settings-logout-confirm-submit'),
+    );
+    if (confirmed) {
+      await state.clearSession();
     }
   }
 
@@ -148,6 +149,7 @@ class SettingsScreen extends StatelessWidget {
                   _SessionCard(
                     state: state,
                     canClear: canClear,
+                    onLogoutKeep: () => _logoutKeepingData(context),
                     onClearAll: () => _clearEverything(context),
                   ),
                   const SizedBox(height: 22),
@@ -434,11 +436,13 @@ class _SessionCard extends StatelessWidget {
   const _SessionCard({
     required this.state,
     required this.canClear,
+    required this.onLogoutKeep,
     required this.onClearAll,
   });
 
   final AppState state;
   final bool canClear;
+  final VoidCallback onLogoutKeep;
   final VoidCallback onClearAll;
 
   @override
@@ -450,9 +454,6 @@ class _SessionCard extends StatelessWidget {
     final ink = warm ? WarmPaper.ink : colors.onSurface;
     final secondary = warm ? WarmPaper.inkSecondary : colors.onSurfaceVariant;
     final muted = warm ? WarmPaper.inkMuted : colors.onSurfaceVariant;
-    final dangerColor = dark
-        ? const Color(0xFFFFB4AB)
-        : const Color(0xFFC62828);
     final isNeutral =
         state.palette == AppPalette.warmPaper ||
         state.palette == AppPalette.mono;
@@ -553,24 +554,11 @@ class _SessionCard extends StatelessWidget {
             ),
             if (canClear) ...[
               const WarmCardDivider(indent: 16, endIndent: 16),
-              PaperPressable(
-                weight: PressWeight.light,
-                borderRadius: const BorderRadius.vertical(
-                  bottom: Radius.circular(22),
-                ),
-                onTap: onClearAll,
-                child: SizedBox(
-                  height: 44,
-                  child: Center(
-                    child: Text(
-                      '退出并清除缓存',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: dangerColor,
-                      ),
-                    ),
-                  ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 10, 14, 14),
+                child: _DangerSessionAction(
+                  key: const ValueKey('settings-clear-all'),
+                  onTap: onClearAll,
                 ),
               ),
             ],
@@ -653,137 +641,226 @@ class _SessionCard extends StatelessWidget {
       );
     }
 
-    return WarmGroupedCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 15, 16, 14),
-            child: Row(
-              children: [
-                WarmIconBadge(
-                  icon: Icons.verified_user_outlined,
-                  background: badgeBg,
-                  foreground: badgeFg,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        WarmGroupedCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 15, 16, 14),
+                child: Row(
+                  children: [
+                    WarmIconBadge(
+                      icon: Icons.verified_user_outlined,
+                      background: badgeBg,
+                      foreground: badgeFg,
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            '教务会话已保存',
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              fontSize: 15.5,
+                              fontWeight: FontWeight.w600,
+                              height: 1.25,
+                              color: ink,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            '仅保存会话 Cookie，不存密码',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              fontSize: 12.5,
+                              color: muted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+              ),
+              const WarmCardDivider(indent: 16, endIndent: 16),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                child: Row(
+                  children: [
+                    actionPill(
+                      key: const ValueKey('settings-login'),
+                      icon: Icons.login_rounded,
+                      label: '重新登录教务',
+                      onTap: () => openPortalLogin(context, state, showBack: true),
+                    ),
+                    const SizedBox(width: 10),
+                    actionPill(
+                      icon: Icons.refresh_rounded,
+                      label: '刷新全部数据',
+                      loading: state.busy,
+                      onTap: state.busy
+                          ? null
+                          : () => runPortalAction(
+                              context,
+                              state,
+                              state.refreshAll,
+                              success: '课表、成绩和考试已刷新',
+                            ),
+                    ),
+                  ],
+                ),
+              ),
+              const WarmCardDivider(indent: 16, endIndent: 16),
+              _SessionLogoutRow(onTap: onLogoutKeep),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        _DangerSessionAction(
+          key: const ValueKey('settings-clear-all'),
+          onTap: canClear ? onClearAll : null,
+        ),
+      ],
+    );
+  }
+}
+
+class _SessionLogoutRow extends StatelessWidget {
+  const _SessionLogoutRow({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final warm = isWarmToday(context);
+    final foreground = warm
+        ? WarmPaper.inkSecondary
+        : colors.onSurfaceVariant;
+
+    return Semantics(
+      button: true,
+      label: '退出登录（保留课表）',
+      child: PaperPressable(
+        key: const ValueKey('settings-clear-session'),
+        weight: PressWeight.light,
+        haptic: false,
+        borderRadius: const BorderRadius.vertical(
+          bottom: Radius.circular(22),
+        ),
+        onTap: () {
+          PaperHaptics.tick();
+          onTap();
+        },
+        child: SizedBox(
+          height: 48,
+          child: Center(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.logout_rounded, size: 17, color: foreground),
+                  const SizedBox(width: 6),
+                  Text(
+                    '退出登录（保留课表）',
+                    maxLines: 1,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w500,
+                      height: 1.2,
+                      color: foreground,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DangerSessionAction extends StatelessWidget {
+  const _DangerSessionAction({super.key, required this.onTap});
+
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final danger = dark
+        ? const Color(0xFFFFB4AB)
+        : const Color(0xFFA52E2A);
+    final background = Color.alphaBlend(
+      danger.withValues(alpha: dark ? 0.14 : 0.075),
+      dark ? const Color(0xFF1F1F1D) : WarmPaper.card,
+    );
+    final enabled = onTap != null;
+
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      label: '退出并清除全部数据',
+      child: Opacity(
+        opacity: enabled ? 1.0 : 0.45,
+        child: PaperPressable(
+          weight: PressWeight.light,
+          borderRadius: BorderRadius.circular(18),
+          haptic: false,
+          onTap: enabled
+              ? () {
+                  PaperHaptics.tick();
+                  onTap!();
+                }
+              : null,
+          child: SizedBox(
+            height: 50,
+            child: DecoratedBox(
+              decoration: ShapeDecoration(
+                color: background,
+                shape: RoundedSuperellipseBorder(
+                  borderRadius: BorderRadius.circular(18),
+                  side: BorderSide(
+                    color: danger.withValues(alpha: dark ? 0.24 : 0.16),
+                    width: 0.8,
+                  ),
+                ),
+              ),
+              child: Center(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(
-                        '教务会话已保存',
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontSize: 15.5,
-                          fontWeight: FontWeight.w600,
-                          height: 1.25,
-                          color: ink,
-                        ),
+                      Icon(
+                        Icons.delete_outline_rounded,
+                        size: 18,
+                        color: danger,
                       ),
-                      const SizedBox(height: 3),
+                      const SizedBox(width: 7),
                       Text(
-                        '仅保存会话 Cookie，不存密码',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          fontSize: 12.5,
-                          color: muted,
+                        '退出并清除全部数据',
+                        maxLines: 1,
+                        style: TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w600,
+                          height: 1.2,
+                          color: danger,
                         ),
                       ),
                     ],
                   ),
                 ),
-              ],
+              ),
             ),
           ),
-          const WarmCardDivider(indent: 16, endIndent: 16),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-            child: Row(
-              children: [
-                actionPill(
-                  key: const ValueKey('settings-login'),
-                  icon: Icons.login_rounded,
-                  label: '重新登录教务',
-                  onTap: () => openPortalLogin(context, state, showBack: true),
-                ),
-                const SizedBox(width: 10),
-                actionPill(
-                  icon: Icons.refresh_rounded,
-                  label: '刷新全部数据',
-                  loading: state.busy,
-                  onTap: state.busy
-                      ? null
-                      : () => runPortalAction(
-                          context,
-                          state,
-                          state.refreshAll,
-                          success: '课表、成绩和考试已刷新',
-                        ),
-                ),
-              ],
-            ),
-          ),
-          const WarmCardDivider(indent: 16, endIndent: 16),
-          SizedBox(
-            height: 44,
-            child: Row(
-              children: [
-                Expanded(
-                  child: PaperPressable(
-                    key: const ValueKey('settings-clear-session'),
-                    weight: PressWeight.light,
-                    haptic: false,
-                    borderRadius: const BorderRadius.only(
-                      bottomLeft: Radius.circular(22),
-                    ),
-                    onTap: () {
-                      PaperHaptics.confirm();
-                      state.clearSession();
-                    },
-                    child: Center(
-                      child: Text(
-                        '清除会话 Cookie',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                          color: secondary,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                Container(
-                  width: 0.5,
-                  height: 18,
-                  color: warmCardDividerColor(context),
-                ),
-                Expanded(
-                  child: PaperPressable(
-                    weight: PressWeight.light,
-                    borderRadius: const BorderRadius.only(
-                      bottomRight: Radius.circular(22),
-                    ),
-                    onTap: canClear ? onClearAll : null,
-                    child: Center(
-                      child: Text(
-                        '退出并清除缓存',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                          color: dangerColor,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }

@@ -341,6 +341,15 @@ void main() {
       checkOverscrollCap: true,
       allowsTopPullToRefresh: true,
     );
+    // Pull-to-refresh is an active gesture. With no usable portal cookies the
+    // active-expiry confirmation must be shown and dismissed before the next tab.
+    expect(
+      find.byKey(const ValueKey('portal-expired-confirm-card')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('portal-expired-later')));
+    await tester.pumpAndSettle();
+    expect(state.sessionExpired, isFalse);
     await expectTautBouncing(
       CampusScreen(state: state),
       checkOverscrollCap: true,

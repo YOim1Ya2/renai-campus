@@ -5,7 +5,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:renai_campus/app.dart';
 import 'package:renai_campus/core/app_state.dart';
 import 'package:renai_campus/core/ui/dot_matrix_loader.dart';
+import 'package:renai_campus/core/ui/reduced_glass.dart';
 import 'package:renai_campus/core/ui/warm_ios_switch.dart';
+import 'package:renai_campus/core/ui/warm_glass_sheet.dart';
+import 'package:renai_campus/core/ui/warm_paper_dialog.dart';
 import 'package:renai_campus/features/auth/tjrac_login_screen.dart';
 import 'package:renai_campus/features/settings/settings_screen.dart';
 import 'package:renai_campus/features/settings/timetable_slots_page.dart';
@@ -19,6 +22,7 @@ class _TestAppState extends AppState {
   bool signedIn;
   int refreshAllCalls = 0;
   int clearSessionCalls = 0;
+  bool? lastClearCache;
   Future<void> Function()? onRefreshAll;
 
   @override
@@ -40,12 +44,63 @@ class _TestAppState extends AppState {
   @override
   Future<void> clearSession({bool clearCache = false}) async {
     clearSessionCalls++;
-    await super.clearSession(clearCache: clearCache);
+    lastClearCache = clearCache;
+    signedIn = false;
+    notifyListeners();
   }
 }
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  Future<_TestAppState> pumpSettings(
+    WidgetTester t, {
+    bool dark = false,
+    AppPalette palette = AppPalette.warmPaper,
+    bool reducedGlass = false,
+  }) async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final state = _TestAppState(prefs, signedIn: true);
+    state.palette = palette;
+    state.themeMode = dark ? AppThemeMode.dark : AppThemeMode.light;
+    addTearDown(state.dispose);
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(390, 844);
+    addTearDown(t.view.reset);
+    await t.pumpWidget(
+      ReducedGlassScope(
+        reduced: reducedGlass,
+        child: MaterialApp(
+          theme: dark
+              ? AppTheme.dark(palette.name)
+              : AppTheme.light(palette.name),
+          home: Scaffold(
+            body: ListenableBuilder(
+              listenable: state,
+              builder: (_, _) => SettingsScreen(state: state),
+            ),
+          ),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    return state;
+  }
+
+  Future<void> reveal(WidgetTester t, Finder finder) async {
+    await t.scrollUntilVisible(
+      finder,
+      180,
+      scrollable: find
+          .descendant(
+            of: find.byType(SettingsScreen),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await t.pumpAndSettle();
+  }
 
   testWidgets(
     'settings opens TimetableSlotsPage with slots 1..12 and reset in light and dark mode',
@@ -183,13 +238,25 @@ void main() {
         }
 
         // Core keys present.
-        expect(find.byKey(const ValueKey('exam-reminder-switch')), findsOneWidget);
-        expect(find.byKey(const ValueKey('theme-mode-control')), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('exam-reminder-switch')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('theme-mode-control')),
+          findsOneWidget,
+        );
         expect(find.byKey(const ValueKey('theme-mode-system')), findsOneWidget);
         expect(find.byKey(const ValueKey('theme-mode-light')), findsOneWidget);
         expect(find.byKey(const ValueKey('theme-mode-dark')), findsOneWidget);
-        expect(find.byKey(const ValueKey('reduce-glass-switch')), findsOneWidget);
-        expect(find.byKey(const ValueKey('pin-schedule-widget')), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('reduce-glass-switch')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('pin-schedule-widget')),
+          findsOneWidget,
+        );
         expect(find.byKey(const ValueKey('settings-campus')), findsNothing);
         if (signedIn) {
           expect(
@@ -209,9 +276,7 @@ void main() {
         MaterialApp(
           theme: AppTheme.dark(AppPalette.warmPaper.name),
           home: Scaffold(
-            body: Center(
-              child: WarmIosSwitch(value: true, onChanged: (_) {}),
-            ),
+            body: Center(child: WarmIosSwitch(value: true, onChanged: (_) {})),
           ),
         ),
       );
@@ -234,9 +299,7 @@ void main() {
         MaterialApp(
           theme: AppTheme.light(AppPalette.warmPaper.name),
           home: Scaffold(
-            body: Center(
-              child: WarmIosSwitch(value: true, onChanged: (_) {}),
-            ),
+            body: Center(child: WarmIosSwitch(value: true, onChanged: (_) {})),
           ),
         ),
       );
@@ -385,23 +448,26 @@ void main() {
     },
   );
 
-  test('reduceGlass defaults false and persists in SharedPreferences', () async {
-    SharedPreferences.setMockInitialValues({});
-    final prefs = await SharedPreferences.getInstance();
-    final state = AppState(prefs);
-    addTearDown(state.dispose);
-    await state.load();
-    expect(state.reduceGlass, isFalse);
+  test(
+    'reduceGlass defaults false and persists in SharedPreferences',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final state = AppState(prefs);
+      addTearDown(state.dispose);
+      await state.load();
+      expect(state.reduceGlass, isFalse);
 
-    await state.setReduceGlass(true);
-    expect(state.reduceGlass, isTrue);
-    expect(prefs.getBool(AppState.reduceGlassKey), isTrue);
+      await state.setReduceGlass(true);
+      expect(state.reduceGlass, isTrue);
+      expect(prefs.getBool(AppState.reduceGlassKey), isTrue);
 
-    final reloaded = AppState(prefs);
-    addTearDown(reloaded.dispose);
-    await reloaded.load();
-    expect(reloaded.reduceGlass, isTrue);
-  });
+      final reloaded = AppState(prefs);
+      addTearDown(reloaded.dispose);
+      await reloaded.load();
+      expect(reloaded.reduceGlass, isTrue);
+    },
+  );
 
   testWidgets(
     'reduce glass toggle persists preference and skips BackdropFilter across controls',
@@ -440,6 +506,326 @@ void main() {
       await t.tap(find.text('今日'));
       await t.pumpAndSettle();
       expect(find.byType(BackdropFilter), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'settings bottom actions use de-technical copy, clear spacing and neutral-vs-danger hierarchy',
+    (t) async {
+      for (final (dark, palette) in [
+        (false, AppPalette.warmPaper),
+        (true, AppPalette.warmPaper),
+        (true, AppPalette.mono),
+      ]) {
+        final state = await pumpSettings(t, dark: dark, palette: palette);
+        final logout = find.byKey(const ValueKey('settings-clear-session'));
+        final clear = find.byKey(const ValueKey('settings-clear-all'));
+        await reveal(t, logout);
+        await reveal(t, clear);
+
+        expect(find.text('退出登录（保留课表）'), findsOneWidget);
+        expect(find.text('退出并清除全部数据'), findsOneWidget);
+        expect(find.text('清除会话 Cookie'), findsNothing);
+        expect(find.text('退出并清除缓存'), findsNothing);
+        expect(find.byKey(const ValueKey('settings-login')), findsOneWidget);
+        expect(find.text('刷新全部数据'), findsOneWidget);
+        expect(find.text('重新登录教务'), findsOneWidget);
+
+        final logoutRect = t.getRect(logout);
+        final clearRect = t.getRect(clear);
+        expect(clearRect.top - logoutRect.bottom, greaterThanOrEqualTo(11.5));
+        expect(clearRect.width, closeTo(logoutRect.width, 0.5));
+        expect(clearRect.center.dx, closeTo(logoutRect.center.dx, 0.5));
+
+        final danger = dark ? const Color(0xFFFFB4AB) : const Color(0xFFA52E2A);
+        final logoutText = t.widget<Text>(
+          find.descendant(of: logout, matching: find.text('退出登录（保留课表）')),
+        );
+        final clearText = t.widget<Text>(
+          find.descendant(of: clear, matching: find.text('退出并清除全部数据')),
+        );
+        expect(logoutText.style?.fontWeight, FontWeight.w500);
+        expect(logoutText.style?.color, isNot(danger));
+        expect(clearText.style?.fontWeight, FontWeight.w600);
+        expect(clearText.style?.color, danger);
+
+        final fillBox = t.widget<DecoratedBox>(
+          find.descendant(of: clear, matching: find.byType(DecoratedBox)).first,
+        );
+        final fill = (fillBox.decoration as ShapeDecoration).color;
+        expect(
+          fill,
+          Color.alphaBlend(
+            danger.withValues(alpha: dark ? 0.14 : 0.075),
+            dark ? const Color(0xFF1F1F1D) : WarmPaper.card,
+          ),
+        );
+        expect(fill, isNot(const Color(0xFFFFFFFF)));
+        expect(
+          fill,
+          isNot(dark ? const Color(0xFF2C2B28) : const Color(0xFFEFECE5)),
+        );
+        expect(t.takeException(), isNull);
+
+        // No callback fires merely by rendering or scrolling the hierarchy.
+        expect(state.clearSessionCalls, 0);
+      }
+    },
+  );
+
+  testWidgets(
+    'logout confirmation is reused in light and dark and keeps cached data on confirm',
+    (t) async {
+      for (final dark in [false, true]) {
+        final state = await pumpSettings(t, dark: dark);
+        final logout = find.byKey(const ValueKey('settings-clear-session'));
+        await reveal(t, logout);
+        await t.tap(logout);
+        await t.pumpAndSettle();
+
+        const cardKey = ValueKey('settings-logout-confirm-card');
+        final card = find.byKey(cardKey);
+        expect(card, findsOneWidget);
+        expect(t.widget<WarmPaperFloatSurface>(card).radius, 28);
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(
+          find.descendant(of: card, matching: find.byType(WarmGlassDragHandle)),
+          findsNothing,
+        );
+        expect(
+          find.descendant(of: card, matching: find.byType(BackdropFilter)),
+          findsOneWidget,
+        );
+        expect(find.text('退出登录？'), findsOneWidget);
+        expect(
+          find.text('已缓存的课表与考试安排仍会保留供离线查看，重新登录后可继续同步最新数据。'),
+          findsOneWidget,
+        );
+        final cancel = find.byKey(
+          const ValueKey('settings-logout-confirm-cancel'),
+        );
+        final confirm = find.byKey(
+          const ValueKey('settings-logout-confirm-submit'),
+        );
+        expect(
+          find.descendant(of: cancel, matching: find.text('取消')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: confirm, matching: find.text('确认退出')),
+          findsOneWidget,
+        );
+        final cancelRect = t.getRect(cancel);
+        final confirmRect = t.getRect(confirm);
+        expect(cancelRect.right, lessThan(confirmRect.left));
+        expect(confirmRect.left - cancelRect.right, closeTo(12, 0.1));
+        expect(cancelRect.center.dy, closeTo(confirmRect.center.dy, 0.5));
+
+        final cancelFill =
+            (t
+                        .widget<DecoratedBox>(
+                          find
+                              .descendant(
+                                of: cancel,
+                                matching: find.byType(DecoratedBox),
+                              )
+                              .first,
+                        )
+                        .decoration
+                    as ShapeDecoration)
+                .color;
+        final confirmFill =
+            (t
+                        .widget<DecoratedBox>(
+                          find
+                              .descendant(
+                                of: confirm,
+                                matching: find.byType(DecoratedBox),
+                              )
+                              .first,
+                        )
+                        .decoration
+                    as ShapeDecoration)
+                .color;
+        expect(
+          cancelFill,
+          dark ? const Color(0xFF2C2B28) : const Color(0xFFEFECE5),
+        );
+        expect(
+          confirmFill,
+          dark ? const Color(0xFFE8E2D6) : const Color(0xFF181816),
+        );
+        expect(confirmFill, isNot(const Color(0xFFFFFFFF)));
+        final confirmText = t.widget<Text>(
+          find.descendant(of: confirm, matching: find.text('确认退出')),
+        );
+        expect(confirmText.style?.color, isNot(const Color(0xFFFFB4AB)));
+
+        await t.tap(cancel);
+        await t.pumpAndSettle();
+        expect(card, findsNothing);
+        expect(state.clearSessionCalls, 0);
+
+        await t.tap(logout);
+        await t.pumpAndSettle();
+        await t.tap(confirm);
+        await t.pumpAndSettle();
+        expect(state.clearSessionCalls, 1);
+        expect(state.lastClearCache, isFalse);
+        expect(find.byKey(cardKey), findsNothing);
+        expect(t.takeException(), isNull);
+      }
+    },
+  );
+
+  testWidgets(
+    'destructive confirmation uses alert red, supports reduced glass, and clears with cache flag',
+    (t) async {
+      for (final (dark, palette, reducedGlass) in [
+        (false, AppPalette.warmPaper, false),
+        (true, AppPalette.warmPaper, false),
+        (true, AppPalette.mono, true),
+      ]) {
+        final state = await pumpSettings(
+          t,
+          dark: dark,
+          palette: palette,
+          reducedGlass: reducedGlass,
+        );
+        final clear = find.byKey(const ValueKey('settings-clear-all'));
+        await reveal(t, clear);
+        await t.tap(clear);
+        await t.pumpAndSettle();
+
+        const cardKey = ValueKey('settings-clear-confirm-card');
+        final card = find.byKey(cardKey);
+        expect(card, findsOneWidget);
+        expect(t.widget<WarmPaperFloatSurface>(card).radius, 28);
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(
+          find.descendant(of: card, matching: find.byType(WarmGlassDragHandle)),
+          findsNothing,
+        );
+        expect(
+          find.descendant(of: card, matching: find.byType(BackdropFilter)),
+          reducedGlass ? findsNothing : findsOneWidget,
+        );
+        final decorations = t
+            .widgetList<DecoratedBox>(
+              find.descendant(of: card, matching: find.byType(DecoratedBox)),
+            )
+            .map((w) => w.decoration)
+            .whereType<ShapeDecoration>();
+        if (reducedGlass) {
+          expect(
+            decorations.any(
+              (d) =>
+                  d.gradient == null &&
+                  d.color ==
+                      (dark
+                          ? WarmPaperFloatTokens.darkReduced
+                          : WarmPaperFloatTokens.lightReduced),
+            ),
+            isTrue,
+          );
+        } else {
+          expect(
+            decorations.any(
+              (d) =>
+                  d.gradient is LinearGradient &&
+                  (d.gradient as LinearGradient).colors.first ==
+                      (dark
+                          ? WarmPaperFloatTokens.darkTop
+                          : WarmPaperFloatTokens.lightTop) &&
+                  (d.gradient as LinearGradient).colors.last ==
+                      (dark
+                          ? WarmPaperFloatTokens.darkBottom
+                          : WarmPaperFloatTokens.lightBottom),
+            ),
+            isTrue,
+          );
+        }
+        expect(
+          decorations.any(
+            (d) =>
+                d.gradient == null &&
+                d.color ==
+                    (dark
+                        ? WarmPaperFloatTokens.darkReduced
+                        : WarmPaperFloatTokens.lightReduced),
+          ),
+          reducedGlass,
+        );
+        expect(find.text('退出并清除全部数据？'), findsOneWidget);
+        expect(
+          find.text('将清空登录账号、本地课表缓存、成绩记录与个性化外观设置，操作无法撤销。'),
+          findsOneWidget,
+        );
+        final cancel = find.byKey(
+          const ValueKey('settings-clear-confirm-cancel'),
+        );
+        final confirm = find.byKey(
+          const ValueKey('settings-clear-confirm-submit'),
+        );
+        expect(cancel, findsOneWidget);
+        expect(confirm, findsOneWidget);
+        expect(t.getRect(cancel).right, lessThan(t.getRect(confirm).left));
+        expect(
+          find.descendant(of: cancel, matching: find.text('取消')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: confirm, matching: find.text('确认清除')),
+          findsOneWidget,
+        );
+
+        final danger = dark ? const Color(0xFFFFB4AB) : const Color(0xFFA52E2A);
+        final confirmFill =
+            (t
+                        .widget<DecoratedBox>(
+                          find
+                              .descendant(
+                                of: confirm,
+                                matching: find.byType(DecoratedBox),
+                              )
+                              .first,
+                        )
+                        .decoration
+                    as ShapeDecoration)
+                .color;
+        expect(
+          confirmFill,
+          Color.alphaBlend(
+            danger.withValues(alpha: dark ? 0.16 : 0.08),
+            dark
+                ? WarmPaperFloatTokens.darkReduced
+                : WarmPaperFloatTokens.lightReduced,
+          ),
+        );
+        expect(confirmFill, isNot(const Color(0xFFFFFFFF)));
+        final confirmText = t.widget<Text>(
+          find.descendant(of: confirm, matching: find.text('确认清除')),
+        );
+        expect(confirmText.style?.color, danger);
+        final cancelText = t.widget<Text>(
+          find.descendant(of: cancel, matching: find.text('取消')),
+        );
+        expect(cancelText.style?.color, isNot(danger));
+
+        await t.tap(cancel);
+        await t.pumpAndSettle();
+        expect(card, findsNothing);
+        expect(state.clearSessionCalls, 0);
+
+        await t.tap(clear);
+        await t.pumpAndSettle();
+        await t.tap(confirm);
+        await t.pumpAndSettle();
+        expect(state.clearSessionCalls, 1);
+        expect(state.lastClearCache, isTrue);
+        expect(find.byKey(cardKey), findsNothing);
+        expect(t.takeException(), isNull);
+      }
     },
   );
 }

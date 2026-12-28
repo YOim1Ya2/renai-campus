@@ -1,4 +1,4 @@
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:renai_campus/app.dart';
@@ -450,8 +450,15 @@ void main() {
       await state.calendarTick();
       await t.pumpAndSettle();
       expect(dots, findsNothing);
-      expect(find.text('教务登录已过期'), findsOneWidget);
-      await tap(t, find.text('稍后'));
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.text('教务登录已过期，当前可继续离线查看课表'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('portal-expired-banner')),
+        findsOneWidget,
+      );
+      await tap(t, find.byKey(const ValueKey('portal-expired-banner-close')));
+      expect(state.sessionExpired, isFalse);
+      expect(find.byKey(const ValueKey('portal-expired-banner')), findsNothing);
       expect(dots, findsOneWidget);
     },
   );

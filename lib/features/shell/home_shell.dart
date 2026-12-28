@@ -8,6 +8,7 @@ import '../../core/app_state.dart';
 import '../../core/exam_reminders.dart';
 import '../../core/ui/actions.dart';
 import '../../core/ui/fade_indexed_stack.dart';
+import '../../core/ui/portal_expired_banner.dart';
 import '../../core/ui/prism_liquid_dock.dart';
 import '../../core/ui/reduced_glass.dart';
 import '../campus/campus_screen.dart';
@@ -43,7 +44,6 @@ class _HomeShellState extends State<HomeShell> {
   Timer? _midnight;
   Timer? _onboardingTimer;
   late final AppLifecycleListener _lifecycle;
-  bool _expiryDialogOpen = false;
   bool _onboardingTriggered = false;
   late bool _hadSession;
 
@@ -104,43 +104,6 @@ class _HomeShellState extends State<HomeShell> {
     if (state.hasSession != _hadSession) {
       _hadSession = state.hasSession;
       WaterCodeSessionCache.instance.clearAndBumpGeneration();
-    }
-    if (state.sessionExpired && !_expiryDialogOpen && mounted) {
-      _expiryDialogOpen = true;
-      WidgetsBinding.instance.addPostFrameCallback((_) => _showExpiredDialog());
-    }
-  }
-
-  Future<void> _showExpiredDialog() async {
-    if (!mounted) {
-      _expiryDialogOpen = false;
-      return;
-    }
-    final retry = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (dialog) => AlertDialog(
-        icon: const Icon(Icons.lock_clock_outlined),
-        title: const Text('教务登录已过期'),
-        content: const Text('学校教务返回了登录页。本地缓存仍然保留，可稍后重试或现在重新登录。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialog, false),
-            child: const Text('稍后'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialog, true),
-            child: const Text('重新登录'),
-          ),
-        ],
-      ),
-    );
-    _expiryDialogOpen = false;
-    if (!mounted) return;
-    if (retry == true) {
-      await openPortalLogin(context, state);
-    } else {
-      state.acknowledgeExpiry();
     }
   }
 
@@ -241,17 +204,23 @@ class _HomeShellState extends State<HomeShell> {
         ),
       ),
     );
-    return _ReminderHost(
-      key: _reminder,
-      state: state,
-      onOpenExams: () => _openTodayDestination(TodayDestination.exams),
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          const Positioned.fill(child: WaterWarmupHost()),
-          shell,
-        ],
-      ),
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        _ReminderHost(
+          key: _reminder,
+          state: state,
+          onOpenExams: () => _openTodayDestination(TodayDestination.exams),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              const Positioned.fill(child: WaterWarmupHost()),
+              shell,
+            ],
+          ),
+        ),
+        Positioned.fill(child: PortalExpiredBannerHost(state: state)),
+      ],
     );
   }
 }
