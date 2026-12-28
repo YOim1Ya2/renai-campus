@@ -12,6 +12,94 @@ String _shortPeriodLabel(Course course) {
   return start == end ? '$start节' : '$start-$end节';
 }
 
+BorderSide _todayCardBorder(BuildContext context) {
+  final colors = Theme.of(context).colorScheme;
+  if (colors.brightness == Brightness.dark) {
+    return const BorderSide(color: Color(0x1AFFFFFF), width: 0.8);
+  }
+  if (isWarmToday(context)) {
+    return const BorderSide(color: WarmPaper.hairline, width: 0.5);
+  }
+  return BorderSide(
+    color: colors.outlineVariant.withValues(alpha: 0.60),
+    width: 0.5,
+  );
+}
+
+int? _finishedTodayCount(AppState state, DateTime now) {
+  final lessons = state.lessonsOn(now);
+  if (lessons == null || lessons.isEmpty) return null;
+  final items = _buildTodayTimelineItems(state, lessons, now);
+  return items.every((item) => item.status == _LessonStatus.ended)
+      ? lessons.length
+      : null;
+}
+
+class _TodayFinishedStatus extends StatelessWidget {
+  const _TodayFinishedStatus({required this.count});
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final dark = colors.brightness == Brightness.dark;
+    final warm = isWarmToday(context);
+    final accent = dark
+        ? const Color(0xFF4ADE80)
+        : (warm ? WarmPaper.lesson : colors.primary);
+    final textColor = warm ? WarmPaper.inkMuted : colors.onSurfaceVariant;
+    return Row(
+      key: const ValueKey('today-ended-line'),
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(CupertinoIcons.checkmark_circle_fill, size: 13, color: accent),
+        const SizedBox(width: 5),
+        Flexible(
+          child: Text(
+            '今日 $count 门课已结束',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.bodySmall?.copyWith(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w500,
+              height: 1.25,
+              color: textColor,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _GroupHeading extends StatelessWidget {
+  const _GroupHeading({super.key, required this.title});
+
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final warm = isWarmToday(context);
+    return Padding(
+      padding: const EdgeInsets.only(left: 4),
+      child: Text(
+        title,
+        style: theme.textTheme.labelMedium?.copyWith(
+          fontSize: 13,
+          fontWeight: FontWeight.w500,
+          height: 1.25,
+          color: warm ? WarmPaper.inkMuted : colors.onSurfaceVariant,
+        ),
+      ),
+    );
+  }
+}
+
 // ---------------------------------------------------------------------------
 // 1. Top Ace Dual Cards: Water Code & Express Pickup
 // ---------------------------------------------------------------------------
@@ -37,33 +125,19 @@ class _TopActionRow extends StatelessWidget {
       color: warm ? WarmPaper.ink : colors.onSurface,
       fontSize: 15,
       fontWeight: FontWeight.w600,
+      height: 1.15,
     );
-
-    final surfaceColor = warm
-        ? const Color(0xFFFAF8F3)
-        : colors.surfaceContainerLowest;
-    final borderSide = warm
-        ? const BorderSide(color: Color(0x12181816), width: 0.8)
-        : (dark
-              ? const BorderSide(color: Color(0x1AFFFFFF), width: 0.8)
-              : BorderSide.none);
-    final shadow = warm
-        ? const BoxShadow(
-            color: Color(0x08181816),
-            blurRadius: 8,
-            offset: Offset(0, 2),
-          )
-        : (dark
-              ? const BoxShadow(
+    final surfaceColor = colors.surfaceContainerLowest;
+    final borderSide = _todayCardBorder(context);
+    const sourceShadow = BoxShadow(
                   color: Colors.transparent,
                   blurRadius: 0,
                   offset: Offset.zero,
-                )
-              : BoxShadow(
-                  color: colors.shadow.withValues(alpha: 0.08),
-                  blurRadius: 8,
-                  offset: const Offset(0, 2),
-                ));
+    );
+    final waterTint = dark ? const Color(0xFFE9A587) : const Color(0xFF9E5535);
+    final expressTint = dark
+        ? const Color(0xFF95B8DE)
+        : const Color(0xFF435B73);
 
     return LayoutBuilder(
       builder: (context, bounds) {
@@ -75,10 +149,7 @@ class _TopActionRow extends StatelessWidget {
         Widget tileContent(
           String title,
           IconData icon,
-          int background,
-          int foreground,
-          int darkBackground,
-          int darkForeground, {
+          Color foreground, {
           GlobalKey? iconKey,
           GlobalKey? titleKey,
         }) {
@@ -89,63 +160,52 @@ class _TopActionRow extends StatelessWidget {
             locale: locale,
           )..layout();
           final textWidth = painter.width.ceilToDouble();
-          final available = width - 24 - textWidth;
           painter.dispose();
-          final compact = available < 38 + 11;
-          final iconColor = warm
-              ? Color(foreground)
-              : (dark ? Color(darkForeground) : colors.onPrimaryContainer);
-          final badge = SizedBox.square(
+          final compact = width - 24 - textWidth < 22 + 11;
+          final horizontalPadding = compact ? 8.0 : 12.0;
+          final iconGap = compact ? 6.0 : 11.0;
+          final available = width - horizontalPadding * 2 - textWidth;
+          final stack = available < 22 + iconGap + 2;
+          final iconBox = SizedBox.square(
             key: iconKey,
-            dimension: 38,
-            child: DecoratedBox(
-              decoration: ShapeDecoration(
-                color: warm
-                    ? Color(background)
-                    : (dark ? Color(darkBackground) : colors.primaryContainer),
-                // Strictly concentric with outer 22pt squircle at 12px padding (22 - 12 = 10).
-                shape: RoundedSuperellipseBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
-              ),
-              child: Icon(icon, size: 19, color: iconColor),
-            ),
+            dimension: 22,
+            child: Icon(icon, size: 20, color: foreground),
           );
-          final label = Text(title, key: titleKey, style: style);
-          final stack = width < 16 + 38 + 6 + 2 * textScaler.scale(15);
-          return Padding(
+          final label = Text(
+            title,
+            key: titleKey,
+            textAlign: stack ? TextAlign.center : TextAlign.left,
+            maxLines: stack ? 2 : 1,
+            overflow: stack ? TextOverflow.visible : TextOverflow.ellipsis,
+            style: style,
+          );
+          return ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48),
+            child: Padding(
             padding: EdgeInsets.symmetric(
-              vertical: 12,
-              horizontal: compact ? 8 : 12,
+                vertical: compact ? 6 : 8,
+                horizontal: horizontalPadding,
             ),
             child: stack
                 ? Column(
                     mainAxisAlignment: MainAxisAlignment.center,
-                    children: [badge, const SizedBox(height: 6), label],
+                      mainAxisSize: MainAxisSize.min,
+                      children: [iconBox, const SizedBox(height: 4), label],
                   )
                 : Row(
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
-                      badge,
-                      SizedBox(width: compact ? 6 : 11),
+                        iconBox,
+                        SizedBox(width: iconGap),
                       Expanded(
-                        child: available >= 16 + 6
-                            ? Align(
+                          child: Align(
                                 alignment: Alignment.centerLeft,
                                 child: label,
-                              )
-                            : Align(
-                                alignment: Alignment.centerLeft,
-                                widthFactor: 1,
-                                heightFactor: 1,
-                                child: SizedBox(
-                                  width: textWidth / 2 + 1,
-                                  child: label,
-                                ),
                               ),
                       ),
                     ],
                   ),
+            ),
           );
         }
 
@@ -155,21 +215,19 @@ class _TopActionRow extends StatelessWidget {
             key: water.sourceKey,
             child: TodayCard(
               compact: true,
+              radius: 24,
               tapKey: const ValueKey('today-water-code'),
               onTap: () => water.launch(
                 sourceTitleFontSize: 15.0,
-                sourceRadius: 22.0,
+                sourceRadius: 24.0,
                 sourceSurfaceColor: surfaceColor,
                 sourceBorderSide: borderSide,
-                sourceShadow: shadow,
+                sourceShadow: sourceShadow,
               ),
               child: tileContent(
                 '用水码',
-                Icons.water_drop_outlined,
-                0xFFF4E9E1,
-                0xFF9E5535,
-                0xFF33231D,
-                0xFFE9A587,
+                CupertinoIcons.drop,
+                waterTint,
                 iconKey: water.iconKey,
                 titleKey: water.titleKey,
               ),
@@ -178,7 +236,8 @@ class _TopActionRow extends StatelessWidget {
         );
 
         final expressTile = ExpressAction(
-          onOpen: onOpenExpress ?? (_) async => onOpen(TodayDestination.express),
+          onOpen:
+              onOpenExpress ?? (_) async => onOpen(TodayDestination.express),
           builder: (express) => Opacity(
             key: const ValueKey('today-express-opacity'),
             opacity: express.isMorphing ? 0.0 : 1.0,
@@ -186,22 +245,20 @@ class _TopActionRow extends StatelessWidget {
               key: express.sourceKey,
               child: TodayCard(
                 compact: true,
+                radius: 24,
                 tapKey: const ValueKey('today-express'),
                 haptic: false,
                 onTap: () => express.launch(
                   sourceTitleFontSize: 15.0,
-                  sourceRadius: 22.0,
+                  sourceRadius: 24.0,
                   sourceSurfaceColor: surfaceColor,
                   sourceBorderSide: borderSide,
-                  sourceShadow: shadow,
+                  sourceShadow: sourceShadow,
                 ),
                 child: tileContent(
                   '快递取件',
-                  Icons.inventory_2_outlined,
-                  0xFFE9EEF3,
-                  0xFF435B73,
-                  0xFF1E2733,
-                  0xFF95B8DE,
+                  CupertinoIcons.cube_box,
+                  expressTint,
                   iconKey: express.iconKey,
                   titleKey: express.titleKey,
                 ),
@@ -232,28 +289,27 @@ class _TopActionRow extends StatelessWidget {
 class _ExamBannerData {
   const _ExamBannerData({
     required this.title,
-    required this.badgeLabel,
-    required this.metaText,
+    required this.timeLabel,
+    required this.roomLabel,
+    required this.countdownDays,
   });
 
   final String title;
-  final String badgeLabel;
-  final String metaText;
+  final String timeLabel;
+  final String? roomLabel;
+  final int? countdownDays;
 }
 
 _ExamBannerData? _resolveExamBanner(AppState state, DateTime now) {
   ExamRecord? upcoming;
   DateTime? nearestStart;
   ExamRecord? pending;
-  var activeCount = 0;
 
   for (final exam in state.exams) {
     final start = examStart(exam.time);
     if (start == null) {
-      activeCount++;
       pending ??= exam;
     } else if (start.isAfter(now)) {
-      activeCount++;
       if (nearestStart == null || start.isBefore(nearestStart)) {
         nearestStart = start;
         upcoming = exam;
@@ -270,48 +326,31 @@ _ExamBannerData? _resolveExamBanner(AppState state, DateTime now) {
 
   if (upcoming != null && nearestStart != null) {
     final days = examDays(nearestStart, now);
-    final badgeLabel = switch (days) {
-      0 => '今天',
-      1 => '明天',
-      final int d => '$d 天后',
-    };
     final dateTime =
         '${_twoDigits(nearestStart.month)}-${_twoDigits(nearestStart.day)} '
         '${_twoDigits(nearestStart.hour)}:${_twoDigits(nearestStart.minute)}';
     final room = upcoming.room.trim();
-    final meta = [
-      dateTime,
-      if (room.isNotEmpty) room,
-      if (activeCount > 1) '共 $activeCount 场',
-    ].join(' · ');
     return _ExamBannerData(
       title: titleFor(upcoming),
-      badgeLabel: badgeLabel,
-      metaText: meta,
+      timeLabel: dateTime,
+      roomLabel: room.isEmpty ? null : room,
+      countdownDays: days,
     );
   }
 
   final record = pending!;
   final rawTime = record.time.trim();
   final room = record.room.trim();
-  final meta = [
-    if (rawTime.isNotEmpty) rawTime,
-    if (room.isNotEmpty) room,
-    if (rawTime.isEmpty && room.isEmpty) '时间待公布',
-    if (activeCount > 1) '共 $activeCount 场',
-  ].join(' · ');
   return _ExamBannerData(
     title: titleFor(record),
-    badgeLabel: '待公布',
-    metaText: meta,
+    timeLabel: rawTime.isNotEmpty ? rawTime : '时间待公布',
+    roomLabel: room.isEmpty ? null : room,
+    countdownDays: null,
   );
 }
 
 class _ExamBannerCard extends StatelessWidget {
-  const _ExamBannerCard({
-    required this.banner,
-    required this.onTap,
-  });
+  const _ExamBannerCard({required this.banner, required this.onTap});
 
   final _ExamBannerData banner;
   final VoidCallback onTap;
@@ -323,8 +362,135 @@ class _ExamBannerCard extends StatelessWidget {
     final dark = colors.brightness == Brightness.dark;
     final warm = isWarmToday(context);
     final ink = warm ? WarmPaper.ink : colors.onSurface;
-    final secondary = warm ? WarmPaper.inkSecondary : colors.onSurfaceVariant;
-    final amber = dark ? const Color(0xFFF59E0B) : WarmPaper.exam;
+    final muted = warm ? WarmPaper.inkMuted : colors.onSurfaceVariant;
+    final countdownDays = banner.countdownDays;
+    final urgent = countdownDays != null && countdownDays <= 3;
+    final countdownColor = urgent
+        ? (dark ? const Color(0xFFFDBA74) : WarmPaper.exam)
+        : ink;
+    final unitColor = urgent ? countdownColor : muted;
+
+    final Widget countdown;
+    if (countdownDays == null) {
+      countdown = Text(
+        '待公布',
+        maxLines: 1,
+        softWrap: false,
+        style: theme.textTheme.labelMedium?.copyWith(
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+          height: 1.2,
+          color: muted,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
+      );
+    } else if (countdownDays <= 1) {
+      countdown = Text(
+        countdownDays == 0 ? '今天' : '明天',
+        maxLines: 1,
+        softWrap: false,
+        style: theme.textTheme.titleMedium?.copyWith(
+          fontSize: 16,
+          fontWeight: FontWeight.w700,
+          height: 1.15,
+          color: countdownColor,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
+      );
+    } else {
+      countdown = Text.rich(
+        TextSpan(
+          children: [
+            TextSpan(
+              text: '$countdownDays',
+              style: theme.textTheme.titleLarge?.copyWith(
+                fontSize: 22,
+                fontWeight: FontWeight.w700,
+                height: 1.0,
+                color: countdownColor,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+            TextSpan(
+              text: ' 天后',
+              style: theme.textTheme.bodySmall?.copyWith(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w500,
+                height: 1.0,
+                color: unitColor,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ],
+        ),
+        maxLines: 1,
+        softWrap: false,
+      );
+    }
+
+    final metaStyle = theme.textTheme.bodySmall?.copyWith(
+      fontSize: 12.5,
+      fontWeight: FontWeight.w400,
+      height: 1.25,
+      color: muted,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    final roomLabel = banner.roomLabel;
+    final meta = LayoutBuilder(
+      builder: (context, constraints) {
+        final painter = TextPainter(
+          text: TextSpan(text: banner.timeLabel, style: metaStyle),
+          maxLines: 1,
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+          locale: Localizations.localeOf(context),
+        )..layout();
+        final naturalTimeWidth = painter.width.ceilToDouble();
+        painter.dispose();
+        final fixedWidth = 15.0 + (roomLabel == null ? 0.0 : 25.0);
+        final available = (constraints.maxWidth - fixedWidth)
+            .clamp(0.0, double.infinity)
+            .toDouble();
+        final roomReserve = roomLabel == null
+            ? 0.0
+            : (available * 0.32).clamp(0.0, 64.0).toDouble();
+        final maxTimeWidth = (available - roomReserve)
+            .clamp(0.0, double.infinity)
+            .toDouble();
+        final timeWidth = naturalTimeWidth < maxTimeWidth
+            ? naturalTimeWidth
+            : maxTimeWidth;
+        return Row(
+          children: [
+            Icon(CupertinoIcons.clock, size: 12, color: muted),
+            const SizedBox(width: 3),
+            SizedBox(
+              width: timeWidth,
+              child: Text(
+                banner.timeLabel,
+                maxLines: 1,
+                softWrap: false,
+                overflow: TextOverflow.ellipsis,
+                style: metaStyle,
+              ),
+            ),
+            if (roomLabel != null) ...[
+              const SizedBox(width: 10),
+              Icon(CupertinoIcons.location, size: 12, color: muted),
+              const SizedBox(width: 3),
+              Expanded(
+                child: Text(
+                  roomLabel,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: metaStyle,
+                ),
+              ),
+            ],
+          ],
+        );
+      },
+    );
 
     return PaperPressable(
       key: const ValueKey('today-exam-banner'),
@@ -333,99 +499,39 @@ class _ExamBannerCard extends StatelessWidget {
       onTap: onTap,
       child: WarmGroupedCard(
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-          child: IntrinsicHeight(
+          padding: const EdgeInsets.fromLTRB(16, 13, 10, 13),
             child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+            crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                Container(
-                  width: 3.5,
-                  decoration: BoxDecoration(
-                    color: amber,
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                ),
-                const SizedBox(width: 11),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Row(
-                              children: [
-                                Flexible(
-                                  child: Text(
+                    Text(
                                     banner.title,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: theme.textTheme.titleMedium
-                                        ?.copyWith(
+                      style: theme.textTheme.titleMedium?.copyWith(
                                           fontSize: 15.5,
                                           fontWeight: FontWeight.w600,
                                           height: 1.25,
                                           color: ink,
                                         ),
                                   ),
-                                ),
-                                const SizedBox(width: 8),
-                                DecoratedBox(
-                                  decoration: BoxDecoration(
-                                    color: amber.withValues(alpha: 0.12),
-                                    borderRadius: BorderRadius.circular(999),
-                                  ),
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 2.5,
-                                    ),
-                                    child: Text(
-                                      banner.badgeLabel,
-                                      style: theme.textTheme.labelMedium
-                                          ?.copyWith(
-                                            fontSize: 11.5,
-                                            fontWeight: FontWeight.w600,
-                                            height: 1.15,
-                                            color: amber,
-                                            fontFeatures: const [
-                                              FontFeature.tabularFigures(),
-                                            ],
-                                          ),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          const WarmChevron(),
-                        ],
-                      ),
-                      if (banner.metaText.isNotEmpty) ...[
                         const SizedBox(height: 4),
-                        Text(
-                          banner.metaText,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w400,
-                            height: 1.25,
-                            color: secondary,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
-                        ),
-                      ],
+                    meta,
                     ],
                   ),
                 ),
+              const SizedBox(width: 8),
+              countdown,
+              const SizedBox(width: 3),
+              const WarmChevron(),
               ],
             ),
           ),
         ),
-      ),
     );
   }
 }
@@ -552,9 +658,7 @@ List<_TimelineCourseItem> _buildStaticTimelineItems(
 Color _courseBarColor(Course course, {required bool dark}) {
   final matched = course.colorValue == null
       ? null
-      : coursePalette
-            .where((c) => c.stripe == course.colorValue)
-            .firstOrNull;
+      : coursePalette.where((c) => c.stripe == course.colorValue).firstOrNull;
   if (matched != null) {
     return Color(dark ? matched.darkStripe : matched.stripe);
   }
@@ -588,16 +692,6 @@ String _formatCourseWeeks(Course course) {
   return '第 ${ranges.join('、')} 周';
 }
 
-class _MorningAnchorSpec {
-  const _MorningAnchorSpec({
-    required this.label,
-    required this.isEarlyEight,
-  });
-
-  final String label;
-  final bool isEarlyEight;
-}
-
 class _TodayScheduleCard extends StatelessWidget {
   const _TodayScheduleCard({
     required this.state,
@@ -609,158 +703,98 @@ class _TodayScheduleCard extends StatelessWidget {
   final DateTime now;
   final VoidCallback onOpenTimetable;
 
-  static const _weekdayChars = ['一', '二', '三', '四', '五', '六', '日'];
-
-  Widget _buildHeader(
+  Widget _buildGroupHeader(
     BuildContext context, {
     required String heading,
-    required _MorningAnchorSpec? morningAnchor,
-    required String? trailingFull,
-    required String? trailingShort,
-    required Color ink,
+    required int? count,
+    required bool showEarlyEight,
     required Color muted,
     required bool dark,
   }) {
     final theme = Theme.of(context);
-    final headingStyle = theme.textTheme.titleMedium!.copyWith(
-      fontSize: 16,
-      fontWeight: FontWeight.w700,
-      height: 1.2,
-      color: ink,
-    );
-    final trailingStyle = theme.textTheme.bodySmall!.copyWith(
-      fontSize: 11.5,
+    final labelStyle = theme.textTheme.labelMedium!.copyWith(
+      fontSize: 13,
       fontWeight: FontWeight.w500,
-      height: 1.2,
+      height: 1.25,
       color: muted,
-      fontFeatures: const [FontFeature.tabularFigures()],
     );
-    final pillStyle = theme.textTheme.labelSmall!.copyWith(
-      fontSize: 11,
-      fontWeight: FontWeight.w600,
-      height: 1.15,
-      fontFeatures: const [FontFeature.tabularFigures()],
-    );
-
-    Widget? buildAnchorPill() {
-      if (morningAnchor == null) return null;
-      final Color fg;
-      final Color bg;
-      if (morningAnchor.isEarlyEight) {
-        fg = dark ? const Color(0xFFF59E0B) : WarmPaper.exam;
-        bg = fg.withValues(alpha: dark ? 0.15 : 0.11);
-      } else {
-        fg = dark ? const Color(0xFF4ADE80) : WarmPaper.lesson;
-        bg = fg.withValues(alpha: dark ? 0.12 : 0.09);
-      }
-      return DecoratedBox(
-        decoration: BoxDecoration(
-          color: bg,
-          borderRadius: BorderRadius.circular(999),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 7.5, vertical: 2.5),
-          child: Text(
-            morningAnchor.label,
-            maxLines: 1,
-            softWrap: false,
-            style: pillStyle.copyWith(color: fg),
+    final earlyColor = dark ? const Color(0xFFFDBA74) : WarmPaper.exam;
+    final button = Tooltip(
+      message: '周课表',
+      child: Semantics(
+        button: true,
+        label: '周课表',
+        excludeSemantics: true,
+        child: PaperPressable(
+          key: const ValueKey('today-view-timetable'),
+          weight: PressWeight.light,
+          haptic: false,
+          borderRadius: BorderRadius.circular(22),
+          onTap: () {
+            PaperHaptics.tap();
+            onOpenTimetable();
+          },
+          child: SizedBox(
+            width: 44,
+            height: 44,
+            child: Center(
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(CupertinoIcons.calendar, size: 15, color: muted),
+                  const SizedBox(width: 1),
+                  const WarmChevron(size: 13),
+                ],
+              ),
+            ),
           ),
         ),
-      );
-    }
-
-    final anchorPill = buildAnchorPill();
-
-    return LayoutBuilder(
-      builder: (context, bounds) {
-        final textScaler = MediaQuery.textScalerOf(context);
-        final textDirection = Directionality.of(context);
-        final locale = Localizations.localeOf(context);
-
-        double measure(String text, TextStyle style) {
-          final painter = TextPainter(
-            text: TextSpan(text: text, style: style),
-            maxLines: 1,
-            textDirection: textDirection,
-            textScaler: textScaler,
-            locale: locale,
-          )..layout();
-          final width = painter.width.ceilToDouble();
-          painter.dispose();
-          return width;
-        }
-
-        final headingWidth = measure(heading, headingStyle);
-        final pillWidth = morningAnchor == null
-            ? 0.0
-            : measure(morningAnchor.label, pillStyle) + 16.0;
-        final leftWidth =
-            headingWidth + (morningAnchor == null ? 0.0 : 8.0 + pillWidth);
-
-        String? resolvedTrailing = trailingFull;
-        var trailingWidth = trailingFull == null
-            ? 0.0
-            : measure(trailingFull, trailingStyle);
-        if (trailingFull != null &&
-            trailingShort != null &&
-            leftWidth + 8.0 + trailingWidth > bounds.maxWidth) {
-          resolvedTrailing = trailingShort;
-          trailingWidth = measure(trailingShort, trailingStyle);
-        }
-
-        final fitsSingleRow =
-            resolvedTrailing == null ||
-            leftWidth + 8.0 + trailingWidth <= bounds.maxWidth;
-
-        if (fitsSingleRow) {
-          return Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Text(heading, style: headingStyle),
-              if (anchorPill != null) ...[
-                const SizedBox(width: 8),
-                anchorPill,
-              ],
-              if (resolvedTrailing != null) ...[
-                const SizedBox(width: 8),
-                Expanded(
+      ),
+    );
+    return Row(
+      children: [
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.only(left: 4),
+            child: Row(
+              children: [
+                Flexible(
                   child: Text(
-                    resolvedTrailing,
-                    textAlign: TextAlign.end,
+                    heading,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: trailingStyle,
+                    style: labelStyle,
                   ),
                 ),
-              ],
-            ],
-          );
-        }
-
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Wrap(
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 8,
-              runSpacing: 4,
-              children: [
-                Text(heading, style: headingStyle),
-                ?anchorPill,
+                if (showEarlyEight) ...[
+                  const SizedBox(width: 8),
+                  Icon(CupertinoIcons.alarm, size: 12, color: earlyColor),
+                  const SizedBox(width: 3),
+                  Text(
+                    '08:00',
+                    maxLines: 1,
+                    style: labelStyle.copyWith(
+                      color: earlyColor,
+                      fontWeight: FontWeight.w600,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ] else if (count != null) ...[
+                  const SizedBox(width: 4),
+                  Text(
+                    '· $count 门',
+                    maxLines: 1,
+                    style: labelStyle.copyWith(
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ],
               ],
             ),
-            const SizedBox(height: 4),
-            Text(
-              resolvedTrailing,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: trailingStyle,
-            ),
-          ],
-        );
-      },
+          ),
+        ),
+        button,
+      ],
     );
   }
 
@@ -774,7 +808,7 @@ class _TodayScheduleCard extends StatelessWidget {
     final secondary = warm ? WarmPaper.inkSecondary : colors.onSurfaceVariant;
     final muted = warm ? WarmPaper.inkMuted : colors.onSurfaceVariant;
     final accentGreen = dark ? const Color(0xFF4ADE80) : WarmPaper.lesson;
-    final highlightBg = accentGreen.withValues(alpha: dark ? 0.11 : 0.08);
+    final highlightBg = accentGreen.withValues(alpha: dark ? 0.11 : 0.06);
     final dividerColor = dark
         ? Colors.white.withValues(alpha: 0.08)
         : (warm
@@ -797,44 +831,19 @@ class _TodayScheduleCard extends StatelessWidget {
         : _buildStaticTimelineItems(state, tomorrowLessons);
 
     final String heading;
-    _MorningAnchorSpec? morningAnchor;
-    String? trailingFull;
-    String? trailingShort;
+    int? groupCount;
+    var showEarlyEight = false;
 
     if (todayLessons == null) {
       heading = '今日课程';
     } else if (showTodayTimeline) {
       heading = '今日课程';
-      final total = todayItems.length;
-      trailingFull = '剩余 $remainingCount / 共 $total 门';
+      groupCount = todayItems.length;
     } else {
-      heading = '明日课程预告';
-      final weekdayLabel = _weekdayChars[tomorrow.weekday - 1];
-      final currentWeek = state.weekFor(now);
-      final tomorrowWeek = state.weekFor(tomorrow);
-      final crossesWeek = tomorrowWeek != currentWeek;
-
-      if (tomorrowItems.isEmpty) {
-        trailingFull = '周$weekdayLabel · 无课';
-      } else {
-        final first = tomorrowItems.first;
-        final firstStart = first.startTime;
-        final isEarlyEight =
-            first.course.startSection == 1 || firstStart == '08:00';
-        morningAnchor = _MorningAnchorSpec(
-          label: isEarlyEight
-              ? '明早 ${firstStart ?? '08:00'}'
-              : (firstStart != null ? '无早八 · $firstStart' : '无早八'),
-          isEarlyEight: isEarlyEight,
-        );
-        final count = tomorrowItems.length;
-        if (crossesWeek) {
-          trailingFull = '下周$weekdayLabel · 第$tomorrowWeek周 · $count 门';
-          trailingShort = '下周$weekdayLabel · $count 门';
-        } else {
-          trailingFull = '周$weekdayLabel · 共 $count 门';
-        }
-      }
+      heading = '明日课程 · 周${_weekdayChars[tomorrow.weekday - 1]}';
+      // 明日预告只保留分组标题与早八提示，不再重复显示门数。
+      showEarlyEight = tomorrowItems.isNotEmpty &&
+          tomorrowItems.first.startTime == '08:00';
     }
 
     Widget buildCourseList(List<_TimelineCourseItem> items) {
@@ -875,28 +884,10 @@ class _TodayScheduleCard extends StatelessWidget {
       );
     }
 
-    return WarmGroupedCard(
-      key: const ValueKey('today-courses-card'),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-            child: _buildHeader(
-              context,
-              heading: heading,
-              morningAnchor: morningAnchor,
-              trailingFull: trailingFull,
-              trailingShort: trailingShort,
-              ink: ink,
-              muted: muted,
-              dark: dark,
-            ),
-          ),
-          if (todayLessons == null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+    final Widget cardContent;
+    if (todayLessons == null) {
+      cardContent = Padding(
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
               child: Text(
                 '暂未同步课表，下拉刷新获取本学期安排',
                 style: theme.textTheme.bodyMedium?.copyWith(
@@ -906,61 +897,14 @@ class _TodayScheduleCard extends StatelessWidget {
                   color: secondary,
                 ),
               ),
-            )
-          else if (showTodayTimeline) ...[
-            buildCourseList(todayItems),
-            const SizedBox(height: 8),
-          ] else ...[
-            if (todayLessons.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 2, 16, 8),
-                child: DecoratedBox(
-                  decoration: ShapeDecoration(
-                    color: dark
-                        ? const Color(0xFF171716)
-                        : const Color(0xFFF3F0E8),
-                    shape: RoundedSuperellipseBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 8,
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.check_circle_outline_rounded,
-                          size: 15,
-                          color: secondary,
-                        ),
-                        const SizedBox(width: 7),
-                        Expanded(
-                          child: Text(
-                            '今日 ${todayLessons.length} 门课已全部结束',
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w500,
-                              color: secondary,
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            if (tomorrowItems.isEmpty)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+      );
+    } else if (showTodayTimeline) {
+      cardContent = buildCourseList(todayItems);
+    } else if (tomorrowItems.isEmpty) {
+      cardContent = Padding(
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
                 child: Text(
-                  todayLessons.isNotEmpty
-                      ? '明日暂无课程安排'
-                      : '今日与明日暂无课程安排',
+          todayLessons.isNotEmpty ? '明日暂无课程安排' : '今日与明日暂无课程安排',
                   style: theme.textTheme.bodyMedium?.copyWith(
                     fontSize: 13.5,
                     fontWeight: FontWeight.w400,
@@ -968,45 +912,32 @@ class _TodayScheduleCard extends StatelessWidget {
                     color: secondary,
                   ),
                 ),
-              )
-            else ...[
-              buildCourseList(tomorrowItems),
-              const SizedBox(height: 8),
-            ],
-          ],
-          const WarmCardDivider(indent: 16, endIndent: 16),
-          PaperPressable(
-            key: const ValueKey('today-view-timetable'),
-            weight: PressWeight.light,
-            haptic: false,
-            borderRadius: const BorderRadius.vertical(
-              bottom: Radius.circular(22),
-            ),
-            onTap: () {
-              PaperHaptics.tap();
-              onOpenTimetable();
-            },
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
+      );
+    } else {
+      cardContent = buildCourseList(tomorrowItems);
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
-                    '查看完整周课表',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w500,
-                      color: muted,
-                    ),
-                  ),
-                  const SizedBox(width: 3),
-                  const WarmChevron(),
-                ],
+        _buildGroupHeader(
+          context,
+          heading: heading,
+          count: groupCount,
+          showEarlyEight: showEarlyEight,
+          muted: muted,
+          dark: dark,
               ),
+        const SizedBox(height: 8),
+        WarmGroupedCard(
+          key: const ValueKey('today-courses-card'),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: cardContent,
             ),
           ),
         ],
-      ),
     );
   }
 }
@@ -1063,9 +994,7 @@ class _MorphableCourseRowState extends State<_MorphableCourseRow> {
 
     final course = widget.item.course;
     final colors = Theme.of(context).colorScheme;
-    final cardSurface = widget.warm
-        ? const Color(0xFFFCFBF8)
-        : colors.surfaceContainerLowest;
+    final cardSurface = colors.surfaceContainerLowest;
     final sourceSurface = widget.item.isHighlighted
         ? Color.alphaBlend(widget.highlightBg, cardSurface)
         : cardSurface;
@@ -1080,7 +1009,7 @@ class _MorphableCourseRowState extends State<_MorphableCourseRow> {
             sourceRect: sourceRect,
             sourceIconRect: sourceIconRect,
             sourceTitleRect: sourceTitleRect,
-            sourceTitleFontSize: 14.5,
+            sourceTitleFontSize: 15.0,
             sourceRadius: 14.0,
             sourceSurfaceColor: sourceSurface,
             sourceBorderSide: const BorderSide(
@@ -1130,7 +1059,7 @@ class _MorphableCourseRowState extends State<_MorphableCourseRow> {
         titleStyle: headerTitleStyle,
         sourceIconDimensions: const Size(3.0, 35.0),
         targetIconDimensions: const Size(4.0, 24.0),
-        defaultSourceTitleFontSize: 14.5,
+        defaultSourceTitleFontSize: 15.0,
         titleMaxLines: 2,
       ),
       estimatedHeight: course.note.trim().isNotEmpty ? 296.0 : 256.0,
@@ -1156,15 +1085,13 @@ class _MorphableCourseRowState extends State<_MorphableCourseRow> {
     final theme = Theme.of(context);
     final item = widget.item;
     final course = item.course;
-    final barColor = item.isHighlighted
-        ? widget.accentGreen
-        : _courseBarColor(course, dark: widget.dark);
+    final barColor = _courseBarColor(course, dark: widget.dark);
     final room = course.room.trim();
     final teacher = course.teacher.trim();
     final hasValidTime = item.startTime != null && item.endTime != null;
     final metaParts = <String>[
-      if (hasValidTime && item.periodShort.isNotEmpty) item.periodShort,
       if (room.isNotEmpty) room,
+      if (item.periodShort.isNotEmpty) item.periodShort,
       if (teacher.isNotEmpty) teacher,
     ];
     final meta = metaParts.join(' · ');
@@ -1267,7 +1194,7 @@ class _MorphableCourseRowState extends State<_MorphableCourseRow> {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.titleSmall?.copyWith(
-                    fontSize: 14.5,
+                    fontSize: 15,
                     fontWeight: FontWeight.w600,
                     height: 1.25,
                     color: widget.ink,
@@ -1278,7 +1205,7 @@ class _MorphableCourseRowState extends State<_MorphableCourseRow> {
                 const SizedBox(width: 7),
                 DecoratedBox(
                   decoration: BoxDecoration(
-                    color: widget.accentGreen.withValues(alpha: 0.14),
+                    color: widget.accentGreen.withValues(alpha: 0.10),
                     borderRadius: BorderRadius.circular(999),
                   ),
                   child: Padding(
@@ -1303,17 +1230,31 @@ class _MorphableCourseRowState extends State<_MorphableCourseRow> {
           ),
           if (meta.isNotEmpty) ...[
             const SizedBox(height: 3.5),
-            Text(
+            Row(
+              children: [
+                if (room.isNotEmpty) ...[
+                  Icon(
+                    CupertinoIcons.location,
+                    size: 11.5,
+                    color: widget.muted,
+                  ),
+                  const SizedBox(width: 2.5),
+                ],
+                Expanded(
+                  child: Text(
               meta,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: theme.textTheme.bodySmall?.copyWith(
-                fontSize: 12,
+                      fontSize: 12.5,
                 fontWeight: FontWeight.w400,
                 height: 1.25,
-                color: widget.secondary,
+                      color: widget.muted,
                 fontFeatures: const [FontFeature.tabularFigures()],
               ),
+            ),
+                ),
+              ],
             ),
           ],
         ],

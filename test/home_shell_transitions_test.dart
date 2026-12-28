@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:renai_campus/app.dart';
@@ -109,23 +110,18 @@ void main() {
       Finder tab(String label) =>
           find.descendant(of: dock, matching: find.text(label));
       final items = t.widget<PrismLiquidDock>(dock).items;
-      expect(items.map((item) => item.label), [
-        '今日',
-        '课表',
-        '校园',
-        '设置',
-      ]);
+      expect(items.map((item) => item.label), ['今日', '课表', '校园', '设置']);
       expect(items.map((item) => item.icon), [
-        Icons.wb_sunny_outlined,
-        Icons.calendar_month_outlined,
-        Icons.account_balance_outlined,
-        Icons.settings_outlined,
+        CupertinoIcons.sun_max,
+        CupertinoIcons.calendar,
+        CupertinoIcons.compass,
+        CupertinoIcons.gear_alt,
       ]);
       expect(items.map((item) => item.activeIcon), [
-        Icons.wb_sunny_rounded,
-        Icons.calendar_month_rounded,
-        Icons.account_balance_rounded,
-        Icons.settings_rounded,
+        CupertinoIcons.sun_max_fill,
+        CupertinoIcons.calendar_today,
+        CupertinoIcons.compass_fill,
+        CupertinoIcons.gear_alt_fill,
       ]);
       await t.tap(tab('设置'));
       await t.pumpAndSettle();

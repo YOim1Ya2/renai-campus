@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 
 import '../../core/app_state.dart';
@@ -26,6 +27,9 @@ import 'water_code_action.dart';
 import 'week_grid_layout.dart';
 
 part 'today_dashboard_widgets.dart';
+
+const _weekdayShort = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+const _weekdayChars = ['一', '二', '三', '四', '五', '六', '日'];
 
 enum TodayDestination { timetable, grades, exams, express }
 
@@ -155,13 +159,13 @@ class _TodayScreenState extends State<TodayScreen> {
     final now = state.now();
     final schedule = state.schedule;
     final week = state.weekFor(now);
-    final weekLabel = state.inTerm(week) ? '第 $week 周' : '非教学周';
-    const weekdays = ['星期一', '星期二', '星期三', '星期四', '星期五', '星期六', '星期日'];
-    final date = '${now.month}月${now.day}日 ${weekdays[now.weekday - 1]}';
+    final weekLabel = state.inTerm(week) ? '第$week周' : '非教学周';
+    final date = '${now.month}月${now.day}日 ${_weekdayShort[now.weekday - 1]}';
     final colors = Theme.of(context).colorScheme;
 
     final mediaPadding = MediaQuery.paddingOf(context);
     final examBanner = _resolveExamBanner(state, now);
+    final finishedTodayCount = _finishedTodayCount(state, now);
 
     final page = WarmScrollEdgeFade(
       topKey: const ValueKey('today-top-fade'),
@@ -191,12 +195,15 @@ class _TodayScreenState extends State<TodayScreen> {
                     title: '今日',
                     alignRefreshToTitle: true,
                     subtitle: schedule == null ? date : '$date · $weekLabel',
+                    subtitleAccessory: finishedTodayCount == null
+                        ? null
+                        : _TodayFinishedStatus(count: finishedTodayCount),
                     state: state,
                     refresh: _refreshToday,
                     refreshSuccess: '今日课表与考试已刷新',
                   ),
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 10, 20, 16),
+                    padding: const EdgeInsets.fromLTRB(20, 6, 20, 16),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
@@ -209,15 +216,22 @@ class _TodayScreenState extends State<TodayScreen> {
                           ),
                         ),
                         if (examBanner != null) ...[
-                          const SizedBox(height: 12),
+                          const SizedBox(height: 22),
+                          const _GroupHeading(
+                            key: ValueKey('today-exam-group-heading'),
+                            title: '近期考试',
+                          ),
+                          const SizedBox(height: 8),
                           _ExamBannerCard(
                             banner: examBanner,
                             onTap:
                                 widget.onRecentExams ??
                                 () => widget.onOpen(TodayDestination.exams),
                           ),
+                          const SizedBox(height: 20),
+                        ] else ...[
+                          const SizedBox(height: 22),
                         ],
-                        const SizedBox(height: 12),
                         _TodayScheduleCard(
                           state: state,
                           now: now,
@@ -260,6 +274,8 @@ class _TodayScreenState extends State<TodayScreen> {
       ),
     );
     // The shared tab stack paints a warm background for every palette.
-    return isWarmToday(context) ? page : ColoredBox(color: colors.surface, child: page);
+    return isWarmToday(context)
+        ? page
+        : ColoredBox(color: colors.surface, child: page);
   }
 }

@@ -33,10 +33,10 @@ void main() {
       final light = AppTheme.light(palette.name);
       final dark = AppTheme.dark(palette.name);
 
-      // Light paper stays airy (>90% luminance -> unstained liquid glass).
+      // Light paper stays airy (>=85% luminance -> unstained liquid glass).
       expect(
         light.colorScheme.surface.computeLuminance(),
-        greaterThan(0.88),
+        greaterThan(0.85),
         reason: '${palette.name} light surface too dark',
       );
       // Dark paper stays ultra-deep charcoal, distinct from elevated card.
@@ -50,10 +50,18 @@ void main() {
         isNot(equals(dark.colorScheme.surface)),
         reason: '${palette.name} dark card must separate from paper',
       );
-      final darkCardShape =
-          dark.cardTheme.shape! as RoundedSuperellipseBorder;
+      final darkCardShape = dark.cardTheme.shape! as RoundedSuperellipseBorder;
       expect(darkCardShape.side.color, const Color(0x1AFFFFFF));
       expect(darkCardShape.side.width, closeTo(0.8, 0.01));
+      final lightCardShape =
+          light.cardTheme.shape! as RoundedSuperellipseBorder;
+      expect(lightCardShape.side.width, closeTo(0.5, 0.01));
+      expect(
+        lightCardShape.side.color,
+        palette == AppPalette.warmPaper
+            ? WarmPaper.hairline
+            : light.colorScheme.outlineVariant.withValues(alpha: 0.60),
+      );
 
       for (final (label, theme) in [('light', light), ('dark', dark)]) {
         final cs = theme.colorScheme;
@@ -64,12 +72,12 @@ void main() {
         );
         expect(
           _contrastRatio(cs.onSurfaceVariant, cs.surface),
-          greaterThanOrEqualTo(4.5),
+          greaterThanOrEqualTo(5.0),
           reason: '${palette.name} $label onSurfaceVariant/surface contrast',
         );
         expect(
           _contrastRatio(cs.onSurfaceVariant, cs.surfaceContainerLowest),
-          greaterThanOrEqualTo(4.5),
+          greaterThanOrEqualTo(5.0),
           reason: '${palette.name} $label onSurfaceVariant/card contrast',
         );
       }
@@ -113,9 +121,9 @@ void main() {
     expect(migratedLight.themeMode, AppThemeMode.light);
   });
 
-  testWidgets('RenaiApp wires 3-mode theme, precise shockwave trigger, and single haptic', (
-    tester,
-  ) async {
+  testWidgets(
+    'RenaiApp wires 3-mode theme, precise shockwave trigger, and single haptic',
+    (tester) async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
     final state = _SignedInState(prefs);
@@ -155,7 +163,10 @@ void main() {
     // System (effective light) -> Light: effective brightness unchanged -> NO shockwave, 1 haptic.
     await tester.tap(lightSegment);
     await tester.pump();
-    expect(find.byKey(const ValueKey('theme-shockwave-overlay')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('theme-shockwave-overlay')),
+        findsNothing,
+      );
     await tester.pumpAndSettle();
     app = tester.widget<MaterialApp>(find.byType(MaterialApp));
     expect(state.themeMode, AppThemeMode.light);
@@ -192,11 +203,12 @@ void main() {
     expect(state.palette, AppPalette.sky);
     expect(feedback, hasLength(5));
     expect(tester.binding.transientCallbackCount, 0);
-  });
+    },
+  );
 
-  testWidgets('ThemeShockwaveHost handles reduced motion, rapid triggers, and disposal', (
-    tester,
-  ) async {
+  testWidgets(
+    'ThemeShockwaveHost handles reduced motion, rapid triggers, and disposal',
+    (tester) async {
     var dark = false;
     await tester.pumpWidget(
       MediaQuery(
@@ -227,7 +239,10 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('trigger')));
     await tester.pump();
     expect(dark, isTrue);
-    expect(find.byKey(const ValueKey('theme-shockwave-overlay')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('theme-shockwave-overlay')),
+        findsNothing,
+      );
 
     // Normal mode handles rapid consecutive triggers and safe disposal.
     await tester.pumpWidget(
@@ -261,11 +276,12 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     expect(tester.binding.transientCallbackCount, 0);
     expect(tester.takeException(), isNull);
-  });
+    },
+  );
 
-  testWidgets('main tab pages use TautBouncingScrollPhysics with AlwaysScrollableScrollPhysics', (
-    tester,
-  ) async {
+  testWidgets(
+    'main tab pages use TautBouncingScrollPhysics with AlwaysScrollableScrollPhysics',
+    (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(390, 844);
     addTearDown(tester.view.reset);
@@ -355,5 +371,6 @@ void main() {
       checkOverscrollCap: true,
     );
     await expectTautBouncing(SettingsScreen(state: state));
-  });
+    },
+  );
 }

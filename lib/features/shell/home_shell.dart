@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show ImageFilter, lerpDouble;
 
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 
 import '../../core/app_state.dart';
@@ -135,10 +136,7 @@ class _HomeShellState extends State<HomeShell> {
   Widget build(BuildContext context) {
     final pages = [
       TimetableScreen(state: state),
-      CampusScreen(
-        state: state,
-        onOpenTimetable: () => _selectTab(1),
-      ),
+      CampusScreen(state: state, onOpenTimetable: () => _selectTab(1)),
       SettingsScreen(state: state),
     ];
     final shell = _LockShellBottomInsets(
@@ -179,23 +177,23 @@ class _HomeShellState extends State<HomeShell> {
               brightness: Theme.of(context).brightness,
               items: const [
                 (
-                  icon: Icons.wb_sunny_outlined,
-                  activeIcon: Icons.wb_sunny_rounded,
+                  icon: CupertinoIcons.sun_max,
+                  activeIcon: CupertinoIcons.sun_max_fill,
                   label: '今日',
                 ),
                 (
-                  icon: Icons.calendar_month_outlined,
-                  activeIcon: Icons.calendar_month_rounded,
+                  icon: CupertinoIcons.calendar,
+                  activeIcon: CupertinoIcons.calendar_today,
                   label: '课表',
                 ),
                 (
-                  icon: Icons.account_balance_outlined,
-                  activeIcon: Icons.account_balance_rounded,
+                  icon: CupertinoIcons.compass,
+                  activeIcon: CupertinoIcons.compass_fill,
                   label: '校园',
                 ),
                 (
-                  icon: Icons.settings_outlined,
-                  activeIcon: Icons.settings_rounded,
+                  icon: CupertinoIcons.gear_alt,
+                  activeIcon: CupertinoIcons.gear_alt_fill,
                   label: '设置',
                 ),
               ],

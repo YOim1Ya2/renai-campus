@@ -30,7 +30,7 @@ void main() {
             onSync: () {},
             portal: const Focus(
               autofocus: true,
-              child: ColoredBox(key: portal, color: Color(0xFFF6F5F0)),
+              child: ColoredBox(key: portal, color: Color(0xFFF2F0EA)),
             ),
           ),
         ),
@@ -87,9 +87,9 @@ void main() {
     }
   });
 
-  testWidgets('original mode locks portal height across keyboard animation frames', (
-    tester,
-  ) async {
+  testWidgets(
+    'original mode locks portal height across keyboard animation frames',
+    (tester) async {
     await launch(tester, supported: false);
     final form = find.byKey(portal);
     final initialHeight = tester.getSize(form).height;
@@ -102,19 +102,21 @@ void main() {
         reason: 'WebView height must never resize at inset=$inset',
       );
     }
-  });
+    },
+  );
 
-  testWidgets('loading overlay uses DotMatrixLoader instead of Material spinner', (
-    tester,
-  ) async {
+  testWidgets(
+    'loading overlay uses DotMatrixLoader instead of Material spinner',
+    (tester) async {
     await launch(tester, loading: true);
     expect(find.byType(DotMatrixLoader), findsOneWidget);
     expect(find.byType(CircularProgressIndicator), findsNothing);
-  });
+    },
+  );
 
-  testWidgets('welcome screen shares mountain instance and transitions to login', (
-    tester,
-  ) async {
+  testWidgets(
+    'welcome screen shares mountain instance and transitions to login',
+    (tester) async {
     await launch(tester, showWelcome: true);
     expect(find.text('仁爱校园'), findsOneWidget);
     expect(find.text('课表 · 成绩 · 校园生活，一处轻览'), findsOneWidget);
@@ -135,7 +137,9 @@ void main() {
     expect(
       find.ancestor(
         of: formFinder,
-        matching: find.byWidgetPredicate((w) => w is Opacity && w.opacity == 0.0),
+          matching: find.byWidgetPredicate(
+            (w) => w is Opacity && w.opacity == 0.0,
+          ),
       ),
       findsNothing,
     );
@@ -159,7 +163,8 @@ void main() {
     expect(find.text('使用教务系统账号登录'), findsOneWidget);
     expect(find.byKey(const ValueKey('manual_login_sync')), findsOneWidget);
     expect(find.byKey(portal).hitTestable(), findsOneWidget);
-  });
+    },
+  );
 
   testWidgets('both modes retain a single interactive portal', (tester) async {
     await launch(tester);

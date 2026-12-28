@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 
 import '../../theme/palette.dart';
@@ -44,10 +45,7 @@ Color warmCardDividerColor(BuildContext context) {
 
 /// Continuous superellipse grouped card matching TodayCard and CampusScreen.
 class WarmGroupedCard extends StatelessWidget {
-  const WarmGroupedCard({
-    super.key,
-    required this.child,
-  });
+  const WarmGroupedCard({super.key, required this.child});
 
   final Widget child;
 
@@ -60,42 +58,7 @@ class WarmGroupedCard extends StatelessWidget {
   /// `DecoratedSliver` grouped cards that back lazy `SliverList.builder` rows.
   static ShapeDecoration backgroundDecoration(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final dark = colors.brightness == Brightness.dark;
-    final warm = isWarmToday(context);
-    return warm
-        ? const ShapeDecoration(
-            shape: _shape,
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [Color(0xFFFFFEFC), Color(0xFFFAF7F0)],
-            ),
-            shadows: [
-              BoxShadow(
-                color: Color(0x0B181816),
-                blurRadius: 14,
-                offset: Offset(0, 4),
-              ),
-              BoxShadow(
-                color: Color(0x06181816),
-                blurRadius: 2,
-                offset: Offset(0, 1),
-              ),
-            ],
-          )
-        : ShapeDecoration(
-            shape: _shape,
-            color: colors.surfaceContainerLowest,
-            shadows: dark
-                ? null
-                : [
-                    BoxShadow(
-                      color: colors.shadow.withValues(alpha: 0.08),
-                      blurRadius: 12,
-                      offset: const Offset(0, 3),
-                    ),
-                  ],
-          );
+    return ShapeDecoration(shape: _shape, color: colors.surfaceContainerLowest);
   }
 
   /// Shared foreground hairline border matching [WarmGroupedCard].
@@ -105,20 +68,17 @@ class WarmGroupedCard extends StatelessWidget {
     final warm = isWarmToday(context);
     final BorderSide side;
     if (warm) {
-      side = const BorderSide(color: WarmPaper.hairline, width: 0.9);
+      side = const BorderSide(color: WarmPaper.hairline, width: 0.5);
     } else if (dark) {
       side = const BorderSide(color: Color(0x1AFFFFFF), width: 0.8);
     } else {
       side = BorderSide(
-        color: colors.outlineVariant.withValues(alpha: 0.7),
-        width: 0.85,
+        color: colors.outlineVariant.withValues(alpha: 0.60),
+        width: 0.5,
       );
     }
     return ShapeDecoration(
-      shape: RoundedSuperellipseBorder(
-        borderRadius: _radius,
-        side: side,
-      ),
+      shape: RoundedSuperellipseBorder(borderRadius: _radius, side: side),
     );
   }
 
@@ -142,11 +102,7 @@ class WarmGroupedCard extends StatelessWidget {
 
 /// Hairline separator between rows inside a [WarmGroupedCard].
 class WarmCardDivider extends StatelessWidget {
-  const WarmCardDivider({
-    super.key,
-    this.indent = 68,
-    this.endIndent = 16,
-  });
+  const WarmCardDivider({super.key, this.indent = 68, this.endIndent = 16});
 
   final double indent;
   final double endIndent;
@@ -163,7 +119,9 @@ class WarmCardDivider extends StatelessWidget {
 
 /// Muted right-pointing navigation chevron aligned with CampusScreen.
 class WarmChevron extends StatelessWidget {
-  const WarmChevron({super.key});
+  const WarmChevron({super.key, this.size = 14});
+
+  final double size;
 
   @override
   Widget build(BuildContext context) {
@@ -171,13 +129,13 @@ class WarmChevron extends StatelessWidget {
     final dark = colors.brightness == Brightness.dark;
     final warm = isWarmToday(context);
     return Icon(
-      Icons.chevron_right_rounded,
-      size: 17,
+      CupertinoIcons.chevron_right,
+      size: size,
       color: dark
-          ? colors.onSurfaceVariant.withValues(alpha: 0.35)
+          ? colors.onSurfaceVariant.withValues(alpha: 0.50)
           : (warm
-                ? WarmPaper.inkMuted.withValues(alpha: 0.38)
-                : colors.onSurfaceVariant.withValues(alpha: 0.38)),
+                ? WarmPaper.inkMuted.withValues(alpha: 0.55)
+                : colors.onSurfaceVariant.withValues(alpha: 0.55)),
     );
   }
 }

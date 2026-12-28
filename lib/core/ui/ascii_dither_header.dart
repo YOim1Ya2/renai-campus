@@ -5,6 +5,8 @@ import 'dart:ui' as ui;
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
+import '../../theme/palette.dart';
+
 /// Decorative only. The parent supplies the available width and height.
 class AsciiDitherHeader extends StatefulWidget {
   const AsciiDitherHeader({super.key});
@@ -15,9 +17,9 @@ class AsciiDitherHeader extends StatefulWidget {
 
 const _period = 14;
 const _frames = _period * 15;
-const _defaultLightPaper = Color(0xFFF6F5F0);
+const _defaultLightPaper = WarmPaper.paper;
 const _defaultLightInk = Color(0xFF181816);
-const _defaultLightStone = Color(0xFF6E6C66);
+const _defaultLightStone = WarmPaper.inkMuted;
 const _defaultDarkPaper = Color(0xFF141413);
 const _defaultDarkInk = Color(0xFFEAE6DC);
 const _defaultDarkStone = Color(0xFF8F8A80);

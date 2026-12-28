@@ -191,7 +191,7 @@ abstract final class LoginPageStyle {
       object-fit: contain !important; vertical-align: middle; max-width: 100%;
       box-sizing: border-box !important; margin: 0 !important;
       padding: 3px 6px !important;
-      background: #F6F5F0 !important; border: 1px solid rgba(255, 255, 255, 0.24) !important;
+      background: #F2F0EA !important; border: 1px solid rgba(255, 255, 255, 0.24) !important;
       border-radius: 12px !important;
     }
     [data-ra-submit] {
@@ -280,7 +280,7 @@ abstract final class LoginPageStyle {
   sheet.id = 'renai-login-style';
   sheet.textContent = `
     html, body {
-      background: #F6F5F0 !important; overflow-x: hidden !important;
+      background: #F2F0EA !important; overflow-x: hidden !important;
       overscroll-behavior: contain; -webkit-text-size-adjust: 100%;
     }
     [data-ra-shell] {
@@ -291,7 +291,7 @@ abstract final class LoginPageStyle {
       height: auto !important; min-height: 0 !important; overflow: visible !important;
       box-sizing: border-box !important;
     }
-    html[data-ra-shell] { background: #F6F5F0 !important; }
+    html[data-ra-shell] { background: #F2F0EA !important; }
     form[data-ra-shell] {
       max-width: 568px !important; margin: 0 auto !important;
       padding: 12px 24px 20px !important; position: relative !important;
@@ -304,8 +304,8 @@ abstract final class LoginPageStyle {
     }
     input[data-ra-field] {
       width: 100% !important; min-width: 0 !important; height: 48px !important;
-      background: #FCFBF8 !important; border-radius: 12px !important;
-      border: 1px solid #E5E2D9 !important; box-sizing: border-box !important;
+      background: #FFFEFC !important; border-radius: 12px !important;
+      border: 1px solid #E0DDD4 !important; box-sizing: border-box !important;
       padding: 0 14px !important; text-indent: 0 !important;
       color: #181816 !important; caret-color: #181816 !important;
       -webkit-text-fill-color: currentColor !important;
@@ -321,7 +321,7 @@ abstract final class LoginPageStyle {
     input[data-ra-action] { padding-right: 46px !important; }
     [data-ra-tool] {
       position: absolute; z-index: 6; width: 44px; height: 44px;
-      border: none; padding: 0; background: transparent; color: #6E6C66;
+      border: none; padding: 0; background: transparent; color: #64615A;
       font-size: 14px; cursor: pointer;
     }
     [data-ra-tool=student] { font-size: 22px; }
@@ -342,7 +342,7 @@ abstract final class LoginPageStyle {
     [data-ra-tool][hidden], [data-ra-label][hidden] { display: none !important; }
     [data-ra-label] {
       position: absolute; z-index: 5; pointer-events: none; padding: 0 4px;
-      background: #FCFBF8; color: #6E6C66; font-size: 16px; line-height: 18px;
+      background: #FFFEFC; color: #64615A; font-size: 16px; line-height: 18px;
       transform-origin: left center; transform: translateY(-50%);
       transition: transform 220ms cubic-bezier(.33,1,.68,1), color 220ms;
     }
@@ -351,7 +351,7 @@ abstract final class LoginPageStyle {
     [data-ra-field=code]:is(:focus,:not(:placeholder-shown)) ~ [data-ra-label=code] {
       transform: translateY(calc(-50% - 24px)) scale(.78);
       color: #181816; font-weight: 500;
-      background: linear-gradient(#F6F5F0 50%, #FCFBF8 50%);
+      background: linear-gradient(#F2F0EA 50%, #FFFEFC 50%);
     }
     :where([data-ra-pair]:not([hidden])) { display: flex; }
     [data-ra-pair] { align-items: center !important; gap: 10px; }
@@ -368,14 +368,14 @@ abstract final class LoginPageStyle {
       position: static !important; height: 48px !important; width: auto !important;
       object-fit: contain !important; vertical-align: middle; max-width: 100%;
       box-sizing: border-box !important; margin: 0 !important;
-      background: #FCFBF8; border: 1px solid #E5E2D9 !important; border-radius: 12px !important;
+      background: #FFFEFC; border: 1px solid #E0DDD4 !important; border-radius: 12px !important;
     }
     [data-ra-submit] {
-      background: #181816 !important; color: #FCFBF8 !important; width: 100% !important;
+      background: #181816 !important; color: #FFFEFC !important; width: 100% !important;
       height: 48px !important; border-radius: 12px !important; border: none !important;
       box-shadow: none !important; padding: 0 !important; font-size: 16px !important;
     }
-    [data-ra-submit]:disabled { background: #EAE8E1 !important; color: #6E6C66 !important; }
+    [data-ra-submit]:disabled { background: #E9E6DE !important; color: #64615A !important; }
     button[data-ra-submit][aria-busy=true] {
       position: relative;
       color: transparent !important;
@@ -384,7 +384,7 @@ abstract final class LoginPageStyle {
     button[data-ra-submit][aria-busy=true]::after {
       content: ''; position: absolute; inset: 0; margin: auto;
       width: 18px; height: 18px; border-radius: 50%;
-      border: 2px solid #FCFBF8; border-right-color: transparent;
+      border: 2px solid #FFFEFC; border-right-color: transparent;
       animation: ra-spin .8s linear infinite;
     }
     @keyframes ra-spin { to { transform: rotate(360deg); } }

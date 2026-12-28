@@ -68,7 +68,9 @@ Future<void> _openUnifiedWaterCard(
   required bool initialHasUrl,
   WarmMorphSource? origin,
 }) {
-  final initialMode = initialHasUrl ? _WaterCardMode.code : _WaterCardMode.setup;
+  final initialMode = initialHasUrl
+      ? _WaterCardMode.code
+      : _WaterCardMode.setup;
   final cache = WaterCodeSessionCache.instance;
   // Mount the out-of-clip AndroidView on frame 0 only when a sync is actually
   // needed now (cold open or stale SWR). Skip mounting when reusing a hot (<15s)
@@ -92,8 +94,8 @@ Future<void> _openUnifiedWaterCard(
       iconBuilder: _waterDropBadge,
       title: '用水码',
       titleStyle: _waterHeaderTitleStyle(context),
-      sourceIconSize: 38.0,
-      targetIconSize: 30.0,
+      sourceIconDimensions: const Size(22, 22),
+      targetIconDimensions: const Size(24, 24),
       defaultSourceTitleFontSize: 15.0,
     ),
     estimatedHeight: initialHasUrl ? 378.0 : 340.0,
@@ -171,9 +173,7 @@ class _WaterUnifiedOverlay extends StatelessWidget {
                 .toDouble();
             final menuBg = reducedGlass
                 ? (wc.dark ? const Color(0xF5222220) : const Color(0xF8FCFBF8))
-                : (wc.dark
-                      ? const Color(0xF2242422)
-                      : const Color(0xF5FAF8F2));
+                : (wc.dark ? const Color(0xF2242422) : const Color(0xF5FAF8F2));
             final menuBorder = wc.dark
                 ? const Color(0x24FFFFFF)
                 : const Color(0x1A181816);
@@ -653,9 +653,7 @@ class _WaterCodeUnifiedCardState extends State<WaterCodeUnifiedCard>
         if (!mounted) return;
         _notify(
           opened
-              ? (status.accessibilityEnabled
-                    ? '无障碍服务未连接，请重新开启'
-                    : '请开启无障碍服务后返回')
+              ? (status.accessibilityEnabled ? '无障碍服务未连接，请重新开启' : '请开启无障碍服务后返回')
               : '无法打开系统无障碍设置',
         );
         return;
@@ -1157,10 +1155,7 @@ class _WaterCodeUnifiedCardState extends State<WaterCodeUnifiedCard>
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           children: [
-            _WaterActionButton(
-              label: '重试',
-              onTap: _handleManualRefresh,
-            ),
+            _WaterActionButton(label: '重试', onTap: _handleManualRefresh),
             const SizedBox(height: 10),
             Row(
               children: [
@@ -1199,10 +1194,7 @@ class _WaterCodeUnifiedCardState extends State<WaterCodeUnifiedCard>
       switchOutCurve: Curves.easeIn,
       layoutBuilder: (currentChild, previousChildren) => Stack(
         alignment: Alignment.topCenter,
-        children: [
-          ...previousChildren,
-          ?currentChild,
-        ],
+        children: [...previousChildren, ?currentChild],
       ),
       child: child,
     );
@@ -1265,7 +1257,7 @@ class _WaterCodeUnifiedCardState extends State<WaterCodeUnifiedCard>
                   children: [
                     SizedBox.square(
                       key: morphScope?.headerIconKey,
-                      dimension: 30,
+                      dimension: 24,
                       child: FittedBox(
                         fit: BoxFit.contain,
                         child: _waterDropBadge(context),
@@ -1339,10 +1331,7 @@ class _WaterCodeUnifiedCardState extends State<WaterCodeUnifiedCard>
       switchOutCurve: Curves.easeInCubic,
       layoutBuilder: (currentChild, previousChildren) => Stack(
         alignment: Alignment.topCenter,
-        children: [
-          ...previousChildren,
-          ?currentChild,
-        ],
+        children: [...previousChildren, ?currentChild],
       ),
       child: _mode == _WaterCardMode.setup
           ? _WaterEntryForm(

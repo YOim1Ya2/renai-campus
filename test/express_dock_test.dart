@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -117,8 +118,12 @@ void main() {
                             children: [
                               SizedBox.square(
                                 key: express.iconKey,
-                                dimension: 38,
-                                child: const Icon(Icons.inventory_2_outlined),
+                                dimension: 22,
+                                child: const Icon(
+                                  CupertinoIcons.cube_box,
+                                  size: 20,
+                                  color: Color(0xFF435B73),
+                                ),
                               ),
                               const SizedBox(width: 8),
                               Text('快递取件', key: express.titleKey),
@@ -214,7 +219,10 @@ void main() {
       expect(trigger.hitTestable(), findsNothing);
       expect(panel, findsOneWidget);
       expect(
-        t.widget<Opacity>(find.byKey(const ValueKey('today-express-opacity')))
+        t
+            .widget<Opacity>(
+              find.byKey(const ValueKey('today-express-opacity')),
+            )
             .opacity,
         0.0,
       );
@@ -231,6 +239,23 @@ void main() {
       expect(find.byType(WarmGlassBackdrop), findsOneWidget);
       expect(
         find.descendant(of: panel, matching: find.text('快递取件')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: panel,
+          matching: find.byIcon(CupertinoIcons.cube_box),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: panel,
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is SizedBox && widget.width == 24 && widget.height == 24,
+          ),
+        ),
         findsOneWidget,
       );
       expect(find.text('快捷取件工具'), findsNothing);
@@ -254,10 +279,106 @@ void main() {
       expect(selected, 0);
       expect(trigger.hitTestable(), findsOneWidget);
       expect(
-        t.widget<Opacity>(find.byKey(const ValueKey('today-express-opacity')))
+        t
+            .widget<Opacity>(
+              find.byKey(const ValueKey('today-express-opacity')),
+            )
             .opacity,
         1.0,
       );
+    },
+  );
+
+  testWidgets(
+    'shared express header morphs 22px icon into 24px header and restores source',
+    (t) async {
+      await render(t);
+      final sourceCube = find.descendant(
+        of: trigger,
+        matching: find.byIcon(CupertinoIcons.cube_box),
+      );
+      expect(sourceCube, findsOneWidget);
+      expect(t.widget<Icon>(sourceCube).size, 20);
+      expect(t.widget<Icon>(sourceCube).color, const Color(0xFF435B73));
+      expect(
+        find.ancestor(
+          of: sourceCube,
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is SizedBox && widget.width == 22 && widget.height == 22,
+          ),
+        ),
+        findsOneWidget,
+      );
+
+      await t.tap(trigger);
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 100));
+      final sharedIcon = find.byKey(const ValueKey('warm-morph-shared-icon'));
+      expect(sharedIcon, findsOneWidget);
+      expect(t.getSize(sharedIcon), const Size(22, 22));
+      final scale = t.widget<Transform>(sharedIcon).transform.entry(0, 0);
+      expect(scale, inInclusiveRange(1.0, 24 / 22));
+      expect(
+        t
+            .widget<Opacity>(
+              find.byKey(const ValueKey('today-express-opacity')),
+            )
+            .opacity,
+        0.0,
+      );
+
+      await t.pumpAndSettle();
+      expect(sharedIcon, findsNothing);
+      expect(
+        find.descendant(
+          of: panel,
+          matching: find.byIcon(CupertinoIcons.cube_box),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: panel,
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is SizedBox && widget.width == 24 && widget.height == 24,
+          ),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        t
+            .widget<Opacity>(
+              find.byKey(const ValueKey('today-express-opacity')),
+            )
+            .opacity,
+        0.0,
+      );
+
+      await t.tapAt(const Offset(12, 12));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 100));
+      expect(sharedIcon, findsOneWidget);
+      expect(
+        t
+            .widget<Opacity>(
+              find.byKey(const ValueKey('today-express-opacity')),
+            )
+            .opacity,
+        0.0,
+      );
+      await t.pumpAndSettle();
+      expect(sharedIcon, findsNothing);
+      expect(
+        t
+            .widget<Opacity>(
+              find.byKey(const ValueKey('today-express-opacity')),
+            )
+            .opacity,
+        1.0,
+      );
+      expect(t.takeException(), isNull);
     },
   );
 
@@ -280,7 +401,10 @@ void main() {
       expect(haptics, 2);
       expect(selected, 2);
       expect(
-        t.widget<Opacity>(find.byKey(const ValueKey('today-express-opacity')))
+        t
+            .widget<Opacity>(
+              find.byKey(const ValueKey('today-express-opacity')),
+            )
             .opacity,
         1.0,
       );
@@ -293,7 +417,10 @@ void main() {
       await render(t);
       await open(t);
       expect(
-        t.widget<Opacity>(find.byKey(const ValueKey('today-express-opacity')))
+        t
+            .widget<Opacity>(
+              find.byKey(const ValueKey('today-express-opacity')),
+            )
             .opacity,
         0.0,
       );
@@ -305,7 +432,10 @@ void main() {
       expect(panel, findsNothing);
       expect(ExpressDockState.hasActivePanel, isFalse);
       expect(
-        t.widget<Opacity>(find.byKey(const ValueKey('today-express-opacity')))
+        t
+            .widget<Opacity>(
+              find.byKey(const ValueKey('today-express-opacity')),
+            )
             .opacity,
         1.0,
       );

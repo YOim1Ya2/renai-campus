@@ -3,37 +3,11 @@ part of 'water_code_page.dart';
 enum _EntryResult { saved, cleared }
 
 Widget _waterDropBadge(BuildContext context) {
-  final theme = Theme.of(context);
-  final colors = theme.colorScheme;
-  final dark = theme.brightness == Brightness.dark;
-  final isBareDefault =
-      !dark &&
-      (colors.surface == const Color(0xFFFEF7FF) ||
-          colors.surface == Colors.white);
-  final warm = !dark && (isWarmToday(context) || isBareDefault);
-  final bg = warm
-      ? const Color(0xFFF4E9E1)
-      : (dark ? const Color(0xFF33231D) : colors.primaryContainer);
-  final fg = warm
-      ? const Color(0xFF9E5535)
-      : (dark ? const Color(0xFFE9A587) : colors.onPrimaryContainer);
+  final dark = Theme.of(context).brightness == Brightness.dark;
+  final fg = dark ? const Color(0xFFE9A587) : const Color(0xFF9E5535);
   return SizedBox.square(
-    dimension: 38,
-    child: DecoratedBox(
-      decoration: ShapeDecoration(
-        color: bg,
-        shape: RoundedSuperellipseBorder(
-          borderRadius: BorderRadius.circular(10),
-        ),
-      ),
-      child: Center(
-        child: Icon(
-          Icons.water_drop_outlined,
-          size: 19,
-          color: fg,
-        ),
-      ),
-    ),
+    dimension: 22,
+    child: Center(child: Icon(CupertinoIcons.drop, size: 20, color: fg)),
   );
 }
 
@@ -61,8 +35,8 @@ Future<_EntryResult?> _entry(
       iconBuilder: _waterDropBadge,
       title: '用水码',
       titleStyle: _waterHeaderTitleStyle(context),
-      sourceIconSize: 38.0,
-      targetIconSize: 30.0,
+      sourceIconDimensions: const Size(22, 22),
+      targetIconDimensions: const Size(24, 24),
       defaultSourceTitleFontSize: 15.0,
     ),
     estimatedHeight: editing ? 388.0 : 340.0,
@@ -289,10 +263,7 @@ class _WaterEntryFormState extends State<_WaterEntryForm>
               shape: RoundedSuperellipseBorder(
                 borderRadius: BorderRadius.circular(16),
                 side: wc.dark
-                    ? const BorderSide(
-                        color: Color(0x14FFFFFF),
-                        width: 0.8,
-                      )
+                    ? const BorderSide(color: Color(0x14FFFFFF), width: 0.8)
                     : BorderSide.none,
               ),
             ),
@@ -330,10 +301,7 @@ class _WaterEntryFormState extends State<_WaterEntryForm>
                 TextButton(
                   focusNode: _pasteFocus,
                   onPressed: _paste,
-                  child: Text(
-                    '粘贴',
-                    style: TextStyle(color: wc.accent),
-                  ),
+                  child: Text('粘贴', style: TextStyle(color: wc.accent)),
                 ),
               ],
             ),
@@ -403,7 +371,7 @@ class WaterCodeEntrySheet extends StatelessWidget {
               children: [
                 SizedBox.square(
                   key: morphScope?.headerIconKey,
-                  dimension: 30,
+                  dimension: 24,
                   child: FittedBox(
                     fit: BoxFit.contain,
                     child: _waterDropBadge(context),

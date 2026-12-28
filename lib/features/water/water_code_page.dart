@@ -5,6 +5,7 @@ import 'dart:ui' show ImageFilter;
 
 // This project uses the SDK Material library and has no material_ui dependency.
 // ignore: deprecated_member_use
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -13,10 +14,10 @@ import '../../core/platform/external_app_launcher.dart';
 import '../../core/ui/dot_matrix_loader.dart';
 import '../../core/ui/paper_haptics.dart';
 import '../../core/ui/paper_pressable.dart';
-import '../../core/ui/portal_widgets.dart';
 import '../../core/ui/reduced_glass.dart';
 import '../../core/ui/warm_glass_sheet.dart';
 import '../../core/ui/warm_morph_card_dialog.dart';
+import '../../theme/palette.dart';
 import 'water_code.dart';
 import 'water_code_cache.dart';
 
@@ -127,20 +128,16 @@ class _WaterColors {
     final isBareDefault =
         colors.surface == const Color(0xFFFEF7FF) ||
         colors.surface == Colors.white;
-    final paper = isBareDefault ? const Color(0xFFF6F5F0) : colors.surface;
-    final card = isBareDefault
-        ? const Color(0xFFFCFBF8)
-        : colors.surfaceContainerLowest;
-    final ink = isBareDefault ? const Color(0xFF181816) : colors.onSurface;
+    final paper = isBareDefault ? WarmPaper.paper : colors.surface;
+    final card = isBareDefault ? WarmPaper.card : colors.surfaceContainerLowest;
+    final ink = isBareDefault ? WarmPaper.ink : colors.onSurface;
     final sub = isBareDefault
-        ? const Color(0xFF5E5B55)
+        ? WarmPaper.inkSecondary
         : colors.onSurfaceVariant;
     final soft = isBareDefault
-        ? const Color(0xFF8E8A82)
+        ? WarmPaper.inkMuted
         : colors.onSurfaceVariant.withValues(alpha: 0.74);
-    final line = isBareDefault
-        ? const Color(0xFFE5E2D9)
-        : colors.outlineVariant;
+    final line = isBareDefault ? WarmPaper.border : colors.outlineVariant;
     const accent = Color(0xFF356AC3);
     return _WaterColors(
       dark: false,
@@ -150,12 +147,12 @@ class _WaterColors {
       sub: sub,
       soft: soft,
       line: line,
-      groove: const Color(0xFFEFECE5),
-      recess: const Color(0xFFF0EDE6),
+      groove: WarmPaper.groove,
+      recess: WarmPaper.paper,
       recessBorder: const Color(0x0D181816),
       accent: accent,
       primaryBg: accent,
-      primaryFg: const Color(0xFFFCFBF8),
+      primaryFg: WarmPaper.card,
       primaryBorder: Colors.transparent,
       disabledBg: accent.withValues(alpha: 0.12),
       disabledFg: accent.withValues(alpha: 0.65),
@@ -339,11 +336,7 @@ Widget _button(
   dimOpacity: onTap == null ? 0.72 : 1.0,
 );
 
-Widget _glass(
-  BuildContext context,
-  Widget child, {
-  bool dark = false,
-}) {
+Widget _glass(BuildContext context, Widget child, {bool dark = false}) {
   final wc = _WaterColors.of(context);
   final reducedGlass = ReducedGlassScope.of(context);
   final radius = BorderRadius.circular(20);
@@ -472,9 +465,7 @@ class _WaterCodePageState extends State<WaterCodePage>
         if (!mounted) return;
         _notify(
           opened
-              ? (status.accessibilityEnabled
-                    ? '无障碍服务未连接，请重新开启'
-                    : '请开启无障碍服务后返回')
+              ? (status.accessibilityEnabled ? '无障碍服务未连接，请重新开启' : '请开启无障碍服务后返回')
               : '无法打开系统无障碍设置',
         );
         return;
@@ -690,7 +681,11 @@ class _WaterCodePageState extends State<WaterCodePage>
         mainAxisSize: MainAxisSize.min,
         children: [
           item(Icons.more_horiz, '更多', () => setState(() => _menu = !_menu)),
-          Container(width: .7, height: 16, color: wc.ink.withValues(alpha: .14)),
+          Container(
+            width: .7,
+            height: 16,
+            color: wc.ink.withValues(alpha: .14),
+          ),
           item(Icons.close, '关闭', () => Navigator.pop(context)),
         ],
       ),
@@ -867,10 +862,7 @@ class _WaterCodePageState extends State<WaterCodePage>
                             ),
                             child: Text(
                               _toast!,
-                              style: TextStyle(
-                                fontSize: 14,
-                                color: wc.toastFg,
-                              ),
+                              style: TextStyle(fontSize: 14, color: wc.toastFg),
                             ),
                           ),
                           dark: true,

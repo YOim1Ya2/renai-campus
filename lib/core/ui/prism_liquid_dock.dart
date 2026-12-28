@@ -12,7 +12,7 @@ import 'paper_haptics.dart';
 import 'reduced_glass.dart';
 
 const _lightInk = Color(0xFF181816);
-const _lightMuted = Color(0xFF6E6C66);
+const _lightMuted = Color(0xFF64615A);
 const _darkInk = Color(0xFFF5F5F5);
 const _darkMuted = Color(0xFF9E9B94);
 

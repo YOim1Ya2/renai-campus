@@ -28,37 +28,11 @@ abstract final class _CardTokens {
 }
 
 Widget _expressBadge(BuildContext context) {
-  final theme = Theme.of(context);
-  final colors = theme.colorScheme;
-  final dark = theme.brightness == Brightness.dark;
-  final isBareDefault =
-      !dark &&
-      (colors.surface == const Color(0xFFFEF7FF) ||
-          colors.surface == Colors.white);
-  final warm = !dark && (isWarmToday(context) || isBareDefault);
-  final bg = warm
-      ? const Color(0xFFE9EEF3)
-      : (dark ? const Color(0xFF1E2733) : colors.primaryContainer);
-  final fg = warm
-      ? const Color(0xFF435B73)
-      : (dark ? const Color(0xFF95B8DE) : colors.onPrimaryContainer);
+  final dark = Theme.of(context).brightness == Brightness.dark;
+  final fg = dark ? const Color(0xFF95B8DE) : const Color(0xFF435B73);
   return SizedBox.square(
-    dimension: 38,
-    child: DecoratedBox(
-      decoration: ShapeDecoration(
-        color: bg,
-        shape: RoundedSuperellipseBorder(
-          borderRadius: BorderRadius.circular(10),
-        ),
-      ),
-      child: Center(
-        child: Icon(
-          Icons.inventory_2_outlined,
-          size: 19,
-          color: fg,
-        ),
-      ),
-    ),
+    dimension: 22,
+    child: Center(child: Icon(CupertinoIcons.cube_box, size: 20, color: fg)),
   );
 }
 
@@ -73,10 +47,7 @@ TextStyle _expressHeaderTitleStyle(BuildContext context) {
 }
 
 class _ExpressFloatingCard extends StatelessWidget {
-  const _ExpressFloatingCard({
-    required this.pending,
-    required this.onSelect,
-  });
+  const _ExpressFloatingCard({required this.pending, required this.onSelect});
 
   final ValueListenable<_Destination?> pending;
   final ValueChanged<_Destination> onSelect;
@@ -92,7 +63,7 @@ class _ExpressFloatingCard extends StatelessWidget {
             children: [
               SizedBox.square(
                 key: morphScope?.headerIconKey,
-                dimension: 30,
+                dimension: 24,
                 child: FittedBox(
                   fit: BoxFit.contain,
                   child: _expressBadge(context),
@@ -190,10 +161,7 @@ Widget _expressFloatingSurface(BuildContext context, Widget content) {
 }
 
 class _ExpressErrorOverlay extends StatelessWidget {
-  const _ExpressErrorOverlay({
-    required this.error,
-    required this.cardRect,
-  });
+  const _ExpressErrorOverlay({required this.error, required this.cardRect});
 
   final ValueListenable<String?> error;
   final Rect cardRect;

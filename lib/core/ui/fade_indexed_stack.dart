@@ -1,5 +1,7 @@
 import 'package:flutter/widgets.dart';
 
+import '../../theme/palette.dart';
+
 /// Retains the tab subtrees while painting at most two whole pages.
 class FadeIndexedStack extends StatefulWidget {
   const FadeIndexedStack({
@@ -77,7 +79,7 @@ class _FadeIndexedStackState extends State<FadeIndexedStack>
   Widget build(BuildContext context) {
     assert(widget.index < widget.children.length);
     return ColoredBox(
-      color: widget.backgroundColor ?? const Color(0xFFF6F5F0),
+      color: widget.backgroundColor ?? WarmPaper.paper,
       child: Stack(
         fit: StackFit.expand,
         children: [

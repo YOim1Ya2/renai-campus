@@ -14,6 +14,7 @@ import 'core/ui/theme_shockwave_overlay.dart';
 import 'features/auth/tjrac_login_screen.dart';
 import 'features/shell/home_shell.dart';
 import 'theme/app_theme.dart';
+import 'theme/palette.dart';
 
 class RenaiApp extends StatelessWidget {
   const RenaiApp({
@@ -32,7 +33,10 @@ class RenaiApp extends StatelessWidget {
       // being absent and fall back to the platform accessibility setting.
       final disableAnimations =
           MediaQuery.maybeDisableAnimationsOf(context) ??
-          WidgetsBinding.instance.platformDispatcher.accessibilityFeatures
+          WidgetsBinding
+              .instance
+              .platformDispatcher
+              .accessibilityFeatures
               .disableAnimations;
       final themeMode = switch (state.themeMode) {
         AppThemeMode.system => ThemeMode.system,
@@ -82,10 +86,7 @@ class RenaiApp extends StatelessWidget {
           );
         },
         home: ColdStartReveal(
-          child: _StartupPage(
-            state: state,
-            firstSyncTimeout: firstSyncTimeout,
-          ),
+          child: _StartupPage(state: state, firstSyncTimeout: firstSyncTimeout),
         ),
       );
     },
@@ -95,10 +96,7 @@ class RenaiApp extends StatelessWidget {
 enum _StartupStage { login, syncing, home }
 
 class _StartupPage extends StatefulWidget {
-  const _StartupPage({
-    required this.state,
-    required this.firstSyncTimeout,
-  });
+  const _StartupPage({required this.state, required this.firstSyncTimeout});
   final AppState state;
   final Duration firstSyncTimeout;
 
@@ -196,9 +194,9 @@ class _FirstSyncScreen extends StatelessWidget {
               : const Color(0xFF141413))
         : (colors.surface.computeLuminance() > 0.85
               ? colors.surface
-              : const Color(0xFFF6F5F0));
+              : WarmPaper.paper);
     final ink = dark ? const Color(0xFFF5F4EF) : const Color(0xFF181816);
-    final muted = dark ? const Color(0xFF9E9B94) : const Color(0xFF6E6C66);
+    final muted = dark ? const Color(0xFF9E9B94) : WarmPaper.inkMuted;
 
     return Scaffold(
       backgroundColor: paper,
@@ -224,10 +222,7 @@ class _FirstSyncScreen extends StatelessWidget {
                 Text(
                   '马上为你准备好今日校园',
                   textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    color: muted,
-                  ),
+                  style: TextStyle(fontSize: 12.5, color: muted),
                 ),
               ],
             ),

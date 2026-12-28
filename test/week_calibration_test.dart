@@ -267,7 +267,7 @@ void main() {
       expect(find.text('双周课'), findsOneWidget);
       expect(publisher.last['week'], 6);
       await tap(t, find.text('今日'));
-      expect(find.textContaining('第 6 周'), findsOneWidget);
+      expect(find.textContaining('第6周'), findsOneWidget);
       expect(find.text('双周课'), findsWidgets);
       await tap(t, find.text('课表'));
       await tap(t, key('schedule-week-picker'));

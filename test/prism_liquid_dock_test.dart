@@ -52,9 +52,9 @@ void main() {
       Color labelColor(String label) =>
           tester.widget<Text>(find.text(label)).style!.color!;
 
-      // Unselected ink (#6E6C66) maintains >= 4.5:1 contrast on light glass dock.
+      // Unselected ink (#64615A) maintains >= 5:1 contrast on light glass dock.
       final muted = labelColor('课表');
-      expect(muted, const Color(0xFF6E6C66));
+      expect(muted, const Color(0xFF64615A));
       final glass =
           (tester
                       .widget<DecoratedBox>(
@@ -68,17 +68,17 @@ void main() {
               .gradient!
               .colors
               .last;
-      final surface = Color.alphaBlend(glass, const Color(0xFFF6F5F0));
+      final surface = Color.alphaBlend(glass, const Color(0xFFF2F0EA));
       expect(
         (surface.computeLuminance() + .05) / (muted.computeLuminance() + .05),
-        greaterThanOrEqualTo(4.5),
+        greaterThanOrEqualTo(5.0),
       );
 
-      // Unselected layer uses outlined icon in muted #6E6C66; selected clipped
+      // Unselected layer uses muted icon ink #64615A; selected clipped
       // layer uses activeIcon in crisp #181816.
       final unselectedIcons = tester
           .widgetList<Icon>(find.byType(Icon))
-          .where((w) => w.color == const Color(0xFF6E6C66));
+          .where((w) => w.color == const Color(0xFF64615A));
       expect(unselectedIcons, hasLength(4));
       expect(unselectedIcons.map((w) => w.icon), everyElement(icon));
       final selectedIcons = tester
@@ -286,8 +286,10 @@ void main() {
       var index = 0;
       const icon = IconData(0x2600);
       const activeIcon = IconData(0x2605);
-      Widget buildDock({required bool reducedGlass, required bool reducedMotion}) =>
-          Directionality(
+      Widget buildDock({
+        required bool reducedGlass,
+        required bool reducedMotion,
+      }) => Directionality(
             textDirection: TextDirection.ltr,
             child: MediaQuery(
               data: MediaQueryData(
@@ -330,7 +332,9 @@ void main() {
           tester.widget<Transform>(dockTransform).transform.entry(0, 3);
 
       // Reduced glass keeps full 1.04x hold scale and tap breathing pulse.
-      await tester.pumpWidget(buildDock(reducedGlass: true, reducedMotion: false));
+      await tester.pumpWidget(
+        buildDock(reducedGlass: true, reducedMotion: false),
+      );
       await tester.tap(find.text('课表'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 52));
@@ -349,13 +353,17 @@ void main() {
       expect(dockDriftX(), closeTo(0.0, 0.001));
 
       // Reduced motion disables all dock breathing scale and horizontal drift.
-      await tester.pumpWidget(buildDock(reducedGlass: false, reducedMotion: true));
+      await tester.pumpWidget(
+        buildDock(reducedGlass: false, reducedMotion: true),
+      );
       await tester.tap(find.text('校园'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 52));
       expect(dockScale(), 1.0);
       expect(dockDriftX(), 0.0);
-      final holdDisabled = await tester.startGesture(tester.getCenter(find.text('校园')));
+      final holdDisabled = await tester.startGesture(
+        tester.getCenter(find.text('校园')),
+      );
       await tester.pump(const Duration(milliseconds: 80));
       expect(dockScale(), 1.0);
       expect(dockDriftX(), 0.0);
@@ -371,8 +379,10 @@ void main() {
     (tester) async {
       const icon = IconData(0x2600);
       const activeIcon = IconData(0x2605);
-      Widget buildAt({required double paddingBottom, required double viewInsetsBottom}) =>
-          Directionality(
+      Widget buildAt({
+        required double paddingBottom,
+        required double viewInsetsBottom,
+      }) => Directionality(
             textDirection: TextDirection.ltr,
             child: MediaQuery(
               data: MediaQueryData(
@@ -404,8 +414,15 @@ void main() {
       final initialRect = tester.getRect(find.byType(PrismLiquidDock));
       expect(initialRect.height, 64 + 12 + 24);
 
-      for (final (pad, inset) in const [(12.0, 12.0), (0.0, 120.0), (0.0, 308.0), (24.0, 0.0)]) {
-        await tester.pumpWidget(buildAt(paddingBottom: pad, viewInsetsBottom: inset));
+      for (final (pad, inset) in const [
+        (12.0, 12.0),
+        (0.0, 120.0),
+        (0.0, 308.0),
+        (24.0, 0.0),
+      ]) {
+        await tester.pumpWidget(
+          buildAt(paddingBottom: pad, viewInsetsBottom: inset),
+        );
         final rect = tester.getRect(find.byType(PrismLiquidDock));
         expect(rect.top, closeTo(initialRect.top, 0.01));
         expect(rect.bottom, closeTo(initialRect.bottom, 0.01));

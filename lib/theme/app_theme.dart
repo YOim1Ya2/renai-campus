@@ -7,10 +7,13 @@ abstract final class AppTheme {
   static final _pageTransitions = _transitions(false);
   static final _instantTransitions = _transitions(true);
 
-  static PageTransitionsTheme _transitions(bool disabled) => PageTransitionsTheme(
+  static PageTransitionsTheme _transitions(bool disabled) =>
+      PageTransitionsTheme(
     builders: {
       for (final platform in TargetPlatform.values)
-        platform: WarmFadePageTransitionsBuilder(disableAnimations: disabled),
+            platform: WarmFadePageTransitionsBuilder(
+              disableAnimations: disabled,
+            ),
     },
   );
 
@@ -112,8 +115,12 @@ abstract final class AppTheme {
         shape: RoundedSuperellipseBorder(
           borderRadius: BorderRadius.circular(22),
           side: BorderSide(
-            color: colors.outlineVariant,
-            width: brightness == Brightness.dark ? 0.8 : 0.85,
+            color: brightness == Brightness.dark
+                ? const Color(0x1AFFFFFF)
+                : (warm
+                      ? WarmPaper.hairline
+                      : colors.outlineVariant.withValues(alpha: 0.60)),
+            width: brightness == Brightness.dark ? 0.8 : 0.5,
           ),
         ),
         shadowColor: Colors.transparent,
@@ -125,11 +132,13 @@ abstract final class AppTheme {
               backgroundColor: colors.surface,
               indicatorColor: colors.primaryContainer,
               surfaceTintColor: Colors.transparent,
-              iconTheme: WidgetStateProperty.resolveWith((states) => IconThemeData(
+              iconTheme: WidgetStateProperty.resolveWith(
+                (states) => IconThemeData(
                 color: states.contains(WidgetState.selected)
                     ? colors.onSurface
                     : colors.onSurfaceVariant,
-              )),
+                ),
+              ),
             )
           : null,
       popupMenuTheme: PopupMenuThemeData(

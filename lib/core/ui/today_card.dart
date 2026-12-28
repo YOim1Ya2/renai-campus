@@ -3,7 +3,7 @@ part of 'portal_widgets.dart';
 bool isWarmToday(BuildContext context) {
   final colors = Theme.of(context).colorScheme;
   return colors.brightness == Brightness.light &&
-      colors.surface == AppPalette.warmPaper.light.paper;
+      colors.surface == WarmPaper.paper;
 }
 
 class TodayCard extends StatefulWidget {
@@ -13,6 +13,7 @@ class TodayCard extends StatefulWidget {
     this.payment = false,
     this.compact = false,
     this.haptic = true,
+    this.radius = 22,
     required this.onTap,
     required this.child,
   });
@@ -21,6 +22,7 @@ class TodayCard extends StatefulWidget {
   final bool payment;
   final bool compact;
   final bool haptic;
+  final double radius;
   final VoidCallback onTap;
   final Widget child;
 
@@ -29,9 +31,6 @@ class TodayCard extends StatefulWidget {
 }
 
 class _TodayCardState extends State<TodayCard> {
-  static const _radius = BorderRadius.all(Radius.circular(22));
-  static const _baseShape = RoundedSuperellipseBorder(borderRadius: _radius);
-
   bool _pressed = false;
 
   @override
@@ -39,7 +38,7 @@ class _TodayCardState extends State<TodayCard> {
     final reduce = MediaQuery.disableAnimationsOf(context);
     final colors = Theme.of(context).colorScheme;
     final dark = colors.brightness == Brightness.dark;
-    final paper = isWarmToday(context);
+    final warm = isWarmToday(context);
     final tap = InkWell(
       key: widget.tapKey,
       splashFactory: NoSplash.splashFactory,
@@ -54,75 +53,30 @@ class _TodayCardState extends State<TodayCard> {
       child: widget.child,
     );
 
-    final side = paper
-        ? BorderSide(
-            color: widget.compact ? const Color(0x12181816) : WarmPaper.hairline,
-            width: widget.compact ? 0.8 : 0.9,
-          )
-        : (dark
-              ? const BorderSide(
-                  color: Color(0x1AFFFFFF),
-                  width: 0.8,
-                )
-              : BorderSide.none);
-    final shape = RoundedSuperellipseBorder(
-      borderRadius: _radius,
-      side: side,
-    );
-
-    final ShapeDecoration decoration;
-    if (paper) {
-      decoration = ShapeDecoration(
-        shape: shape,
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: widget.compact
-              ? const [Color(0xFFFCFBF8), Color(0xFFF8F5EE)]
-              : const [Color(0xFFFFFEFC), Color(0xFFFAF7F0)],
-        ),
-        shadows: widget.compact
-            ? const [
-                BoxShadow(
-                  color: Color(0x08181816),
-                  blurRadius: 8,
-                  offset: Offset(0, 2),
-                ),
-              ]
-            : const [
-                BoxShadow(
-                  color: Color(0x0B181816),
-                  blurRadius: 14,
-                  offset: Offset(0, 4),
-                ),
-                BoxShadow(
-                  color: Color(0x06181816),
-                  blurRadius: 2,
-                  offset: Offset(0, 1),
-                ),
-              ],
-      );
+    final BorderSide side;
+    if (dark) {
+      side = const BorderSide(color: Color(0x1AFFFFFF), width: 0.8);
+    } else if (warm) {
+      side = const BorderSide(color: WarmPaper.hairline, width: 0.5);
     } else {
-      decoration = ShapeDecoration(
-        shape: shape,
-        color: colors.surfaceContainerLowest,
-        shadows: dark
-            ? null
-            : [
-                BoxShadow(
-                  color: colors.shadow.withValues(alpha: 0.08),
-                  blurRadius: widget.compact ? 8 : 12,
-                  offset: Offset(0, widget.compact ? 2 : 3),
-                ),
-              ],
+      side = BorderSide(
+        color: colors.outlineVariant.withValues(alpha: 0.60),
+        width: 0.5,
       );
     }
+    final radius = BorderRadius.circular(widget.radius);
+    final baseShape = RoundedSuperellipseBorder(borderRadius: radius);
+    final shape = RoundedSuperellipseBorder(borderRadius: radius, side: side);
+    final decoration = ShapeDecoration(
+        shape: shape,
+        color: colors.surfaceContainerLowest,
+      );
 
     final surface = DecoratedBox(
       decoration: decoration,
       child: Material(
         type: MaterialType.transparency,
-        shape: _baseShape,
+        shape: baseShape,
         clipBehavior: Clip.antiAlias,
         child: tap,
       ),

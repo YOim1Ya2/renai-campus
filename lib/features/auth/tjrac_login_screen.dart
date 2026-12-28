@@ -10,6 +10,7 @@ import '../../core/app_state.dart';
 import '../../core/ui/ascii_dither_header.dart';
 import '../../core/ui/dot_matrix_loader.dart';
 import '../../core/ui/paper_pressable.dart';
+import '../../theme/palette.dart';
 import 'login_page_style.dart';
 
 /// Official portal login only. Credentials are entered exclusively in the
@@ -59,7 +60,7 @@ class _TjracLoginScreenState extends State<TjracLoginScreen> {
     }
     return colors.surface.computeLuminance() > 0.85
         ? colors.surface
-        : const Color(0xFFF6F5F0);
+        : WarmPaper.paper;
   }
 
   @override
@@ -363,11 +364,11 @@ class _LoginColors {
       dark: false,
       paper: colors.surface.computeLuminance() > 0.85
           ? colors.surface
-          : const Color(0xFFF6F5F0),
-      ink: const Color(0xFF181816),
-      muted: const Color(0xFF6E6C66),
+          : WarmPaper.paper,
+      ink: WarmPaper.ink,
+      muted: WarmPaper.inkMuted,
       ctaBg: isNeutral ? const Color(0xFF181816) : colors.primary,
-      ctaFg: isNeutral ? const Color(0xFFFCFBF8) : Colors.white,
+      ctaFg: isNeutral ? WarmPaper.card : Colors.white,
       ctaBorder: null,
     );
   }
@@ -531,9 +532,7 @@ class _LoginViewState extends State<LoginView> with TickerProviderStateMixin {
         if (widget.loading)
           ColoredBox(
             color: lc.paper,
-            child: Center(
-              child: DotMatrixLoader(size: 26, color: lc.ink),
-            ),
+            child: Center(child: DotMatrixLoader(size: 26, color: lc.ink)),
           ),
       ],
     );
@@ -675,11 +674,7 @@ class _LoginViewState extends State<LoginView> with TickerProviderStateMixin {
                           builder: (context, art) {
                             final wt = _welcomeCurve.value;
                             final ct = _collapseCurve.value;
-                            final artTop = lerpDouble(
-                              0.0,
-                              topBarHeight,
-                              wt,
-                            )!;
+                            final artTop = lerpDouble(0.0, topBarHeight, wt)!;
                             final artHeight = lerpDouble(
                               welcomeMountainHeight,
                               loginMountainHeight,
@@ -701,10 +696,14 @@ class _LoginViewState extends State<LoginView> with TickerProviderStateMixin {
                               1.0,
                             );
                             final titleSize = lerpDouble(38.0, 34.0, wt)!;
-                            final welcomeSubOpacity =
-                                (1.0 - wt * 2.2).clamp(0.0, 1.0);
-                            final loginSubOpacity =
-                                ((wt - 0.35) / 0.65).clamp(0.0, 1.0);
+                            final welcomeSubOpacity = (1.0 - wt * 2.2).clamp(
+                              0.0,
+                              1.0,
+                            );
+                            final loginSubOpacity = ((wt - 0.35) / 0.65).clamp(
+                              0.0,
+                              1.0,
+                            );
 
                             return IgnorePointer(
                               ignoring: true,
@@ -862,10 +861,7 @@ class _LoginViewState extends State<LoginView> with TickerProviderStateMixin {
                               ),
                               child: Text(
                                 '已切换到原网页，请按页面提示操作',
-                                style: TextStyle(
-                                  color: lc.muted,
-                                  fontSize: 12,
-                                ),
+                                style: TextStyle(color: lc.muted, fontSize: 12),
                               ),
                             ),
                           ),
@@ -984,10 +980,7 @@ class _SlideYLayoutDelegate extends SingleChildLayoutDelegate {
 
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
-      BoxConstraints.tightFor(
-        width: constraints.maxWidth,
-        height: childHeight,
-      );
+      BoxConstraints.tightFor(width: constraints.maxWidth, height: childHeight);
 
   @override
   Offset getPositionForChild(Size size, Size childSize) {

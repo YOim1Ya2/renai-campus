@@ -80,11 +80,15 @@ void main() {
     );
     expect(
       LoginPageStyle.apply,
-      contains('window.innerWidth === 0 || window.innerHeight === 0) return -10;'),
+      contains(
+        'window.innerWidth === 0 || window.innerHeight === 0) return -10;',
+      ),
     );
     expect(
       LoginPageStyle.apply,
-      contains("const secretSelector = 'input#mm, input[name=mm], input[type=password]'"),
+      contains(
+        "const secretSelector = 'input#mm, input[name=mm], input[type=password]'",
+      ),
     );
     expect(LoginPageStyle.apply, contains('node instanceof Element'));
     expect(LoginPageStyle.apply, contains("style.display !== 'none'"));
@@ -94,11 +98,16 @@ void main() {
     expect(LoginPageStyle.apply, isNot(contains('.find(visible)')));
     expect(
       LoginPageStyle.apply,
-      contains("button#dl, input#dl, #dl, button[type=submit], input[type=submit]"),
+      contains(
+        "button#dl, input#dl, #dl, button[type=submit], input[type=submit]",
+      ),
     );
     expect(LoginPageStyle.apply, contains("secret.type = 'password'"));
     expect(LoginPageStyle.apply, contains('.footer,#footerID'));
-    expect(LoginPageStyle.apply, contains('[data-ra-shell] [data-ra-image-box]'));
+    expect(
+      LoginPageStyle.apply,
+      contains('[data-ra-shell] [data-ra-image-box]'),
+    );
     // Anti-autofocus guard intercepts scripted .focus() before real touch.
     expect(LoginPageStyle.apply, contains("removeAttribute('autofocus')"));
     expect(LoginPageStyle.apply, contains("'pointerdown'"));
@@ -110,8 +119,13 @@ void main() {
   test('apply remains pinned to light mode and script(dark: true) adapts colors', () {
     expect(LoginPageStyle.script(), LoginPageStyle.apply);
     expect(LoginPageStyle.script(dark: false), LoginPageStyle.apply);
-    expect(LoginPageStyle.apply, contains('background: #F6F5F0 !important;'));
-    expect(LoginPageStyle.apply, contains('background: #FCFBF8 !important;'));
+    expect(LoginPageStyle.apply, contains('background: #F2F0EA !important;'));
+    expect(LoginPageStyle.apply, contains('background: #FFFEFC !important;'));
+    expect(LoginPageStyle.apply, contains('color: #64615A;'));
+    expect(
+      LoginPageStyle.apply,
+      contains('border: 1px solid #E0DDD4 !important;'),
+    );
     expect(LoginPageStyle.apply, contains('background: #181816 !important;'));
 
     final dark = LoginPageStyle.script(dark: true);
@@ -128,11 +142,13 @@ void main() {
     final pictureRule = RegExp(r'img\[data-ra-picture\]\s*\{([^}]+)\}')
         .firstMatch(dark);
     expect(pictureRule, isNotNull);
-    expect(pictureRule!.group(1), contains('background: #F6F5F0 !important;'));
+    expect(pictureRule!.group(1), contains('background: #F2F0EA !important;'));
     expect(pictureRule.group(1), contains('padding: 3px 6px !important;'));
   });
 
-  test('keyboardPaddingScript injects and removes static WebView scroll pad', () {
+  test(
+    'keyboardPaddingScript injects and removes static WebView scroll pad',
+    () {
     final open = LoginPageStyle.keyboardPaddingScript(320.4);
     expect(open, contains('renai-kb-pad'));
     expect(open, contains('padding-bottom: 320px !important;'));
@@ -140,5 +156,6 @@ void main() {
     final closed = LoginPageStyle.keyboardPaddingScript(0);
     expect(closed, contains('renai-kb-pad'));
     expect(closed, contains('if (pad) pad.remove();'));
-  });
+    },
+  );
 }

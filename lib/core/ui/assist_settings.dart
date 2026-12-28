@@ -6,7 +6,7 @@ import 'actions.dart';
 
 // Kept exported for compatibility with protected callers (e.g. water_code_action.dart),
 // harmonized with WarmPaper tokens.
-const assistPaper = Color(0xFFF6F5F0);
+const assistPaper = WarmPaper.paper;
 const assistCard = WarmPaper.card;
 const assistInk = WarmPaper.ink;
 

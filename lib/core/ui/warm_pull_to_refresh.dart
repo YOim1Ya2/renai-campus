@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollDirection;
 
@@ -38,8 +39,7 @@ class _WarmPullToRefreshState extends State<WarmPullToRefresh> {
   bool _refreshing = false;
 
   bool _onNotification(ScrollNotification notification) {
-    if (notification.depth != 0 ||
-        notification.metrics.axis != Axis.vertical) {
+    if (notification.depth != 0 || notification.metrics.axis != Axis.vertical) {
       return false;
     }
 
@@ -121,9 +121,7 @@ class _WarmPullToRefreshState extends State<WarmPullToRefresh> {
         : (warm ? WarmPaper.hairline : colors.outlineVariant);
     final fg = warm ? WarmPaper.inkSecondary : colors.onSurfaceVariant;
     final activeFg = warm ? WarmPaper.ink : colors.onSurface;
-    final label = _refreshing
-        ? '正在刷新…'
-        : (_armed ? '松手刷新' : '下拉刷新');
+    final label = _refreshing ? '正在刷新…' : (_armed ? '松手刷新' : '下拉刷新');
     final slideY = _refreshing ? 0.0 : -12.0 * (1.0 - progress);
     final opacity = _refreshing ? 1.0 : progress.clamp(0.0, 1.0);
 
@@ -188,7 +186,7 @@ class _WarmPullToRefreshState extends State<WarmPullToRefresh> {
                                                   ),
                                             curve: Curves.easeOutCubic,
                                             child: Icon(
-                                              Icons.arrow_downward_rounded,
+                                              CupertinoIcons.arrow_down,
                                               size: 14,
                                               color: _armed ? activeFg : fg,
                                             ),

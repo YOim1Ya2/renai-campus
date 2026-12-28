@@ -1,5 +1,6 @@
 import 'dart:ui' show ImageFilter;
 
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 
 import '../../data/tjrac_api.dart';
@@ -21,11 +22,13 @@ class PortalPageHeader extends StatelessWidget {
     required this.refresh,
     this.refreshSuccess = '已刷新',
     this.subtitle,
+    this.subtitleAccessory,
     this.alignRefreshToTitle = false,
   });
   final bool alignRefreshToTitle;
   final String title;
   final String? subtitle;
+  final Widget? subtitleAccessory;
   final AppState state;
   final Future<void> Function() refresh;
   final String refreshSuccess;
@@ -67,6 +70,10 @@ class PortalPageHeader extends StatelessWidget {
                 if (subtitle != null) ...[
                   const SizedBox(height: 4),
                   Text(subtitle!, style: subtitleStyle),
+                ],
+                if (subtitleAccessory != null) ...[
+                  const SizedBox(height: 4),
+                  subtitleAccessory!,
                 ],
               ],
             ),
@@ -146,7 +153,7 @@ class GlassRefreshButton extends StatelessWidget {
                     color: iconColor,
                   )
                 : Icon(
-                    Icons.refresh_rounded,
+                    CupertinoIcons.arrow_clockwise,
                     key: const ValueKey('refresh-icon'),
                     size: 20,
                     color: iconColor,
@@ -245,16 +252,8 @@ class _GlassCircleRimPainter extends CustomPainter {
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
           colors: dark
-              ? const [
-                  Color(0x52FFFFFF),
-                  Color(0x1EFFFFFF),
-                  Color(0x10FFFFFF),
-                ]
-              : const [
-                  Color(0xE6FFFFFF),
-                  Color(0x38FFFFFF),
-                  Color(0x14181816),
-                ],
+              ? const [Color(0x52FFFFFF), Color(0x1EFFFFFF), Color(0x10FFFFFF)]
+              : const [Color(0xE6FFFFFF), Color(0x38FFFFFF), Color(0x14181816)],
           stops: const [0.0, 0.5, 1.0],
         ).createShader(rect),
     );
@@ -313,7 +312,7 @@ class NoticeBanner extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.only(top: 1.5),
                 child: Icon(
-                  Icons.info_outline_rounded,
+                  CupertinoIcons.info_circle,
                   size: 16,
                   color: iconColor,
                 ),
@@ -388,7 +387,7 @@ class LoginHint extends StatelessWidget {
       }
     } else {
       buttonBg = warm ? WarmPaper.ink : colors.primary;
-      buttonFg = warm ? const Color(0xFFFCFBF8) : colors.onPrimary;
+      buttonFg = warm ? WarmPaper.card : colors.onPrimary;
       buttonSide = BorderSide.none;
     }
 
@@ -408,11 +407,7 @@ class LoginHint extends StatelessWidget {
                     side: BorderSide(color: badgeBorder, width: 0.85),
                   ),
                 ),
-                child: Icon(
-                  Icons.school_outlined,
-                  size: 26,
-                  color: iconColor,
-                ),
+                child: Icon(CupertinoIcons.book, size: 26, color: iconColor),
               ),
             ),
             const SizedBox(height: 14),
@@ -450,7 +445,7 @@ class LoginHint extends StatelessWidget {
                 PaperHaptics.tap();
                 openPortalLogin(context, state);
               },
-              icon: const Icon(Icons.login_rounded, size: 18),
+              icon: const Icon(CupertinoIcons.arrow_right_circle, size: 18),
               label: const Text('登录教务'),
             ),
           ],
@@ -461,7 +456,12 @@ class LoginHint extends StatelessWidget {
 }
 
 class EmptyHint extends StatelessWidget {
-  const EmptyHint({super.key, required this.icon, required this.title, this.detail});
+  const EmptyHint({
+    super.key,
+    required this.icon,
+    required this.title,
+    this.detail,
+  });
   final IconData icon;
   final String title;
   final String? detail;

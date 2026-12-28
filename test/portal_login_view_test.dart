@@ -190,7 +190,7 @@ void main() {
       expect(find.text('课表 · 成绩 · 校园生活，一处轻览'), findsOneWidget);
       expect(find.textContaining('先逛逛'), findsNothing);
       expect(find.textContaining('Cookie'), findsNothing);
-      expect(web.controller.background, const Color(0xFFF6F5F0));
+      expect(web.controller.background, const Color(0xFFF2F0EA));
 
       // WebView preheats silently while user is still on the welcome screen.
       const url = 'https://jwgl.tjrac.edu.cn/xtgl/login_slogin.html';

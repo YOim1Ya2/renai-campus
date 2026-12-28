@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
@@ -8,7 +9,6 @@ import '../../core/platform/express_module_bridge.dart';
 import '../../core/ui/dot_matrix_loader.dart';
 import '../../core/ui/paper_haptics.dart';
 import '../../core/ui/paper_pressable.dart';
-import '../../core/ui/portal_widgets.dart';
 import '../../core/ui/reduced_glass.dart';
 import '../../core/ui/warm_glass_sheet.dart';
 import '../../core/ui/warm_morph_card_dialog.dart';
@@ -51,11 +51,7 @@ class ExpressTrigger {
 /// so cross-Activity native transitions can never leave a source tile stuck
 /// invisible.
 class ExpressAction extends StatefulWidget {
-  const ExpressAction({
-    super.key,
-    this.onOpen,
-    required this.builder,
-  });
+  const ExpressAction({super.key, this.onOpen, required this.builder});
 
   final ExpressOpenCallback? onOpen;
   final Widget Function(ExpressTrigger trigger) builder;
@@ -142,9 +138,9 @@ class _ExpressActionState extends State<ExpressAction>
     final openCallback = widget.onOpen;
     final Future<void>? future = openCallback != null
         ? openCallback(origin)
-        : context
-              .findAncestorStateOfType<ExpressDockState>()
-              ?.open(source: origin);
+        : context.findAncestorStateOfType<ExpressDockState>()?.open(
+            source: origin,
+          );
 
     if (future != null) {
       unawaited(future.whenComplete(() => _releaseToken(token)));
@@ -207,8 +203,8 @@ class ExpressDockState extends State<ExpressDock> {
         iconBuilder: _expressBadge,
         title: '快递取件',
         titleStyle: _expressHeaderTitleStyle(context),
-        sourceIconSize: 38.0,
-        targetIconSize: 30.0,
+        sourceIconDimensions: const Size(22, 22),
+        targetIconDimensions: const Size(24, 24),
         defaultSourceTitleFontSize: 15.0,
       ),
       estimatedHeight: 348.0,

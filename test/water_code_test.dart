@@ -1,5 +1,6 @@
 // Use the same SDK controls as the application.
 // ignore: deprecated_member_use
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -358,9 +359,9 @@ void main() {
       expect(calls.last.arguments, {'packageName': yixiaoyuanPackageName});
       await t.tap(find.text('粘贴'));
       await t.pump();
-      final topBeforeSave = t.getTopLeft(
-        find.byKey(const ValueKey('water-morph-container')),
-      ).dy;
+      final topBeforeSave = t
+          .getTopLeft(find.byKey(const ValueKey('water-morph-container')))
+          .dy;
       await t.tap(find.text('保存并打开'));
       await t.pump();
       await t.pump();
@@ -370,9 +371,9 @@ void main() {
       expect(find.byType(WaterCodePage), findsNothing);
       expect(find.byType(WaterCodeUnifiedCard), findsOneWidget);
       expect(calls.last.method, 'startSession');
-      final topAfterSave = t.getTopLeft(
-        find.byKey(const ValueKey('water-morph-container')),
-      ).dy;
+      final topAfterSave = t
+          .getTopLeft(find.byKey(const ValueKey('water-morph-container')))
+          .dy;
       expect(topAfterSave, greaterThan(topBeforeSave));
       await send(t, {'status': 'ended'});
       await t.pumpAndSettle();
@@ -470,7 +471,7 @@ void main() {
       );
       final effectiveBg = Color.alphaBlend(
         toastDecoration.color!,
-        const Color(0xfff6f5f0),
+        const Color(0xfff2f0ea),
       );
       final fgLum = toastText.style!.color!.computeLuminance();
       final bgLum = effectiveBg.computeLuminance();
@@ -602,9 +603,9 @@ void main() {
     },
   );
 
-  testWidgets('dark theme adapts page, digits, primary button, and entry sheet', (
-    t,
-  ) async {
+  testWidgets(
+    'dark theme adapts page, digits, primary button, and entry sheet',
+    (t) async {
     await t.pumpWidget(
       MaterialApp(
         theme: ThemeData.dark(useMaterial3: true),
@@ -634,11 +635,12 @@ void main() {
     expect(find.byType(WarmGlassDragHandle), findsNothing);
     expect(find.byType(WaterCodeEntrySheet), findsOneWidget);
     expect(t.takeException(), isNull);
-  });
+    },
+  );
 
-  testWidgets('water code entry card stays fixed with zero displacement across IME changes', (
-    t,
-  ) async {
+  testWidgets(
+    'water code entry card stays fixed with zero displacement across IME changes',
+    (t) async {
     await home(t);
     await t.pumpAndSettle();
     final sheetFinder = find.byType(WaterCodeUnifiedCard);
@@ -654,10 +656,7 @@ void main() {
       findsNothing,
     );
     expect(
-      find.descendant(
-        of: sheetFinder,
-        matching: find.byType(BackdropFilter),
-      ),
+        find.descendant(of: sheetFinder, matching: find.byType(BackdropFilter)),
       findsNothing,
     );
     // No drag handle on floating card; "用水码" title lives outside SingleChildScrollView.
@@ -704,7 +703,8 @@ void main() {
     t.view.resetViewInsets();
     await t.pumpAndSettle();
     expect(t.takeException(), isNull);
-  });
+    },
+  );
 
   testWidgets(
     'container transform morphs from today tile to golden position, hides source without ghosting, and restores on close',
@@ -728,6 +728,23 @@ void main() {
           .ancestor(of: entry, matching: find.byType(Opacity))
           .first;
       expect(t.widget<Opacity>(sourceOpacityFinder).opacity, 1.0);
+      final sourceDrop = find.descendant(
+        of: entry,
+        matching: find.byIcon(CupertinoIcons.drop),
+      );
+      expect(sourceDrop, findsOneWidget);
+      expect(t.widget<Icon>(sourceDrop).size, 20);
+      expect(t.widget<Icon>(sourceDrop).color, const Color(0xFF9E5535));
+      expect(
+        find.ancestor(
+          of: sourceDrop,
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is SizedBox && widget.width == 22 && widget.height == 22,
+          ),
+        ),
+        findsOneWidget,
+      );
       final sourceRect = t.getRect(sourceOpacityFinder);
 
       await t.tap(entry);
@@ -751,8 +768,18 @@ void main() {
         t.getSize(find.byType(WaterCodeUnifiedCard)).width,
         closeTo(350.0, 0.5),
       );
-      expect(find.byKey(const ValueKey('warm-morph-shared-icon')), findsOneWidget);
-      expect(find.byKey(const ValueKey('warm-morph-shared-title')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('warm-morph-shared-icon')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('warm-morph-shared-title')),
+        findsOneWidget,
+      );
+      final sharedIcon = find.byKey(const ValueKey('warm-morph-shared-icon'));
+      expect(t.getSize(sharedIcon), const Size(22, 22));
+      final sharedScale = t.widget<Transform>(sharedIcon).transform.entry(0, 0);
+      expect(sharedScale, inInclusiveRange(1.0, 24 / 22));
       final realHeaderOpacity = find
           .descendant(
             of: find.byType(WarmMorphHeaderSlot),
@@ -762,16 +789,32 @@ void main() {
       expect(t.widget<Opacity>(realHeaderOpacity).opacity, 0.0);
 
       // Settled open state: golden upper-center position with 20dp side margins,
-      // shared hero hands off cleanly to real [30x30 icon] + "用水码" header.
+      // shared hero hands off cleanly to real [24x24 icon] + "用水码" header.
       await t.pumpAndSettle();
       expect(t.widget<Opacity>(sourceOpacityFinder).opacity, 0.0);
-      expect(find.byKey(const ValueKey('warm-morph-shared-icon')), findsNothing);
-      expect(find.byKey(const ValueKey('warm-morph-shared-title')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('warm-morph-shared-icon')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('warm-morph-shared-title')),
+        findsNothing,
+      );
       expect(t.widget<Opacity>(realHeaderOpacity).opacity, 1.0);
       expect(
         find.descendant(
           of: find.byType(WarmMorphHeaderSlot),
-          matching: find.byIcon(Icons.water_drop_outlined),
+          matching: find.byIcon(CupertinoIcons.drop),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(WarmMorphHeaderSlot),
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is SizedBox && widget.width == 24 && widget.height == 24,
+          ),
         ),
         findsOneWidget,
       );
@@ -791,8 +834,14 @@ void main() {
       await t.pump();
       await t.pump(const Duration(milliseconds: 125));
       expect(t.widget<Opacity>(sourceOpacityFinder).opacity, 0.0);
-      expect(find.byKey(const ValueKey('warm-morph-shared-icon')), findsOneWidget);
-      expect(find.byKey(const ValueKey('warm-morph-shared-title')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('warm-morph-shared-icon')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('warm-morph-shared-title')),
+        findsOneWidget,
+      );
       final bodyOpacityFinder = find
           .descendant(
             of: find.byType(WarmMorphBodySlot),
@@ -974,7 +1023,11 @@ void main() {
       );
       expect(t.getSize(loaderBtnFinder), equals(acquireSizeBefore));
       expect(
-        t.widget<FilledButton>(loaderBtnFinder).style!.backgroundColor!.resolve({}),
+        t
+            .widget<FilledButton>(loaderBtnFinder)
+            .style!
+            .backgroundColor!
+            .resolve({}),
         const Color(0xFF356AC3),
       );
 
@@ -1028,9 +1081,7 @@ void main() {
     },
   );
 
-  test(
-    'WaterCodeSessionCache tracks hot window, live cooldown, generation guard, and clear',
-    () {
+  test('WaterCodeSessionCache tracks hot window, live cooldown, generation guard, and clear', () {
       var fakeNow = DateTime(2026, 12, 27, 18, 0, 0);
       final cache = WaterCodeSessionCache.instance;
       cache.resetForTest(clock: () => fakeNow);
@@ -1079,8 +1130,7 @@ void main() {
       cache.clearAndBumpGeneration();
       expect(cache.snapshot, isNull);
       expect(cache.generation, greaterThan(gen1));
-    },
-  );
+  });
 
   testWidgets(
     'reopening within 15s hot window shows cached code statically on frame 0 without replay or startSession, and executes lazy end on tap',
