@@ -1,4 +1,6 @@
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 
 import '../../core/app_state.dart';
@@ -159,8 +161,10 @@ class CampusScreen extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const YixiaoyuanExternalRow(),
-                const WarmCardDivider(),
+                if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) ...[
+                  const YixiaoyuanExternalRow(),
+                  const WarmCardDivider(),
+                ],
                 _CampusCompactActionRow(
                   rowKey: const ValueKey('campus-jwxt'),
                   icon: CupertinoIcons.desktopcomputer,

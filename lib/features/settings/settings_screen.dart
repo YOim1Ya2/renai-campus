@@ -1,4 +1,6 @@
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 
 import '../../core/app_state.dart';
@@ -103,6 +105,8 @@ class SettingsScreen extends StatelessWidget {
         state.schedule != null ||
         state.gradeMeta != null ||
         state.examMeta != null;
+    final isAndroid =
+        !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
     final mediaPadding = MediaQuery.paddingOf(context);
 
@@ -217,60 +221,62 @@ class SettingsScreen extends StatelessWidget {
                           },
                         ),
                       ),
-                      const WarmCardDivider(indent: 52, endIndent: 16),
-                      WarmGroupRow(
-                        minHeight: 68,
-                        leading: WarmIconBadge(
-                          icon: CupertinoIcons.square_grid_2x2,
-                          background: dark
-                              ? const Color(0xFF1F2B38)
-                              : (warm
-                                    ? const Color(0xFFEAF0F6)
-                                    : colors.primaryContainer),
-                          foreground: dark
-                              ? const Color(0xFF8FB8FF)
-                              : (warm
-                                    ? const Color(0xFF355C87)
-                                    : colors.onPrimaryContainer),
-                        ),
-                        title: Text('桌面课表组件', style: rowTitleStyle),
-                        trailing: Semantics(
-                          button: true,
-                          label: '添加',
-                          child: PaperPressable(
-                            key: const ValueKey('pin-schedule-widget'),
-                            weight: PressWeight.light,
-                            borderRadius: BorderRadius.circular(12),
-                            onTap: () => _pin(context),
-                            child: DecoratedBox(
-                              decoration: ShapeDecoration(
-                                color: pinPillBg,
-                                shape: RoundedSuperellipseBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                  side: BorderSide(
-                                    color: pinPillBorder,
-                                    width: 0.7,
+                      if (isAndroid) ...[
+                        const WarmCardDivider(indent: 52, endIndent: 16),
+                        WarmGroupRow(
+                          minHeight: 68,
+                          leading: WarmIconBadge(
+                            icon: CupertinoIcons.square_grid_2x2,
+                            background: dark
+                                ? const Color(0xFF1F2B38)
+                                : (warm
+                                      ? const Color(0xFFEAF0F6)
+                                      : colors.primaryContainer),
+                            foreground: dark
+                                ? const Color(0xFF8FB8FF)
+                                : (warm
+                                      ? const Color(0xFF355C87)
+                                      : colors.onPrimaryContainer),
+                          ),
+                          title: Text('桌面课表组件', style: rowTitleStyle),
+                          trailing: Semantics(
+                            button: true,
+                            label: '添加',
+                            child: PaperPressable(
+                              key: const ValueKey('pin-schedule-widget'),
+                              weight: PressWeight.light,
+                              borderRadius: BorderRadius.circular(12),
+                              onTap: () => _pin(context),
+                              child: DecoratedBox(
+                                decoration: ShapeDecoration(
+                                  color: pinPillBg,
+                                  shape: RoundedSuperellipseBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                    side: BorderSide(
+                                      color: pinPillBorder,
+                                      width: 0.7,
+                                    ),
                                   ),
                                 ),
-                              ),
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                  vertical: 8,
-                                ),
-                                child: Text(
-                                  '添加',
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
-                                    color: pinPillFg,
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 8,
+                                  ),
+                                  child: Text(
+                                    '添加',
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600,
+                                      color: pinPillFg,
+                                    ),
                                   ),
                                 ),
                               ),
                             ),
                           ),
                         ),
-                      ),
+                      ],
                       const WarmCardDivider(indent: 52, endIndent: 16),
                       WarmGroupRow(
                         minHeight: 68,
@@ -365,9 +371,11 @@ class SettingsScreen extends StatelessWidget {
                     ],
                   ),
                 ),
-                const SizedBox(height: 22),
-                _section(context, '辅助与服务'),
-                const WarmGroupedCard(child: AdSkipSettingsTile()),
+                if (isAndroid) ...[
+                  const SizedBox(height: 22),
+                  _section(context, '辅助与服务'),
+                  const WarmGroupedCard(child: AdSkipSettingsTile()),
+                ],
                 const SizedBox(height: 22),
                 _section(context, '关于与开源'),
                 WarmGroupedCard(
@@ -377,7 +385,7 @@ class SettingsScreen extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          '仁爱校园 1.0.0 · Android',
+                          '仁爱校园 1.0.0 · ${defaultTargetPlatform == TargetPlatform.iOS ? 'iOS' : 'Android'}',
                           style: TextStyle(
                             fontSize: 15,
                             fontWeight: FontWeight.w700,

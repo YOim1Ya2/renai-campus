@@ -95,19 +95,19 @@ void main() {
     float topFacing = clamp(-normal.y * 0.5 + 0.5, 0.0, 1.0);
     float bottomFacing = clamp(normal.y * 0.5 + 0.5, 0.0, 1.0);
 
-    float topSpecAlpha = mix(0.78, 0.20, dark) * rimLine * pow(topFacing, 1.25);
+    float topSpecAlpha = mix(0.78, 0.20, dark) * rimLine * pow(max(topFacing, 1e-4), 1.25);
     col = mix(col, vec3(1.0), topSpecAlpha);
 
-    float bottomSpecAlpha = mix(0.32, 0.10, dark) * smoothstep(2.2 * dpr, 0.0, depth) * pow(bottomFacing, 1.5);
+    float bottomSpecAlpha = mix(0.32, 0.10, dark) * smoothstep(2.2 * dpr, 0.0, depth) * pow(max(bottomFacing, 1e-4), 1.5);
     col = mix(col, vec3(1.0), bottomSpecAlpha);
 
     vec3 bottomEdge = mix(vec3(0.094, 0.094, 0.086), vec3(0.0), dark);
-    float bottomEdgeAlpha = mix(0.08, 0.20, dark) * smoothstep(1.2 * dpr, 0.0, depth) * pow(bottomFacing, 1.4);
+    float bottomEdgeAlpha = mix(0.08, 0.20, dark) * smoothstep(1.2 * dpr, 0.0, depth) * pow(max(bottomFacing, 1e-4), 1.4);
     col = mix(col, bottomEdge, bottomEdgeAlpha);
 
     // Subtle curved sheen across both top and bottom bezels.
-    float topSheen = bezel * pow(topFacing, 2.0) * mix(0.10, 0.045, dark);
-    float bottomSheen = bezel * pow(bottomFacing, 2.0) * mix(0.075, 0.035, dark);
+    float topSheen = bezel * (topFacing * topFacing) * mix(0.10, 0.045, dark);
+    float bottomSheen = bezel * (bottomFacing * bottomFacing) * mix(0.075, 0.035, dark);
     col += vec3(topSheen + bottomSheen);
 
     vec3 baseBg = sampleBackdrop(fragPx).rgb;
@@ -124,7 +124,7 @@ void main() {
 
     float rimWidth = 9.5 * dpr;
     float edgeT = clamp(1.0 - pillDepth / rimWidth, 0.0, 1.0);
-    float rim = pow(edgeT, 1.7);
+    float rim = pow(max(edgeT, 1e-4), 1.7);
 
     // Restrained convex magnification (1.035x) so icons and text stay crisp.
     float zoom = 1.0 + 0.035 * strength;
@@ -154,17 +154,17 @@ void main() {
     float topFacing = clamp(-pillNormal.y * 0.5 + 0.5, 0.0, 1.0);
     float bottomFacing = clamp(pillNormal.y * 0.5 + 0.5, 0.0, 1.0);
 
-    float specTop = rimHairline * pow(topFacing, 1.4) * mix(0.55, 0.28, dark) * strength;
+    float specTop = rimHairline * pow(max(topFacing, 1e-4), 1.4) * mix(0.55, 0.28, dark) * strength;
     col = mix(col, vec3(1.0), specTop);
 
-    float specBot = rimHairline * pow(bottomFacing, 1.45) * mix(0.28, 0.14, dark) * strength;
+    float specBot = rimHairline * pow(max(bottomFacing, 1e-4), 1.45) * mix(0.28, 0.14, dark) * strength;
     col = mix(col, vec3(1.0), specBot);
 
-    float caustic = smoothstep(4.5 * dpr, 0.5 * dpr, pillDepth) * pow(bottomFacing, 2.0) * mix(0.06, 0.035, dark) * strength;
+    float caustic = smoothstep(4.5 * dpr, 0.5 * dpr, pillDepth) * (bottomFacing * bottomFacing) * mix(0.06, 0.035, dark) * strength;
     col += vec3(caustic);
 
     // Subtle bottom edge contact shade for clear glass thickness.
-    float edgeShade = smoothstep(1.1 * dpr, 0.0, pillDepth) * pow(bottomFacing, 1.6) * mix(0.06, 0.18, dark) * strength;
+    float edgeShade = smoothstep(1.1 * dpr, 0.0, pillDepth) * pow(max(bottomFacing, 1e-4), 1.6) * mix(0.06, 0.18, dark) * strength;
     col = mix(col, vec3(0.094, 0.094, 0.086), edgeShade);
 
     vec3 baseBg = sampleBackdrop(fragPx).rgb;

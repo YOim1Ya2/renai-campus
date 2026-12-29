@@ -91,8 +91,9 @@ void main() {
 
   // Broad silk folds + luminous flowing highlight veins.
   float ribbon = smoothstep(0.32, 0.74, field);
-  float veinA = pow(clamp(1.0 - abs(r.x - 0.50) * 3.0, 0.0, 1.0), 2.0);
-  float veinB = pow(clamp(1.0 - abs(r.y - 0.54) * 3.4, 0.0, 1.0), 2.2) * 0.65;
+  float veinABase = clamp(1.0 - abs(r.x - 0.50) * 3.0, 0.0, 1.0);
+  float veinA = veinABase * veinABase;
+  float veinB = pow(max(clamp(1.0 - abs(r.y - 0.54) * 3.4, 0.0, 1.0), 1e-4), 2.2) * 0.65;
   float sheen = clamp(veinA + veinB, 0.0, 1.0);
 
   // Lively wavefront: resting S-wave + velocity parabola + pointer Gaussian bulge.
@@ -151,7 +152,7 @@ void main() {
     float alpha = fillMask * clamp(density + silkContrast, 0.30, 0.88);
 
     vec3 pigment = mix(uDeepColor, uMidColor, smoothstep(0.20, 0.78, field) * 0.82);
-    pigment = mix(pigment, uHighlightColor, sheen * 0.54 + pow(ribbon, 2.0) * 0.24);
+    pigment = mix(pigment, uHighlightColor, sheen * 0.54 + (ribbon * ribbon) * 0.24);
     color = mix(uBaseColor, pigment, alpha);
 
     // Restrained moon-white / pale-jade luminous silk wavefront.

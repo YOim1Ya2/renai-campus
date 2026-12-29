@@ -2,6 +2,8 @@ import 'dart:async';
 
 // This project uses the SDK Material library and has no material_ui dependency.
 // ignore: deprecated_member_use
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -328,6 +330,9 @@ class _WaterWarmupHostState extends State<WaterWarmupHost> {
 
   @override
   Widget build(BuildContext context) {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+      return const SizedBox.shrink();
+    }
     final cache = WaterCodeSessionCache.instance;
     return ValueListenableBuilder<bool>(
       valueListenable: cache.warmupHostActive,

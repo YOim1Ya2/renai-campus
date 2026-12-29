@@ -6,6 +6,8 @@ import 'dart:ui' show ImageFilter;
 // This project uses the SDK Material library and has no material_ui dependency.
 // ignore: deprecated_member_use
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -739,21 +741,22 @@ class _WaterCodePageState extends State<WaterCodePage>
     return Stack(
       fit: StackFit.expand,
       children: [
-        Positioned.fill(
-          child: ExcludeSemantics(
-            child: IgnorePointer(
-              child: Opacity(
-                opacity: .01,
-                child: AndroidView(
-                  viewType: 'renai_campus/water_background',
-                  onPlatformViewCreated: (_) {
-                    if (mounted) _load();
-                  },
+        if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
+          Positioned.fill(
+            child: ExcludeSemantics(
+              child: IgnorePointer(
+                child: Opacity(
+                  opacity: .01,
+                  child: AndroidView(
+                    viewType: 'renai_campus/water_background',
+                    onPlatformViewCreated: (_) {
+                      if (mounted) _load();
+                    },
+                  ),
                 ),
               ),
             ),
           ),
-        ),
         Positioned.fill(child: ColoredBox(color: wc.paper)),
         SafeArea(child: foreground),
       ],

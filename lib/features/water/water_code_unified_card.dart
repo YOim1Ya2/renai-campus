@@ -117,7 +117,11 @@ class _WaterBackgroundHost extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (controller.isDisposed) return const SizedBox.shrink();
+    if (controller.isDisposed ||
+        kIsWeb ||
+        defaultTargetPlatform != TargetPlatform.android) {
+      return const SizedBox.shrink();
+    }
     return ValueListenableBuilder<bool>(
       valueListenable: controller.mountHost,
       builder: (_, mounted, _) {

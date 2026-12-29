@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 
 import '../../core/app_state.dart';
@@ -82,7 +84,9 @@ class _TodayScreenState extends State<TodayScreen> {
   }
 
   void _maybeScheduleWaterWarmup() {
-    if (_waterWarmupScheduled ||
+    if (kIsWeb ||
+        defaultTargetPlatform != TargetPlatform.android ||
+        _waterWarmupScheduled ||
         !widget.active ||
         !widget.state.hasSession ||
         widget.state.sessionExpired ||
@@ -166,6 +170,8 @@ class _TodayScreenState extends State<TodayScreen> {
     final mediaPadding = MediaQuery.paddingOf(context);
     final examBanner = _resolveExamBanner(state, now);
     final finishedTodayCount = _finishedTodayCount(state, now);
+    final showAndroidTopActions =
+        !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
     final page = WarmScrollEdgeFade(
       topKey: const ValueKey('today-top-fade'),
@@ -207,16 +213,17 @@ class _TodayScreenState extends State<TodayScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        WaterCodeAction(
-                          bridge: widget.assistBridge,
-                          builder: (water) => _TopActionRow(
-                            water: water,
-                            onOpen: widget.onOpen,
-                            onOpenExpress: widget.onOpenExpress,
+                        if (showAndroidTopActions)
+                          WaterCodeAction(
+                            bridge: widget.assistBridge,
+                            builder: (water) => _TopActionRow(
+                              water: water,
+                              onOpen: widget.onOpen,
+                              onOpenExpress: widget.onOpenExpress,
+                            ),
                           ),
-                        ),
                         if (examBanner != null) ...[
-                          const SizedBox(height: 22),
+                          if (showAndroidTopActions) const SizedBox(height: 22),
                           const _GroupHeading(
                             key: ValueKey('today-exam-group-heading'),
                             title: '近期考试',
@@ -229,7 +236,7 @@ class _TodayScreenState extends State<TodayScreen> {
                                 () => widget.onOpen(TodayDestination.exams),
                           ),
                           const SizedBox(height: 20),
-                        ] else ...[
+                        ] else if (showAndroidTopActions) ...[
                           const SizedBox(height: 22),
                         ],
                         _TodayScheduleCard(
