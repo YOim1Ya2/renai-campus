@@ -8,10 +8,12 @@ import 'package:flutter/material.dart';
 import '../../core/app_state.dart';
 import '../../core/exam_reminders.dart';
 import '../../core/ui/actions.dart';
+import '../../core/ui/app_update_dialog.dart';
 import '../../core/ui/fade_indexed_stack.dart';
 import '../../core/ui/portal_expired_banner.dart';
 import '../../core/ui/prism_liquid_dock.dart';
 import '../../core/ui/reduced_glass.dart';
+import '../../data/app_update_service.dart';
 import '../campus/campus_screen.dart';
 import '../exams/exam_screen.dart';
 import '../express/express_dock.dart';
@@ -30,9 +32,20 @@ class HomeShell extends StatefulWidget {
     super.key,
     required this.state,
     this.showOnboardingOverview = false,
+    this.updateService,
+    this.silentUpdateCheckDelay = const Duration(milliseconds: 1500),
   });
   final AppState state;
   final bool showOnboardingOverview;
+  final AppUpdateService? updateService;
+  final Duration silentUpdateCheckDelay;
+
+  static bool _sessionUpdateChecked = false;
+
+  @visibleForTesting
+  static void resetSessionUpdateCheckForTesting() {
+    _sessionUpdateChecked = false;
+  }
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -44,6 +57,7 @@ class _HomeShellState extends State<HomeShell> {
   final _index = ValueNotifier(0);
   Timer? _midnight;
   Timer? _onboardingTimer;
+  Timer? _updateCheckTimer;
   late final AppLifecycleListener _lifecycle;
   bool _onboardingTriggered = false;
   late bool _hadSession;
@@ -69,6 +83,33 @@ class _HomeShellState extends State<HomeShell> {
         _maybeShowOnboardingOverview,
       );
     }
+    if (!HomeShell._sessionUpdateChecked) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || HomeShell._sessionUpdateChecked) return;
+        _updateCheckTimer = Timer(
+          widget.silentUpdateCheckDelay,
+          _runSilentUpdateCheck,
+        );
+      });
+    }
+  }
+
+  Future<void> _runSilentUpdateCheck() async {
+    if (!mounted || HomeShell._sessionUpdateChecked) return;
+    if (widget.showOnboardingOverview && !state.onboardingOverviewSeen) return;
+    if (ModalRoute.of(context)?.isCurrent != true) return;
+    HomeShell._sessionUpdateChecked = true;
+    final service = widget.updateService ?? AppUpdateService();
+    final result = await service.checkForUpdate(silent: true);
+    if (!mounted || !result.hasUpdate || result.remoteInfo == null) return;
+    if (ModalRoute.of(context)?.isCurrent != true) return;
+    await showAppUpdateDialog(
+      context,
+      info: result.remoteInfo!,
+      currentVersion: result.currentVersion,
+      allowIgnore: true,
+      service: service,
+    );
   }
 
   void _maybeShowOnboardingOverview() {
@@ -95,6 +136,7 @@ class _HomeShellState extends State<HomeShell> {
   void dispose() {
     _midnight?.cancel();
     _onboardingTimer?.cancel();
+    _updateCheckTimer?.cancel();
     _lifecycle.dispose();
     _index.dispose();
     state.removeListener(_onState);
@@ -137,7 +179,7 @@ class _HomeShellState extends State<HomeShell> {
     final pages = [
       TimetableScreen(state: state),
       CampusScreen(state: state, onOpenTimetable: () => _selectTab(1)),
-      SettingsScreen(state: state),
+      SettingsScreen(state: state, updateService: widget.updateService),
     ];
     final shell = _LockShellBottomInsets(
       child: RepaintBoundary(

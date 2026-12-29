@@ -2,7 +2,9 @@ package io.github.yoim1ya2.renaicampus
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.webkit.CookieManager
 import com.aggapp.app.MsqBootstrap
 import com.aggapp.app.express.ExpressLaunchContract
@@ -33,6 +35,13 @@ class MainActivity : FlutterActivity() {
                 when (call.method) {
                     "launchPackage" -> result.success(launchPackage(target))
                     "openAppMarket" -> result.success(openAppMarket(target))
+                    else -> result.notImplemented()
+                }
+            }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "renai_campus/app_info")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "getAppVersion" -> result.success(readAppVersion())
                     else -> result.notImplemented()
                 }
             }
@@ -159,6 +168,35 @@ class MainActivity : FlutterActivity() {
             true
         } catch (_: Exception) {
             false
+        }
+    }
+
+    private fun readAppVersion(): Map<String, Any> {
+        return try {
+            val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                packageManager.getPackageInfo(
+                    packageName,
+                    PackageManager.PackageInfoFlags.of(0),
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                packageManager.getPackageInfo(packageName, 0)
+            }
+            val buildNumber = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                info.longVersionCode
+            } else {
+                @Suppress("DEPRECATION")
+                info.versionCode.toLong()
+            }
+            mapOf(
+                "versionName" to (info.versionName?.takeIf { it.isNotBlank() } ?: "1.0.0"),
+                "buildNumber" to buildNumber.toInt(),
+            )
+        } catch (_: Exception) {
+            mapOf(
+                "versionName" to "1.0.0",
+                "buildNumber" to 1,
+            )
         }
     }
 

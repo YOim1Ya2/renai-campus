@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../core/app_state.dart';
 import '../../core/platform/assist_bridge.dart';
 import '../../core/ui/actions.dart';
+import '../../core/ui/app_update_dialog.dart';
 import '../../core/ui/assist_settings.dart';
 import '../../core/ui/dot_matrix_loader.dart';
 import '../../core/ui/paper_haptics.dart';
@@ -18,14 +19,16 @@ import '../../core/ui/warm_ios_switch.dart';
 import '../../core/ui/warm_paper_dialog.dart';
 import '../../core/ui/warm_scroll_edge_fade.dart';
 import '../../core/ui/warm_segmented_control.dart';
+import '../../data/app_update_service.dart';
 import '../../theme/palette.dart';
 import 'timetable_slots_page.dart';
 
 part 'ad_skip_settings_page.dart';
 
 class SettingsScreen extends StatelessWidget {
-  const SettingsScreen({super.key, required this.state});
+  const SettingsScreen({super.key, required this.state, this.updateService});
   final AppState state;
+  final AppUpdateService? updateService;
 
   Future<void> _clearEverything(BuildContext context) async {
     final confirmed = await showWarmPaperConfirmDialog(
@@ -379,49 +382,61 @@ class SettingsScreen extends StatelessWidget {
                 const SizedBox(height: 22),
                 _section(context, '关于与开源'),
                 WarmGroupedCard(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '仁爱校园 1.0.0 · ${defaultTargetPlatform == TargetPlatform.iOS ? 'iOS' : 'Android'}',
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                            color: ink,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _AppUpdateTile(
+                        service: updateService,
+                        titleStyle: rowTitleStyle,
+                      ),
+                      const WarmCardDivider(indent: 52, endIndent: 16),
+                      Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '仁爱校园 1.0.0 · ${defaultTargetPlatform == TargetPlatform.iOS ? 'iOS' : 'Android'}',
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                                color: ink,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            SelectableText(
+                              '本项目基于 adnogpu/newclass（MIT）二次开发，保留原作者 Copyright (c) 2026 adnogpu 声明与完整 MIT 许可文本。',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                fontSize: 12.5,
+                                height: 1.5,
+                                color: secondary,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            SelectableText(
+                              '原生快递模块及液态玻璃组件致谢 Alansmaolt/SchedR（MIT，遵循其非商业使用政策）、njpemo/MaShangQu-APP（MIT）与 Kyant0/AndroidLiquidGlass（Apache-2.0），详见仓库 THIRD_PARTY_NOTICES.md。',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                fontSize: 12.5,
+                                height: 1.5,
+                                color: secondary,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            SelectableText(
+                              '天津仁爱学院一站式校园 App · 仅供个人学习与非商业自用，教务端仅执行只读查询。',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                fontSize: 12.5,
+                                height: 1.5,
+                                color: muted,
+                              ),
+                            ),
+                          ],
                         ),
-                        const SizedBox(height: 8),
-                        SelectableText(
-                          '本项目基于 adnogpu/newclass（MIT）二次开发，保留原作者 Copyright (c) 2026 adnogpu 声明与完整 MIT 许可文本。',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            fontSize: 12.5,
-                            height: 1.5,
-                            color: secondary,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        SelectableText(
-                          '原生快递模块及液态玻璃组件致谢 Alansmaolt/SchedR（MIT，遵循其非商业使用政策）、njpemo/MaShangQu-APP（MIT）与 Kyant0/AndroidLiquidGlass（Apache-2.0），详见仓库 THIRD_PARTY_NOTICES.md。',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            fontSize: 12.5,
-                            height: 1.5,
-                            color: secondary,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        SelectableText(
-                          '天津仁爱学院一站式校园 App · 仅供个人学习与非商业自用，教务端仅执行只读查询。',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            fontSize: 12.5,
-                            height: 1.5,
-                            color: muted,
-                          ),
-                        ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
               ],
@@ -438,6 +453,119 @@ class SettingsScreen extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(left: 4, bottom: 10),
       child: Text(title, style: warmSectionTitleStyle(context)),
+    );
+  }
+}
+
+class _AppUpdateTile extends StatefulWidget {
+  const _AppUpdateTile({this.service, required this.titleStyle});
+
+  final AppUpdateService? service;
+  final TextStyle? titleStyle;
+
+  @override
+  State<_AppUpdateTile> createState() => _AppUpdateTileState();
+}
+
+class _AppUpdateTileState extends State<_AppUpdateTile> {
+  late final AppUpdateService _service = widget.service ?? AppUpdateService();
+  String _versionName = AppVersionInfo.fallback.versionName;
+  bool _checking = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadCurrentVersion();
+  }
+
+  Future<void> _loadCurrentVersion() async {
+    final info = await _service.getCurrentVersion();
+    if (!mounted || info.versionName == _versionName) return;
+    setState(() => _versionName = info.versionName);
+  }
+
+  Future<void> _checkForUpdate() async {
+    if (_checking) return;
+    setState(() => _checking = true);
+    final result = await _service.checkForUpdate(silent: false);
+    if (!mounted) return;
+    setState(() {
+      _checking = false;
+      _versionName = result.currentVersion.versionName;
+    });
+
+    switch (result.status) {
+      case AppUpdateStatus.updateAvailable:
+        final info = result.remoteInfo;
+        if (info == null) return;
+        await showAppUpdateDialog(
+          context,
+          info: info,
+          currentVersion: result.currentVersion,
+          allowIgnore: false,
+          service: _service,
+        );
+      case AppUpdateStatus.upToDate:
+      case AppUpdateStatus.ignored:
+        showMessage(context, '当前已是最新版本');
+      case AppUpdateStatus.unavailable:
+        showMessage(context, '暂未获取到版本信息，请稍后再试');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final dark = colors.brightness == Brightness.dark;
+    final warm = isWarmToday(context);
+    final muted = warm ? WarmPaper.inkMuted : colors.onSurfaceVariant;
+
+    return WarmGroupRow(
+      key: const ValueKey('settings-check-update'),
+      minHeight: 64,
+      leading: WarmIconBadge(
+        icon: CupertinoIcons.arrow_down_circle,
+        background: dark
+            ? const Color(0xFF1F2B38)
+            : (warm ? const Color(0xFFEAF0F6) : colors.primaryContainer),
+        foreground: dark
+            ? const Color(0xFF8FB8FF)
+            : (warm ? const Color(0xFF355C87) : colors.onPrimaryContainer),
+      ),
+      title: Text('检查更新', style: widget.titleStyle),
+      trailing: _checking
+          ? Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DotMatrixLoader(size: 14, color: muted),
+                const SizedBox(width: 6),
+                Text(
+                  '检查中…',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w500,
+                    color: muted,
+                  ),
+                ),
+              ],
+            )
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'v$_versionName',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w500,
+                    color: muted,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+                const SizedBox(width: 4),
+                const WarmChevron(),
+              ],
+            ),
+      onTap: _checking ? null : _checkForUpdate,
     );
   }
 }
