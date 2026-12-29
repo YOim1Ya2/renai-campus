@@ -1,5 +1,6 @@
 import java.io.FileInputStream
 import java.util.Properties
+import org.gradle.api.GradleException
 
 plugins {
     id("com.android.application")
@@ -7,12 +8,50 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-val keystoreProperties = Properties()
-val keystorePropertiesFile = file("key.properties")
-if (keystorePropertiesFile.exists()) {
-    keystoreProperties.load(FileInputStream(keystorePropertiesFile))
+val releaseKeystorePropertiesFile = rootProject.file("key.properties")
+val releaseSigningPropertyNames = listOf("storePassword", "keyPassword", "keyAlias", "storeFile")
+val releaseSigningProperties = Properties()
+val releaseSigningIssues = mutableListOf<String>()
+
+if (!releaseKeystorePropertiesFile.isFile) {
+    releaseSigningIssues += "missing ${releaseKeystorePropertiesFile.path}"
+} else {
+    FileInputStream(releaseKeystorePropertiesFile).use { releaseSigningProperties.load(it) }
+    val missingProperties = releaseSigningPropertyNames.filter {
+        releaseSigningProperties.getProperty(it).isNullOrBlank()
+    }
+    if (missingProperties.isNotEmpty()) {
+        releaseSigningIssues += "missing or blank properties: ${missingProperties.joinToString()}"
+    } else {
+        val keystorePath = releaseSigningProperties.getProperty("storeFile")
+        if (!keystorePath.endsWith(".jks", ignoreCase = true)) {
+            releaseSigningIssues += "storeFile must point to a .jks file"
+        } else if (!file(keystorePath).isFile) {
+            releaseSigningIssues += "storeFile does not point to an existing file"
+        }
+    }
 }
-val hasReleaseKeystore = keystoreProperties.getProperty("storeFile") != null
+val isReleaseSigningReady = releaseSigningIssues.isEmpty()
+
+val validateReleaseSigning = tasks.register("validateReleaseSigning") {
+    group = "verification"
+    description = "校验 Release 正式签名配置；失败时拒绝回退到 debug 签名。"
+    doLast {
+        if (!isReleaseSigningReady) {
+            throw GradleException(
+                "Refusing release build: invalid signing configuration (${releaseSigningIssues.joinToString("; ")}). " +
+                    "Configure storePassword, keyPassword, keyAlias and storeFile in android/key.properties; " +
+                    "storeFile must point to an existing .jks file. Release builds never fall back to debug signing.",
+            )
+        }
+    }
+}
+
+tasks.configureEach {
+    if (name != "validateReleaseSigning" && name.contains("Release")) {
+        dependsOn(validateReleaseSigning)
+    }
+}
 
 android {
     namespace = "io.github.yoim1ya2.renaicampus"
@@ -25,12 +64,12 @@ android {
     }
 
     signingConfigs {
-        if (hasReleaseKeystore) {
+        if (isReleaseSigningReady) {
             create("release") {
-                keyAlias = keystoreProperties.getProperty("keyAlias")
-                keyPassword = keystoreProperties.getProperty("keyPassword")
-                storeFile = file(keystoreProperties.getProperty("storeFile"))
-                storePassword = keystoreProperties.getProperty("storePassword")
+                keyAlias = releaseSigningProperties.getProperty("keyAlias")
+                keyPassword = releaseSigningProperties.getProperty("keyPassword")
+                storeFile = file(releaseSigningProperties.getProperty("storeFile"))
+                storePassword = releaseSigningProperties.getProperty("storePassword")
             }
         }
     }
@@ -53,11 +92,8 @@ android {
 
     buildTypes {
         release {
-            signingConfig = if (hasReleaseKeystore) {
-                signingConfigs.getByName("release")
-            } else {
-                // Local OSS-style builds without a private key use the debug key.
-                signingConfigs.getByName("debug")
+            if (isReleaseSigningReady) {
+                signingConfig = signingConfigs.getByName("release")
             }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
