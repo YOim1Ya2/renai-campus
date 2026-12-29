@@ -1,7 +1,6 @@
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 
-import '../../core/ui/actions.dart';
 import '../../core/ui/paper_haptics.dart';
 import '../../core/ui/paper_pressable.dart';
 import '../../core/ui/portal_widgets.dart';
@@ -9,129 +8,114 @@ import '../../core/ui/taut_bouncing_scroll_physics.dart';
 import '../../core/ui/warm_grouped_card.dart';
 import '../../core/ui/warm_pull_to_refresh.dart';
 import '../../core/ui/warm_scroll_edge_fade.dart';
+import '../../data/academic_notice_api.dart';
+import '../../data/academic_notice_models.dart';
 import '../../theme/palette.dart';
+import 'campus_external_links.dart';
 
-class AcademicNoticeItem {
-  const AcademicNoticeItem({
-    required this.id,
-    required this.title,
-    required this.department,
-    required this.date,
-    required this.paragraphs,
-    required this.attachmentName,
-    required this.attachmentSize,
+class AcademicNoticesScreen extends StatefulWidget {
+  const AcademicNoticesScreen({
+    super.key,
+    this.api,
+    this.urlLauncher,
+    this.imageBuilder,
   });
 
-  final String id;
-  final String title;
-  final String department;
-  final String date;
-  final List<String> paragraphs;
-  final String attachmentName;
-  final String attachmentSize;
+  /// Optional injected API client (caller retains ownership when supplied).
+  final AcademicNoticeApi? api;
+  final CampusUrlLauncher? urlLauncher;
+  final Widget Function(BuildContext context, String url, String alt)?
+  imageBuilder;
+
+  @override
+  State<AcademicNoticesScreen> createState() => _AcademicNoticesScreenState();
 }
 
-const _previewNotices = <AcademicNoticeItem>[
-  AcademicNoticeItem(
-    id: 'final-exam-arrangement',
-    title: '关于开展 2026-2027 学年第 1 学期期末考试安排核对的通知',
-    department: '教务处考务科',
-    date: '2026-12-26',
-    paragraphs: [
-      '各教学单位、全体在校本科生：',
-      '本学期公共基础课及专业必修课期末考试日程已初步编排完成，请同学们及时登录教务系统或在本应用「考试安排」页面核对个人考试时间、考场楼栋与座位号。',
-      '若存在同一时段两门课程考试冲突、漏排或考场信息异常情况，请于 12 月 31 日 16:00 前联系所在学院教学秘书汇总报教务处考务科处理。',
-      '考试当日请务必携带本人有效身份证件及学生证（或校园一卡通），提前 15 分钟到达考场并自觉遵守考场纪律。',
-    ],
-    attachmentName: '2026-2027学年第一学期期末考试考场分布表.pdf',
-    attachmentSize: '428 KB',
-  ),
-  AcademicNoticeItem(
-    id: 'next-term-course-selection',
-    title: '关于 2026-2027 学年第 2 学期本科生分阶段选课工作的通知',
-    department: '教务处教学运行科',
-    date: '2026-12-22',
-    paragraphs: [
-      '全体在校本科生：',
-      '下学期选课工作将分为「预选」、「正选」与「补退选」三个阶段进行。第一阶段预选将于 2027 年 1 月 4 日 10:00 开启，至 1 月 7 日 17:00 结束。',
-      '请同学们结合本专业培养方案与已修学分情况提前拟定选课清单；通识选修课每学期原则上限选 2 门，体育选项课须按年级批次在规定时间内完成填报。',
-      '选课结束后请务必核实个人课表，未在教务系统完成正式选课手续者不得参加对应课程考核。',
-    ],
-    attachmentName: '2026-2027学年第2学期本科生选课操作指引.pdf',
-    attachmentSize: '312 KB',
-  ),
-  AcademicNoticeItem(
-    id: 'deferred-retake-application',
-    title: '关于办理本学期期末缓考申请及下学期重修报名的说明',
-    department: '教务处学籍科',
-    date: '2026-12-18',
-    paragraphs: [
-      '因突发疾病、重大不可抗力等特殊原因确无法按时参加期末考试的学生，须在对应科目开考前通过教务系统提交缓考申请，并附二甲及以上医院诊断证明或相关佐证材料，经学院审批后报教务处备案。',
-      '未提前办理缓考手续擅自缺考者，该课程成绩按「缺考」记，不予安排补考。',
-      '下学期课程重修报名将于新学期第 2 周统一开放，具体跟班重修与单开班安排届时另行通知。',
-    ],
-    attachmentName: '天津仁爱学院本科生缓考申请审批表.docx',
-    attachmentSize: '64 KB',
-  ),
-  AcademicNoticeItem(
-    id: 'cet-exam-notice',
-    title: '2026 年下半年全国大学英语四、六级考试（CET）考前温馨提示',
-    department: '教务处考务科',
-    date: '2026-12-10',
-    paragraphs: [
-      '本次全国大学英语四、六级考试将于本周末在 1教、2教、6教标准化考场举行。考生请提前通过报名网站打印纸质准考证并核对听力试音频率。',
-      '请自备 2B 铅笔、黑色签字笔、橡皮及调频收音机（配足电池）；严禁将手机、智能手表及其他具备收发功能的电子设备带入座位。',
-      '听力试音时间为考前一日 14:00–17:00，如遇调频干扰请及时向考务值班室反馈。',
-    ],
-    attachmentName: 'CET考场楼栋分布及听力调频说明.pdf',
-    attachmentSize: '215 KB',
-  ),
-  AcademicNoticeItem(
-    id: 'new-year-holiday-schedule',
-    title: '关于 2027 年元旦放假期间教学安排调整的通知',
-    department: '教务处',
-    date: '2026-12-08',
-    paragraphs: [
-      '根据学校 2027 年元旦放假安排，1 月 1 日（周五）至 1 月 3 日（周日）放假调休，共 3 天。',
-      '放假期间原安排的全校本科生课程（含实验实训环节）一律停课，不再统一安排补课；确需调整进度的课程，请任课教师通过教务系统履行调课手续并提前通知班级学生。',
-      '1 月 4 日（周一）起正常按原课表行课。',
-    ],
-    attachmentName: '2027年元旦放假教学调整一览表.pdf',
-    attachmentSize: '126 KB',
-  ),
-  AcademicNoticeItem(
-    id: 'graduation-thesis-midterm',
-    title: '关于开展 2027 届本科毕业论文（设计）开题与中期准备的通知',
-    department: '教务处实践教学科',
-    date: '2026-12-03',
-    paragraphs: [
-      '2027 届本科毕业生开题报告提交工作已进入收尾阶段，请尚未完成导师审核的同学尽快在毕业设计管理系统中完善开题材料。',
-      '各学院应于寒假前完成选题审核与任务书下达，督促学生利用假期推进文献调研与方案设计，为下学期第 6 周中期检查做好准备。',
-    ],
-    attachmentName: '2027届本科毕业论文格式规范模板.docx',
-    attachmentSize: '188 KB',
-  ),
-  AcademicNoticeItem(
-    id: 'major-transfer-minor',
-    title: '关于 2026 级本科生转专业及辅修专业预报名工作的预告',
-    department: '教务处学籍科',
-    date: '2026-11-28',
-    paragraphs: [
-      '为充分尊重学生专业志趣与个性化发展需求，学校拟于 2026-2027 学年第 2 学期初启动 2026 级本科生转专业及跨学院辅修专业报名工作。',
-      '有意向的同学可提前查阅《本科生转专业实施办法》，重点关注目标专业对先修课程、平均学分绩点及考核方式的具体要求。',
-    ],
-    attachmentName: '天津仁爱学院本科生转专业计划名额汇总（参考）.pdf',
-    attachmentSize: '304 KB',
-  ),
-];
+class _AcademicNoticesScreenState extends State<AcademicNoticesScreen> {
+  late final AcademicNoticeApi _api;
+  late final bool _ownsApi;
 
-class AcademicNoticesScreen extends StatelessWidget {
-  const AcademicNoticesScreen({super.key});
+  List<AcademicNoticeSummary> _items = const [];
+  String? _nextPageUrl;
+  int? _totalCount;
+  bool _loading = true;
+  bool _loadingMore = false;
+  String? _error;
 
-  Future<void> _handleRefresh(BuildContext context) async {
-    await Future<void>.delayed(const Duration(milliseconds: 240));
-    if (context.mounted) {
-      showMessage(context, '当前为本地预览数据，待接入教务公告接口');
+  @override
+  void initState() {
+    super.initState();
+    _ownsApi = widget.api == null;
+    _api = widget.api ?? AcademicNoticeApi();
+    _loadFirstPage();
+  }
+
+  @override
+  void dispose() {
+    if (_ownsApi) _api.close();
+    super.dispose();
+  }
+
+  Future<void> _loadFirstPage() async {
+    if (mounted) {
+      setState(() {
+        _loading = _items.isEmpty;
+        _error = null;
+      });
+    }
+    try {
+      final page = await _api.fetchList();
+      if (!mounted) return;
+      setState(() {
+        _items = page.items;
+        _nextPageUrl = page.nextPageUrl;
+        _totalCount = page.totalCount;
+        _loading = false;
+        _error = null;
+      });
+    } on AcademicNoticeException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = error.message;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = '加载校园快讯失败，请稍后重试';
+      });
+    }
+  }
+
+  Future<void> _loadMore() async {
+    final nextUrl = _nextPageUrl;
+    if (nextUrl == null || _loadingMore) return;
+    setState(() => _loadingMore = true);
+    try {
+      final page = await _api.fetchList(pageUrl: nextUrl);
+      if (!mounted) return;
+      final existing = {for (final item in _items) item.detailUrl};
+      final merged = [
+        ..._items,
+        for (final item in page.items)
+          if (!existing.contains(item.detailUrl)) item,
+      ];
+      setState(() {
+        _items = merged;
+        _nextPageUrl = page.nextPageUrl;
+        _totalCount = page.totalCount ?? _totalCount;
+        _loadingMore = false;
+      });
+    } on AcademicNoticeException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _loadingMore = false;
+        _error = error.message;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _loadingMore = false);
     }
   }
 
@@ -140,6 +124,7 @@ class AcademicNoticesScreen extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final warm = isWarmToday(context);
+    final dark = colors.brightness == Brightness.dark;
     final ink = warm ? WarmPaper.ink : colors.onSurface;
     final muted = warm ? WarmPaper.inkMuted : colors.onSurfaceVariant;
     final bottomInset = MediaQuery.paddingOf(context).bottom;
@@ -154,74 +139,237 @@ class AcademicNoticesScreen extends StatelessWidget {
           topHeight: 14,
           child: WarmPullToRefresh(
             topOffset: 8,
-            onRefresh: () => _handleRefresh(context),
+            onRefresh: _loadFirstPage,
             child: SingleChildScrollView(
               physics: const TautBouncingScrollPhysics.pullToRefresh(),
               padding: EdgeInsets.fromLTRB(20, 10, 20, bottomInset + 24),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  WarmGroupedCard(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        for (var i = 0; i < _previewNotices.length; i++) ...[
-                          if (i > 0)
-                            const WarmCardDivider(indent: 16, endIndent: 16),
-                          WarmGroupRow(
-                            key: ValueKey('campus-notice-${_previewNotices[i].id}'),
-                            minHeight: 68,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 13,
+                  if (_loading && _items.isEmpty)
+                    WarmGroupedCard(
+                      key: const ValueKey('notices-loading-state'),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 20,
+                          vertical: 34,
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const SizedBox(
+                              width: 22,
+                              height: 22,
+                              child: CircularProgressIndicator(strokeWidth: 2.2),
                             ),
-                            title: Text(
-                              _previewNotices[i].title,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.bodyLarge?.copyWith(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w500,
-                                height: 1.38,
-                                color: ink,
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures(),
-                                ],
+                            const SizedBox(height: 12),
+                            Text(
+                              '正在加载教务处校园快讯…',
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                fontSize: 13.5,
+                                color: muted,
                               ),
                             ),
-                            subtitle: Padding(
-                              padding: const EdgeInsets.only(top: 3),
-                              child: Text(
-                                '${_previewNotices[i].department} · ${_previewNotices[i].date}',
-                                maxLines: 1,
+                          ],
+                        ),
+                      ),
+                    )
+                  else if (_error != null && _items.isEmpty)
+                    WarmGroupedCard(
+                      key: const ValueKey('notices-error-state'),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 20,
+                          vertical: 30,
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              CupertinoIcons.exclamationmark_circle,
+                              size: 28,
+                              color: muted.withValues(alpha: 0.78),
+                            ),
+                            const SizedBox(height: 12),
+                            Text(
+                              '暂时无法获取快讯',
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w600,
+                                color: ink,
+                              ),
+                            ),
+                            const SizedBox(height: 5),
+                            Text(
+                              _error!,
+                              textAlign: TextAlign.center,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                fontSize: 12.5,
+                                color: muted,
+                              ),
+                            ),
+                            const SizedBox(height: 16),
+                            PaperPressable(
+                              key: const ValueKey('notices-retry-button'),
+                              weight: PressWeight.light,
+                              borderRadius: BorderRadius.circular(999),
+                              onTap: _loadFirstPage,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 20,
+                                  vertical: 9,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: dark
+                                      ? const Color(0xFFF5F4EF)
+                                      : (warm ? WarmPaper.ink : colors.primary),
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  '重试',
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: dark
+                                        ? const Color(0xFF181816)
+                                        : (warm
+                                              ? WarmPaper.card
+                                              : colors.onPrimary),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    )
+                  else if (_items.isEmpty)
+                    WarmGroupedCard(
+                      key: const ValueKey('notices-empty-state'),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 20,
+                          vertical: 34,
+                        ),
+                        child: Text(
+                          '暂无校园快讯',
+                          textAlign: TextAlign.center,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            fontSize: 14,
+                            color: muted,
+                          ),
+                        ),
+                      ),
+                    )
+                  else ...[
+                    WarmGroupedCard(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          for (var i = 0; i < _items.length; i++) ...[
+                            if (i > 0)
+                              const WarmCardDivider(indent: 16, endIndent: 16),
+                            WarmGroupRow(
+                              key: ValueKey('campus-notice-${_items[i].id}'),
+                              minHeight: 68,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 13,
+                              ),
+                              title: Text(
+                                _items[i].title,
+                                maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w400,
-                                  color: muted,
+                                style: theme.textTheme.bodyLarge?.copyWith(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w500,
+                                  height: 1.38,
+                                  color: ink,
                                   fontFeatures: const [
                                     FontFeature.tabularFigures(),
                                   ],
                                 ),
                               ),
-                            ),
-                            trailing: const WarmChevron(),
-                            onTap: () => Navigator.push(
-                              context,
-                              MaterialPageRoute<void>(
-                                builder: (_) => AcademicNoticeDetailScreen(
-                                  notice: _previewNotices[i],
+                              subtitle: Padding(
+                                padding: const EdgeInsets.only(top: 3),
+                                child: Text(
+                                  '${_items[i].department} · ${_items[i].date}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w400,
+                                    color: muted,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              trailing: const WarmChevron(),
+                              onTap: () => Navigator.push(
+                                context,
+                                MaterialPageRoute<void>(
+                                  builder: (_) => AcademicNoticeDetailScreen(
+                                    summary: _items[i],
+                                    api: _api,
+                                    urlLauncher: widget.urlLauncher,
+                                    imageBuilder: widget.imageBuilder,
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
+                          ],
                         ],
-                      ],
+                      ),
                     ),
-                  ),
+                    if (_nextPageUrl != null) ...[
+                      const SizedBox(height: 12),
+                      Center(
+                        child: PaperPressable(
+                          key: const ValueKey('notices-load-more'),
+                          weight: PressWeight.light,
+                          borderRadius: BorderRadius.circular(999),
+                          onTap: _loadMore,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 18,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: dark
+                                  ? const Color(0xFF262624)
+                                  : (warm
+                                        ? WarmPaper.groove
+                                        : colors.surfaceContainerHighest),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: _loadingMore
+                                ? const SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : Text(
+                                    '加载更多',
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w500,
+                                      color: ink,
+                                    ),
+                                  ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
                   const SizedBox(height: 16),
                   Text(
-                    '当前为本地预览数据，待接入教务公告接口',
+                    _totalCount != null
+                        ? '来源：教务处 · 校园快讯（共 $_totalCount 条）'
+                        : '来源：教务处 · 校园快讯',
                     textAlign: TextAlign.center,
                     style: theme.textTheme.bodySmall?.copyWith(
                       fontSize: 12,
@@ -239,10 +387,112 @@ class AcademicNoticesScreen extends StatelessWidget {
   }
 }
 
-class AcademicNoticeDetailScreen extends StatelessWidget {
-  const AcademicNoticeDetailScreen({super.key, required this.notice});
+class AcademicNoticeDetailScreen extends StatefulWidget {
+  const AcademicNoticeDetailScreen({
+    super.key,
+    required this.summary,
+    this.api,
+    this.initialDetail,
+    this.urlLauncher,
+    this.imageBuilder,
+  });
 
-  final AcademicNoticeItem notice;
+  final AcademicNoticeSummary summary;
+  final AcademicNoticeApi? api;
+  final AcademicNoticeDetail? initialDetail;
+  final CampusUrlLauncher? urlLauncher;
+  final Widget Function(BuildContext context, String url, String alt)?
+  imageBuilder;
+
+  @override
+  State<AcademicNoticeDetailScreen> createState() =>
+      _AcademicNoticeDetailScreenState();
+}
+
+class _AcademicNoticeDetailScreenState
+    extends State<AcademicNoticeDetailScreen> {
+  AcademicNoticeApi? _ownedApi;
+  AcademicNoticeDetail? _detail;
+  bool _loading = false;
+  String? _error;
+
+  AcademicNoticeApi get _effectiveApi =>
+      widget.api ?? (_ownedApi ??= AcademicNoticeApi());
+
+  @override
+  void initState() {
+    super.initState();
+    _detail = widget.initialDetail;
+    if (_detail == null) {
+      _loadDetail();
+    }
+  }
+
+  @override
+  void dispose() {
+    _ownedApi?.close();
+    super.dispose();
+  }
+
+  Future<void> _loadDetail() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final detail = await _effectiveApi.fetchDetail(widget.summary);
+      if (!mounted) return;
+      setState(() {
+        _detail = detail;
+        _loading = false;
+        _error = null;
+      });
+    } on AcademicNoticeException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = error.message;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = '正文加载失败，请稍后重试';
+      });
+    }
+  }
+
+  void _openImageViewer(BuildContext context, String url) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        fullscreenDialog: true,
+        builder: (routeContext) => Scaffold(
+          backgroundColor: Colors.black,
+          appBar: AppBar(
+            backgroundColor: Colors.black,
+            foregroundColor: Colors.white,
+            title: const Text('查看图片'),
+          ),
+          body: Center(
+            child: InteractiveViewer(
+              maxScale: 4,
+              child: widget.imageBuilder?.call(routeContext, url, '') ??
+                  Image.network(
+                    url,
+                    headers: {'Referer': widget.summary.detailUrl},
+                    fit: BoxFit.contain,
+                    errorBuilder: (_, _, _) => const Icon(
+                      CupertinoIcons.photo,
+                      color: Colors.white54,
+                      size: 40,
+                    ),
+                  ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -254,10 +504,13 @@ class AcademicNoticeDetailScreen extends StatelessWidget {
     final muted = warm ? WarmPaper.inkMuted : colors.onSurfaceVariant;
     final bottomInset = MediaQuery.paddingOf(context).bottom;
 
+    final detail = _detail;
+    final displaySummary = detail?.summary ?? widget.summary;
+
     return Scaffold(
       backgroundColor: colors.surface,
       appBar: AppBar(
-        title: const Text('公告正文'),
+        title: const Text('快讯正文'),
         actions: [
           Padding(
             padding: const EdgeInsets.only(right: 12),
@@ -270,7 +523,11 @@ class AcademicNoticeDetailScreen extends StatelessWidget {
                 borderRadius: BorderRadius.circular(18),
                 onTap: () {
                   PaperHaptics.tap();
-                  showMessage(context, '当前为本地预览公告，接入教务接口后支持外部打开原文');
+                  openCampusExternalUrl(
+                    context,
+                    displaySummary.detailUrl,
+                    launcher: widget.urlLauncher,
+                  );
                 },
                 child: SizedBox(
                   width: 36,
@@ -308,7 +565,7 @@ class AcademicNoticeDetailScreen extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Text(
-                          notice.title,
+                          displaySummary.title,
                           style: theme.textTheme.titleLarge?.copyWith(
                             fontSize: 19,
                             fontWeight: FontWeight.w700,
@@ -319,7 +576,7 @@ class AcademicNoticeDetailScreen extends StatelessWidget {
                         ),
                         const SizedBox(height: 10),
                         Text(
-                          '${notice.department} · ${notice.date}',
+                          '${displaySummary.department} · ${displaySummary.date}',
                           style: theme.textTheme.bodySmall?.copyWith(
                             fontSize: 12.5,
                             fontWeight: FontWeight.w400,
@@ -332,74 +589,161 @@ class AcademicNoticeDetailScreen extends StatelessWidget {
                           margin: const EdgeInsets.symmetric(vertical: 16),
                           color: warmCardDividerColor(context),
                         ),
-                        for (var i = 0; i < notice.paragraphs.length; i++) ...[
-                          if (i > 0) const SizedBox(height: 12),
+                        if (_loading)
+                          const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 28),
+                            child: Center(
+                              child: SizedBox(
+                                width: 22,
+                                height: 22,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2.2,
+                                ),
+                              ),
+                            ),
+                          )
+                        else if (_error != null)
+                          Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const SizedBox(height: 8),
+                              Text(
+                                _error!,
+                                textAlign: TextAlign.center,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  fontSize: 13,
+                                  color: muted,
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              PaperPressable(
+                                weight: PressWeight.light,
+                                borderRadius: BorderRadius.circular(999),
+                                onTap: _loadDetail,
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 16,
+                                    vertical: 8,
+                                  ),
+                                  child: Text(
+                                    '重试',
+                                    style: TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: ink,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          )
+                        else if (detail == null || detail.blocks.isEmpty)
                           Text(
-                            notice.paragraphs[i],
+                            '正文暂无内容，可点击右上角查看原文',
                             style: theme.textTheme.bodyMedium?.copyWith(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w400,
-                              height: 1.65,
-                              color: ink,
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
-                              ],
+                              fontSize: 14.5,
+                              color: muted,
+                            ),
+                          )
+                        else
+                          for (var i = 0; i < detail.blocks.length; i++) ...[
+                            if (i > 0) const SizedBox(height: 12),
+                            switch (detail.blocks[i]) {
+                              AcademicNoticeTextBlock(:final text) => Text(
+                                text,
+                                style: theme.textTheme.bodyMedium?.copyWith(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w400,
+                                  height: 1.65,
+                                  color: ink,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                              AcademicNoticeImageBlock(
+                                :final url,
+                                :final alt,
+                              ) =>
+                                _InlineNoticeImage(
+                                  url: url,
+                                  alt: alt,
+                                  refererUrl: displaySummary.detailUrl,
+                                  imageBuilder: widget.imageBuilder,
+                                  onTap: () => _openImageViewer(context, url),
+                                  muted: muted,
+                                ),
+                            },
+                          ],
+                      ],
+                    ),
+                  ),
+                ),
+                if (detail != null && detail.attachments.isNotEmpty) ...[
+                  const SizedBox(height: 14),
+                  WarmGroupedCard(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (
+                          var i = 0;
+                          i < detail.attachments.length;
+                          i++
+                        ) ...[
+                          if (i > 0)
+                            const WarmCardDivider(indent: 16, endIndent: 16),
+                          WarmGroupRow(
+                            key: ValueKey('notice-detail-attachment-$i'),
+                            minHeight: 60,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 12,
+                            ),
+                            leading: WarmIconBadge(
+                              icon: CupertinoIcons.doc_text,
+                              background: Colors.transparent,
+                              foreground: warm
+                                  ? const Color(0xFF7A5C38)
+                                  : (dark
+                                        ? const Color(0xFFDFBA88)
+                                        : colors.onPrimaryContainer),
+                            ),
+                            title: Text(
+                              detail.attachments[i].name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w500,
+                                color: ink,
+                              ),
+                            ),
+                            subtitle: Text(
+                              detail.attachments[i].sizeLabel.isNotEmpty
+                                  ? '附件 · ${detail.attachments[i].sizeLabel}'
+                                  : '点击在浏览器中打开附件',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                fontSize: 12,
+                                color: muted,
+                              ),
+                            ),
+                            trailing: const WarmChevron(),
+                            onTap: () => openCampusExternalUrl(
+                              context,
+                              detail.attachments[i].url,
+                              launcher: widget.urlLauncher,
                             ),
                           ),
                         ],
                       ],
                     ),
                   ),
-                ),
-                const SizedBox(height: 14),
-                WarmGroupedCard(
-                  child: WarmGroupRow(
-                    key: const ValueKey('notice-detail-attachment'),
-                    minHeight: 60,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 12,
-                    ),
-                    leading: WarmIconBadge(
-                      icon: CupertinoIcons.doc_text,
-                      background: Colors.transparent,
-                      foreground: warm
-                          ? const Color(0xFF7A5C38)
-                          : (dark
-                                ? const Color(0xFFDFBA88)
-                                : colors.onPrimaryContainer),
-                    ),
-                    title: Text(
-                      notice.attachmentName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w500,
-                        color: ink,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                    subtitle: Text(
-                      '附件 · ${notice.attachmentSize}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        fontSize: 12,
-                        color: muted,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                    trailing: const WarmChevron(),
-                    onTap: () => showMessage(
-                      context,
-                      '本地预览附件暂不支持下载，待接入教务接口',
-                    ),
-                  ),
-                ),
+                ],
                 const SizedBox(height: 16),
                 Text(
-                  '当前为本地预览数据，待接入教务公告接口',
+                  '来源：教务处 · 校园快讯',
                   textAlign: TextAlign.center,
                   style: theme.textTheme.bodySmall?.copyWith(
                     fontSize: 12,
@@ -411,6 +755,82 @@ class AcademicNoticeDetailScreen extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _InlineNoticeImage extends StatelessWidget {
+  const _InlineNoticeImage({
+    required this.url,
+    required this.alt,
+    required this.refererUrl,
+    required this.onTap,
+    required this.muted,
+    this.imageBuilder,
+  });
+
+  final String url;
+  final String alt;
+  final String refererUrl;
+  final VoidCallback onTap;
+  final Color muted;
+  final Widget Function(BuildContext context, String url, String alt)?
+  imageBuilder;
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final placeholderBg = dark ? const Color(0xFF232320) : WarmPaper.groove;
+
+    return GestureDetector(
+      onTap: onTap,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(10),
+        child: imageBuilder?.call(context, url, alt) ??
+            Image.network(
+              url,
+              key: ValueKey('notice-inline-image-$url'),
+              headers: {'Referer': refererUrl},
+              fit: BoxFit.fitWidth,
+              width: double.infinity,
+              loadingBuilder: (context, child, progress) {
+                if (progress == null) return child;
+                return Container(
+                  height: 140,
+                  color: placeholderBg,
+                  alignment: Alignment.center,
+                  child: const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                );
+              },
+              errorBuilder: (_, _, _) => Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 20,
+                ),
+                color: placeholderBg,
+                alignment: Alignment.center,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      CupertinoIcons.photo,
+                      size: 22,
+                      color: muted.withValues(alpha: 0.7),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      '图片加载失败，可点右上角查看原文',
+                      style: TextStyle(fontSize: 12, color: muted),
+                    ),
+                  ],
+                ),
+              ),
+            ),
       ),
     );
   }

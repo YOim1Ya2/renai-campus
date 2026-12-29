@@ -1,8 +1,10 @@
-import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:renai_campus/core/app_state.dart';
 import 'package:renai_campus/core/ui/reduced_glass.dart';
+import 'package:renai_campus/data/academic_notice_api.dart';
 import 'package:renai_campus/features/campus/academic_notices_screen.dart';
 import 'package:renai_campus/features/campus/campus_external_links.dart';
 import 'package:renai_campus/features/campus/campus_map_screen.dart';
@@ -180,31 +182,84 @@ void main() {
     },
   );
 
-  testWidgets('AcademicNoticesScreen opens notice detail and handles actions', (
-    tester,
-  ) async {
-    await renderApp(tester, const AcademicNoticesScreen());
-    expect(find.text('教务公告'), findsOneWidget);
+  testWidgets(
+    'AcademicNoticesScreen loads live news, renders inline image, and opens original URL',
+    (tester) async {
+      final launched = <Uri>[];
+      final api = AcademicNoticeApi(
+        client: MockClient((request) async {
+          if (request.url.path.endsWith('/xykx.htm')) {
+            return http.Response(
+              '''
+              <ul>
+                <li>
+                  <a href="info/1021/6809.htm" title="【喜报】我校4门课程入选天津市人工智能示范课">【喜报】我校4门课程入选天津市人工智能示范课</a>
+                  2026-12-29
+                </li>
+              </ul>
+              <span class="p_t">共2条</span>
+              <span class="p_next p_fun"><a href="xykx/1.htm">下页</a></span>
+              ''',
+              200,
+              headers: {'content-type': 'text/html; charset=utf-8'},
+            );
+          }
+          return http.Response(
+            '''
+            <div class="conth1">【喜报】我校4门课程入选天津市人工智能示范课</div>
+            <div class="conthsj">日期： 2026-12-29 信息来源： </div>
+            <div class="v_news_content">
+              <p>近日，我校4门课程入选。</p>
+              <p><img src="/__local/test.jpg" alt="获奖截图"></p>
+            </div>
+            ''',
+            200,
+            headers: {'content-type': 'text/html; charset=utf-8'},
+          );
+        }),
+      );
+      addTearDown(api.close);
 
-    await tap(
-      tester,
-      find.byKey(const ValueKey('campus-notice-final-exam-arrangement')),
-    );
-    expect(find.byType(AcademicNoticeDetailScreen), findsOneWidget);
-    expect(find.text('公告正文'), findsOneWidget);
-    expect(find.byIcon(CupertinoIcons.arrow_up_right), findsOneWidget);
+      await renderApp(
+        tester,
+        AcademicNoticesScreen(
+          api: api,
+          urlLauncher: (uri) async {
+            launched.add(uri);
+            return true;
+          },
+          imageBuilder: (_, url, alt) => SizedBox(
+            key: ValueKey('rendered-img-$url'),
+            height: 40,
+            child: Text(alt),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
 
-    await tap(tester, find.byKey(const ValueKey('notice-detail-open-external')));
-    expect(find.textContaining('本地预览公告'), findsOneWidget);
-    ScaffoldMessenger.of(
-      tester.element(find.byType(AcademicNoticeDetailScreen)),
-    ).clearSnackBars();
-    await tester.pumpAndSettle();
+      expect(find.text('教务公告'), findsOneWidget);
+      expect(find.text('加载更多'), findsOneWidget);
+      await tap(tester, find.byKey(const ValueKey('campus-notice-1021-6809')));
+      expect(find.byType(AcademicNoticeDetailScreen), findsOneWidget);
+      expect(find.text('快讯正文'), findsOneWidget);
+      expect(find.text('近日，我校4门课程入选。'), findsOneWidget);
+      expect(
+        find.byKey(
+          const ValueKey('rendered-img-https://www.tjrac.edu.cn/__local/test.jpg'),
+        ),
+        findsOneWidget,
+      );
 
-    await tap(tester, find.byKey(const ValueKey('notice-detail-attachment')));
-    expect(find.textContaining('本地预览附件'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
+      await tap(
+        tester,
+        find.byKey(const ValueKey('notice-detail-open-external')),
+      );
+      expect(launched, [
+        Uri.parse('https://www.tjrac.edu.cn/jwc/info/1021/6809.htm'),
+      ]);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('CampusMapScreen highlights places and toggles info card', (
     tester,

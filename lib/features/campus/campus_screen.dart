@@ -117,7 +117,7 @@ class CampusScreen extends StatelessWidget {
                   onTap: () => Navigator.push(
                     context,
                     MaterialPageRoute<void>(
-                      builder: (_) => const EmptyClassroomScreen(),
+                      builder: (_) => EmptyClassroomScreen(state: state),
                     ),
                   ),
                 ),

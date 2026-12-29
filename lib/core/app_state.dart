@@ -283,6 +283,29 @@ class AppState extends ChangeNotifier {
     return api;
   }
 
+  /// Runs a read-only Zhengfang query with the current session cookies without
+  /// exposing the cookie header or interfering with timetable [busy] state.
+  Future<T> runPortalQuery<T>(Future<T> Function(TjracApi api) run) async {
+    TjracApi? api;
+    try {
+      api = _api();
+      final result = await run(api);
+      if (sessionExpired) {
+        sessionExpired = false;
+        notifyListeners();
+      }
+      return result;
+    } on ScheduleSessionExpiredException {
+      if (!sessionExpired) {
+        sessionExpired = true;
+        notifyListeners();
+      }
+      rethrow;
+    } finally {
+      api?.close();
+    }
+  }
+
   Future<T> _guard<T>(Future<T> Function() run) async {
     try {
       final result = await run();
