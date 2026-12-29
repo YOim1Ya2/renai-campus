@@ -57,6 +57,17 @@ void main() {
       expect(data.notes.single, contains('示例实践课'));
       expect(data.semester, '2026-2027-1');
     });
+
+    test('parseWeeks handles mixed odd/even segments independently', () {
+      expect(TjracMapper.parseWeeks('1-5周(单),6-10周'), [1, 3, 5, 6, 7, 8, 9, 10]);
+      expect(TjracMapper.parseWeeks('1-8周(单),9-16周(双)'), [1, 3, 5, 7, 10, 12, 14, 16]);
+      expect(
+        TjracMapper.parseWeeks('1-16周'),
+        [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16],
+      );
+      expect(TjracMapper.parseWeeks('1-8周(双)'), [2, 4, 6, 8]);
+      expect(TjracMapper.parseWeeks('3周'), [3]);
+    });
   });
 
   group('cookie format', () {

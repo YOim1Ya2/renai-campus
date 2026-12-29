@@ -16,6 +16,7 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.aggapp.app.MsqBootstrap
 import com.aggapp.app.di.AppGraph
 import com.aggapp.app.express.ExpressLaunchContract
 import com.aggapp.app.ui.ExpressHostActivity
@@ -58,6 +59,9 @@ class ExpressNotifyWorker(
             return Result.success()
         }
 
+        if (!AppGraph.ready) {
+            runCatching { MsqBootstrap.install(ctx, scheduleNotify = false) }
+        }
         if (!AppGraph.ready) {
             schedule(ctx, NORMAL_INTERVAL)
             return Result.success()

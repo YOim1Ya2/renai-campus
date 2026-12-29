@@ -44,28 +44,31 @@ object AppGraph {
 
     fun init(ctx: Context) {
         if (appCtx != null) return
-        val app = ctx.applicationContext
-        appCtx = app
+        synchronized(this) {
+            if (appCtx != null) return
+            val app = ctx.applicationContext
 
-        store = CredentialStore(app)
-        sessionRepo = SessionRepository(store)
+            store = CredentialStore(app)
+            sessionRepo = SessionRepository(store)
 
-        val anti = PddAntiContent(app)
-        pddAntiContent = anti
-        val pdd = PddAdapter(anti)
-        val taobao = TaobaoAdapter()
-        val jd = JdAdapter()
-        val sf = SfAdapter()
+            val anti = PddAntiContent(app)
+            pddAntiContent = anti
+            val pdd = PddAdapter(anti)
+            val taobao = TaobaoAdapter()
+            val jd = JdAdapter()
+            val sf = SfAdapter()
 
-        registry = PlatformRegistry(
-            mapOf(
-                Platform.PDD to pdd,
-                Platform.TAOBAO to taobao,
-                Platform.JD to jd,
-                Platform.SF to sf,
-            ),
-        )
-        pddQrClient = PddQrClient(anti)
+            registry = PlatformRegistry(
+                mapOf(
+                    Platform.PDD to pdd,
+                    Platform.TAOBAO to taobao,
+                    Platform.JD to jd,
+                    Platform.SF to sf,
+                ),
+            )
+            pddQrClient = PddQrClient(anti)
+            appCtx = app
+        }
     }
 
     fun mainFactory(): ViewModelProvider.Factory = viewModelFactory {

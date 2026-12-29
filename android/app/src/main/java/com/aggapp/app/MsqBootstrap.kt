@@ -13,45 +13,51 @@ object MsqBootstrap {
 
     @Volatile private var done = false
 
-    fun install(context: Context) {
+    fun install(context: Context, scheduleNotify: Boolean = true) {
         if (done) return
-        done = true
+        val app = context.applicationContext
+        var shouldSchedule = false
+        synchronized(this) {
+            if (done) return
 
-        com.aggapp.platform.api.AppLog.logcatSink = { level, tag, line ->
-            when (level) {
-                "E" -> android.util.Log.e(tag, line)
-                "W" -> android.util.Log.w(tag, line)
-                else -> android.util.Log.d(tag, line)
-            }
-        }
-        val logFile = java.io.File(context.filesDir, "aggapp.log")
-        val logOld = java.io.File(context.filesDir, "aggapp.log.1")
-        val logIo = java.util.concurrent.Executors.newSingleThreadExecutor()
-        com.aggapp.platform.api.AppLog.fileSink = { line ->
-            logIo.execute {
-                try {
-                    if (logFile.length() > 2_000_000) {
-                        logOld.delete()
-                        logFile.renameTo(logOld)
-                    }
-                    java.io.FileWriter(logFile, true).use { it.append(line).append('\n') }
-                } catch (_: java.io.IOException) {
+            com.aggapp.platform.api.AppLog.logcatSink = { level, tag, line ->
+                when (level) {
+                    "E" -> android.util.Log.e(tag, line)
+                    "W" -> android.util.Log.w(tag, line)
+                    else -> android.util.Log.d(tag, line)
                 }
             }
+            val logFile = java.io.File(app.filesDir, "aggapp.log")
+            val logOld = java.io.File(app.filesDir, "aggapp.log.1")
+            val logIo = java.util.concurrent.Executors.newSingleThreadExecutor()
+            com.aggapp.platform.api.AppLog.fileSink = { line ->
+                logIo.execute {
+                    try {
+                        if (logFile.length() > 2_000_000) {
+                            logOld.delete()
+                            logFile.renameTo(logOld)
+                        }
+                        java.io.FileWriter(logFile, true).use { it.append(line).append('\n') }
+                    } catch (_: java.io.IOException) {
+                    }
+                }
+            }
+            com.aggapp.platform.api.AppLog.d("AggApp", "app start")
+
+            val isDebug = (app.applicationInfo.flags and
+                android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+            com.aggapp.platform.api.NetDebug.enabled = isDebug
+            com.aggapp.platform.api.NetDebug.withBody = isDebug
+
+            AppGraph.init(app)
+            done = true
+            shouldSchedule = scheduleNotify
         }
-        com.aggapp.platform.api.AppLog.d("AggApp", "app start")
-
-        val isDebug = (context.applicationInfo.flags and
-            android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
-        com.aggapp.platform.api.NetDebug.enabled = isDebug
-        com.aggapp.platform.api.NetDebug.withBody = isDebug
-
-        AppGraph.init(context)
 
         // 取件码巡检：60 分钟一次（带抖动、夜间停摆），只有新取件码才通知；
         // 用户可以在「我的 → 快递」里关掉
-        if (com.aggapp.app.ExpressSettings.notifyEnabled(context)) {
-            com.aggapp.app.notify.ExpressNotifyWorker.schedule(context)
+        if (shouldSchedule && com.aggapp.app.ExpressSettings.notifyEnabled(app)) {
+            com.aggapp.app.notify.ExpressNotifyWorker.schedule(app)
         }
     }
 }

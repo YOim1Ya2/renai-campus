@@ -83,7 +83,7 @@ object SmsCodeExtractor {
         cr.query(
             Uri.parse("content://sms/inbox"),
             arrayOf("body", "date"),
-            "date > ? AND read = 1",
+            "date > ?",
             arrayOf(startAt.toString()),
             "date DESC",
         )?.use { cur ->
