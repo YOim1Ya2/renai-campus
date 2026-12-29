@@ -4,7 +4,6 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.os.Build
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Modifier
@@ -30,9 +29,8 @@ private fun Context.findActivityWindow() = generateSequence(this) {
  * API 29+ 关闭系统强加导航栏/状态栏对比度遮罩，保证边缘无色差。
  */
 @Composable
-fun SyncSystemBarIcons() {
+fun SyncSystemBarIcons(dark: Boolean = com.schedule.rachelding.ui.theme.IsDark) {
     val view = LocalView.current
-    val dark = isSystemInDarkTheme()
     SideEffect {
         val controller = ViewCompat.getWindowInsetsController(view)
         if (controller != null) {

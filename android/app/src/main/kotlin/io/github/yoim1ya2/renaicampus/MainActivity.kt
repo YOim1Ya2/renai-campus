@@ -44,6 +44,7 @@ class MainActivity : FlutterActivity() {
                 ExpressLaunchContract.OPEN_EXPRESS -> result.openExpress(
                     tab = call.argument<Int>(ExpressLaunchContract.EXTRA_TAB),
                     platform = call.argument<String>(ExpressLaunchContract.EXTRA_PLATFORM),
+                    isDark = call.argument<Boolean>(ExpressLaunchContract.EXTRA_IS_DARK),
                 )
                 else -> result.notImplemented()
             }
@@ -79,7 +80,7 @@ class MainActivity : FlutterActivity() {
      * 只负责校验入口参数并打开独立快递模块；模块不可用或参数不合法时返回 false，
      * 由 Flutter 侧给出温和提示，不影响教务主壳层。
      */
-    private fun MethodChannel.Result.openExpress(tab: Int?, platform: String?) {
+    private fun MethodChannel.Result.openExpress(tab: Int?, platform: String?, isDark: Boolean?) {
         if (tab == null || !ExpressLaunchContract.isValidTab(tab) ||
             !ExpressLaunchContract.isValidPlatform(platform)
         ) {
@@ -92,6 +93,9 @@ class MainActivity : FlutterActivity() {
                 putExtra(ExpressLaunchContract.EXTRA_TAB, tab)
                 if (platform != null) {
                     putExtra(ExpressLaunchContract.EXTRA_PLATFORM, platform)
+                }
+                if (isDark != null) {
+                    putExtra(ExpressLaunchContract.EXTRA_IS_DARK, isDark)
                 }
             }
             startActivity(intent)

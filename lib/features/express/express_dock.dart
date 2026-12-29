@@ -252,9 +252,11 @@ class ExpressDockState extends State<ExpressDock> {
     _error.value = null;
     var launched = false;
     try {
+      final isDark = Theme.of(context).brightness == Brightness.dark;
       launched = await widget.bridge.openExpress(
         tab: item.tab,
         platform: item.platform,
+        isDark: isDark,
       );
     } catch (_) {
       // A bridge failure must not trap the other shortcuts behind the lock.

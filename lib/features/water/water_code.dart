@@ -164,7 +164,7 @@ abstract final class WaterCodeBridge {
     }
   }
 
-  static Future<bool> _call(String method, [Map<String, String>? args]) async {
+  static Future<bool> _call(String method, [Map<String, Object?>? args]) async {
     try {
       return await _channel.invokeMethod<bool>(method, args) ?? false;
     } on PlatformException {
@@ -189,7 +189,10 @@ abstract final class WaterCodeBridge {
   static Future<bool> startSession() => _call('startSession');
   static Future<bool> stopSession() => _call('stopSession');
   static Future<bool> refresh() => _call('refresh');
-  static Future<bool> openRawWebView() => _call('openRawWebView');
+  static Future<bool> openRawWebView({bool? isDark}) => _call(
+    'openRawWebView',
+    isDark == null ? null : {'isDark': isDark},
+  );
   static Future<bool> triggerAction(String action) =>
       _call('triggerAction', {'action': action});
 }

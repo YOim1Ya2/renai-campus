@@ -32,16 +32,19 @@ if (!releaseKeystorePropertiesFile.isFile) {
     }
 }
 val isReleaseSigningReady = releaseSigningIssues.isEmpty()
+val allowDebugReleaseSigning =
+    findProperty("allowDebugReleaseSigning")?.toString()?.equals("true", ignoreCase = true) == true
 
 val validateReleaseSigning = tasks.register("validateReleaseSigning") {
     group = "verification"
-    description = "校验 Release 正式签名配置；失败时拒绝回退到 debug 签名。"
+    description = "校验 Release 正式签名配置；缺少 android/key.properties 时默认拒绝回退到 debug 签名。"
     doLast {
-        if (!isReleaseSigningReady) {
+        if (!isReleaseSigningReady && !allowDebugReleaseSigning) {
             throw GradleException(
                 "Refusing release build: invalid signing configuration (${releaseSigningIssues.joinToString("; ")}). " +
                     "Configure storePassword, keyPassword, keyAlias and storeFile in android/key.properties; " +
-                    "storeFile must point to an existing .jks file. Release builds never fall back to debug signing.",
+                    "storeFile must point to an existing .jks file. " +
+                    "Pass -PallowDebugReleaseSigning=true only if you explicitly intend to sign a local release APK with the debug key.",
             )
         }
     }
@@ -92,8 +95,10 @@ android {
 
     buildTypes {
         release {
-            if (isReleaseSigningReady) {
-                signingConfig = signingConfigs.getByName("release")
+            signingConfig = when {
+                isReleaseSigningReady -> signingConfigs.getByName("release")
+                allowDebugReleaseSigning -> signingConfigs.getByName("debug")
+                else -> null
             }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

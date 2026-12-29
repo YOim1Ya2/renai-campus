@@ -21,7 +21,11 @@ class _Bridge implements ExpressModuleBridge {
   bool success = true;
 
   @override
-  Future<bool> openExpress({required int tab, String? platform}) {
+  Future<bool> openExpress({
+    required int tab,
+    String? platform,
+    bool? isDark,
+  }) {
     calls.add((tab, platform));
     return deferred?.future ?? Future.value(success);
   }
@@ -754,8 +758,8 @@ void main() {
       await t.tap(find.text('全部快递'));
       await t.pump();
       expect(calls.map((call) => call.arguments), [
-        {'tab': 1, 'platform': 'taobao'},
-        {'tab': 1, 'platform': null},
+        {'tab': 1, 'platform': 'taobao', 'isDark': false},
+        {'tab': 1, 'platform': null, 'isDark': false},
       ]);
       expect(panel, findsNothing);
       final restoredTodayOpacity = t.widget<Opacity>(

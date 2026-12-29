@@ -67,6 +67,13 @@ void main() {
     expect(calls, hasLength(6));
   });
 
+  test('forwards optional isDark flag when supplied', () async {
+    expect(await bridge.openExpress(tab: 1, platform: 'pdd', isDark: true), isTrue);
+    expect(calls.last.arguments, {'tab': 1, 'platform': 'pdd', 'isDark': true});
+    expect(await bridge.openExpress(tab: 1, isDark: false), isTrue);
+    expect(calls.last.arguments, {'tab': 1, 'platform': null, 'isDark': false});
+  });
+
   test('missing handler is a recoverable failure', () async {
     messenger.setMockMethodCallHandler(channel, null);
     expect(await bridge.openExpress(tab: 1), isFalse);

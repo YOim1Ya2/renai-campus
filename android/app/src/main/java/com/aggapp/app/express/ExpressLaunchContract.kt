@@ -13,6 +13,7 @@ object ExpressLaunchContract {
     const val OPEN_EXPRESS = "openExpress"
     const val EXTRA_TAB = "tab"
     const val EXTRA_PLATFORM = "platform"
+    const val EXTRA_IS_DARK = "isDark"
 
     val allowedPlatforms = setOf("pdd", "taobao", "sf")
 

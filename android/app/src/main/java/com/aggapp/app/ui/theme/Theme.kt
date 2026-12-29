@@ -101,13 +101,15 @@ val CardShapeLarge = RoundedCornerShape(24.dp)
 val CardShapeMedium = RoundedCornerShape(16.dp)
 
 @Composable
-fun AggTheme(content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme()
-    if (themeDark != dark) {
-        themeDark = dark
+fun AggTheme(
+    darkTheme: Boolean = isSystemInDarkTheme(),
+    content: @Composable () -> Unit,
+) {
+    if (themeDark != darkTheme) {
+        themeDark = darkTheme
     }
     MaterialTheme(
-        colorScheme = rememberCdsScheme(dark),
+        colorScheme = rememberCdsScheme(darkTheme),
         shapes = MaterialTheme.shapes.copy(
             large = RoundedCornerShape(CdsRadius.xl),
             medium = RoundedCornerShape(CdsRadius.md),

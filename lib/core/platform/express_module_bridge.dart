@@ -1,7 +1,11 @@
 import 'package:flutter/services.dart';
 
 abstract interface class ExpressModuleBridge {
-  Future<bool> openExpress({required int tab, String? platform});
+  Future<bool> openExpress({
+    required int tab,
+    String? platform,
+    bool? isDark,
+  });
 }
 
 class MethodChannelExpressModuleBridge implements ExpressModuleBridge {
@@ -11,7 +15,11 @@ class MethodChannelExpressModuleBridge implements ExpressModuleBridge {
   static const _platforms = {'pdd', 'taobao', 'sf'};
 
   @override
-  Future<bool> openExpress({required int tab, String? platform}) async {
+  Future<bool> openExpress({
+    required int tab,
+    String? platform,
+    bool? isDark,
+  }) async {
     if (tab < 0 ||
         tab > 2 ||
         (platform != null && !_platforms.contains(platform))) {
@@ -21,6 +29,7 @@ class MethodChannelExpressModuleBridge implements ExpressModuleBridge {
       final result = await _channel.invokeMethod<Object?>('openExpress', {
         'tab': tab,
         'platform': platform,
+        'isDark': ?isDark,
       });
       return result is bool && result;
     } on MissingPluginException {

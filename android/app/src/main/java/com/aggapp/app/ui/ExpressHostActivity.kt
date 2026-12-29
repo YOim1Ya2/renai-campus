@@ -1,7 +1,11 @@
 package com.aggapp.app.ui
 
+import android.content.res.Configuration
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -64,12 +68,27 @@ class ExpressHostActivity : ComponentActivity() {
             AppGraph.pddAntiContent.prepare()
         }
 
-        enableEdgeToEdge()
+        val explicitDark: Boolean? = if (intent.hasExtra(ExpressLaunchContract.EXTRA_IS_DARK)) {
+            intent.getBooleanExtra(ExpressLaunchContract.EXTRA_IS_DARK, false)
+        } else {
+            null
+        }
+        val systemDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+        val initialDark = explicitDark ?: systemDark
+        val windowBg = if (initialDark) Color.rgb(20, 20, 19) else Color.rgb(242, 240, 234)
+        window.setBackgroundDrawable(ColorDrawable(windowBg))
+        val barStyle = if (initialDark) {
+            SystemBarStyle.dark(Color.TRANSPARENT)
+        } else {
+            SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+        }
+        enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
         setContent {
-            val dark = isSystemInDarkTheme()
+            val dark = explicitDark ?: isSystemInDarkTheme()
             SideEffect { themeDark = dark }
-            AggTheme {
-                SyncSystemBarIcons()
+            AggTheme(darkTheme = dark) {
+                SyncSystemBarIcons(dark)
                 AggScaffold(
                     onExit = { finish() },
                     initialTab = initialTab,

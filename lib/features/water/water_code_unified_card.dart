@@ -1003,7 +1003,10 @@ class _WaterCodeUnifiedCardState extends State<WaterCodeUnifiedCard>
   }
 
   Future<void> _raw() async {
-    if (!await WaterCodeBridge.openRawWebView()) _notify('暂时无法打开原网页');
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    if (!await WaterCodeBridge.openRawWebView(isDark: isDark)) {
+      _notify('暂时无法打开原网页');
+    }
   }
 
   Future<void> _openCampus() async {

@@ -36,14 +36,14 @@
             android:configChanges="orientation|screenSize|keyboardHidden"
             android:hardwareAccelerated="true"
             android:windowSoftInputMode="adjustResize"
-            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+            android:theme="@style/NormalTheme" />
         <activity
             android:name="com.aggapp.app.ui.ExpressHostActivity"
             android:exported="false"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
             android:hardwareAccelerated="true"
             android:windowSoftInputMode="adjustResize"
-            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+            android:theme="@style/NormalTheme" />
         <activity
             android:name="com.aggapp.app.ui.CaptchaActivity"
             android:exported="false"

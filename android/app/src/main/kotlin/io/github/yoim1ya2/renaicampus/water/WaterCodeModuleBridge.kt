@@ -110,7 +110,7 @@ internal class WaterCodeModuleBridge(
                 "stopSession" -> stop()
                 "refresh" -> start(refresh = true)
                 "triggerAction" -> !suspended && engine.triggerAction(call.argument("action"))
-                "openRawWebView" -> openRaw()
+                "openRawWebView" -> openRaw(call.argument<Boolean>("isDark"))
                 else -> return result.notImplemented()
             }
             result.success(value)
@@ -119,9 +119,12 @@ internal class WaterCodeModuleBridge(
         }
     }
 
-    private fun openRaw(): Boolean {
+    private fun openRaw(isDark: Boolean?): Boolean {
         if (prefs.getEffectiveEntryUrl() == null) return false
-        activity.startActivity(Intent(activity, WaterCodeRawWebViewActivity::class.java))
+        val intent = Intent(activity, WaterCodeRawWebViewActivity::class.java).apply {
+            if (isDark != null) putExtra(WaterCodeRawWebViewActivity.EXTRA_IS_DARK, isDark)
+        }
+        activity.startActivity(intent)
         return true
     }
 
