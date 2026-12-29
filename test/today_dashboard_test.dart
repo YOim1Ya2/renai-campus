@@ -13,6 +13,7 @@ import 'package:renai_campus/core/ui/warm_grouped_card.dart';
 import 'package:renai_campus/data/tjrac_api.dart';
 import 'package:renai_campus/data/tjrac_models.dart';
 import 'package:renai_campus/features/campus/campus_screen.dart';
+import 'package:renai_campus/features/campus/school_calendar_screen.dart';
 import 'package:renai_campus/features/exams/exam_screen.dart';
 import 'package:renai_campus/features/grades/grades_screen.dart';
 import 'package:renai_campus/features/schedule/timetable_screen.dart';
@@ -956,7 +957,8 @@ void main() {
     expect(find.byType(CampusScreen), findsOneWidget);
     expect(find.text('学业速览'), findsOneWidget);
     expect(find.text('本学期进度'), findsOneWidget);
-    expect(find.text('外部校园应用'), findsOneWidget);
+    expect(find.text('校园工具'), findsOneWidget);
+    expect(find.text('校园直达'), findsOneWidget);
 
     // Removed duplicate Today items from Campus.
     expect(find.byKey(const ValueKey('campus-water-code')), findsNothing);
@@ -979,7 +981,7 @@ void main() {
       ),
       findsOneWidget,
     );
-    expect(find.text('3 门 · 9.0 学分 · 均绩 3.88'), findsOneWidget);
+    expect(find.text('3 门 · 9.0 学分 · 均绩 3.88'), findsNothing);
     expect(find.text('数据结构'), findsOneWidget);
     expect(find.text('92'), findsOneWidget);
     expect(find.text('计算机网络'), findsOneWidget);
@@ -1017,28 +1019,27 @@ void main() {
       ),
       findsOneWidget,
     );
-    expect(find.text('待考 1 · 已结 1'), findsOneWidget);
+    expect(find.text('待考 1 · 已结 1'), findsNothing);
     expect(find.text('数据库原理'), findsOneWidget);
     expect(find.text('2 天后'), findsOneWidget);
     expect(find.text('12-24 09:00'), findsOneWidget);
     expect(find.text('东楼 201'), findsOneWidget);
 
-    // Semester progress card.
+    // Semester progress fluid card.
     final currentWeek = state.currentWeek;
+    final expectedPercent = ((currentWeek / 18) * 100).round();
     expect(
       find.byKey(const ValueKey('campus-semester-progress')),
       findsOneWidget,
     );
     expect(find.text('第 $currentWeek / 18 周'), findsOneWidget);
-    expect(
-        find.text('本周 2 节 · 进度 ${((currentWeek / 18) * 100).round()}%'),
-      findsOneWidget,
-    );
+    expect(find.text('$expectedPercent%', findRichText: true), findsOneWidget);
+    expect(find.textContaining('本周 2 节'), findsNothing);
 
     // Honest external app row.
     expect(find.byKey(const ValueKey('campus-yixiaoyuan')), findsOneWidget);
     expect(find.text('易校园'), findsOneWidget);
-    expect(find.text('付款码 · 宿舍电费'), findsOneWidget);
+    expect(find.text('付款码 · 宿舍电费'), findsNothing);
 
     // Tapping open-grades and open-exams pushes secondary screens.
     await tap(tester, find.byKey(const ValueKey('open-grades')));
@@ -1051,9 +1052,9 @@ void main() {
     expect(await tester.binding.handlePopRoute(), isTrue);
     await tester.pumpAndSettle();
 
-    // Tapping semester progress card switches to Timetable tab.
+    // Tapping semester progress card pushes SchoolCalendarScreen.
     await tap(tester, find.byKey(const ValueKey('campus-semester-progress')));
-    expect(find.byType(TimetableScreen), findsOneWidget);
+    expect(find.byType(SchoolCalendarScreen), findsOneWidget);
     },
   );
 
@@ -1065,7 +1066,8 @@ void main() {
     expect(find.text('暂未同步成绩，点击进入查询'), findsOneWidget);
     expect(find.text('暂无考试安排，点击进入刷新'), findsOneWidget);
     expect(find.text('待同步课表'), findsOneWidget);
-    expect(find.text('同步课表后显示本学期周次进度'), findsOneWidget);
+    expect(find.text('--'), findsOneWidget);
+    expect(find.text('同步课表后显示本学期周次进度'), findsNothing);
     },
   );
 

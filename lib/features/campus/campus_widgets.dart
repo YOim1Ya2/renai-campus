@@ -75,12 +75,6 @@ class _GradesOverviewBlock extends StatelessWidget {
     final muted = warm ? WarmPaper.inkMuted : colors.onSurfaceVariant;
     final grades = state.grades;
     final hasGrades = grades.isNotEmpty;
-    final dividerColor = dark
-        ? Colors.white.withValues(alpha: 0.08)
-        : WarmPaper.border.withValues(alpha: 0.55);
-
-    // ignore: invalid_use_of_visible_for_testing_member
-    final stats = hasGrades ? GradeSummaryStats.fromGrades(grades) : null;
     // GradeRecord 不含发布时间字段，按教务接口返回原序取前 2 条展示。
     final preview = grades.take(2).toList(growable: false);
 
@@ -125,23 +119,6 @@ class _GradesOverviewBlock extends StatelessWidget {
             ),
             const SizedBox(height: 12),
             if (hasGrades) ...[
-              Text(
-                '${stats!.count} 门 · ${stats.creditText} 学分 · 均绩 ${stats.gpaText}',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w500,
-                  height: 1.25,
-                  color: muted,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
-              Container(
-                height: 0.5,
-                margin: const EdgeInsets.symmetric(vertical: 9),
-                color: dividerColor,
-              ),
               for (var i = 0; i < preview.length; i++) ...[
                 if (i > 0) const SizedBox(height: 6),
                 Row(
@@ -266,15 +243,6 @@ class _ExamsOverviewBlock extends StatelessWidget {
     final upcoming = partitioned.upcoming;
     final ended = partitioned.ended;
 
-    String? countLabel;
-    if (upcoming.isNotEmpty && ended.isNotEmpty) {
-      countLabel = '待考 ${upcoming.length} · 已结 ${ended.length}';
-    } else if (upcoming.isNotEmpty) {
-      countLabel = '待考 ${upcoming.length}';
-    } else if (ended.isNotEmpty) {
-      countLabel = '已结 ${ended.length}';
-    }
-
     Widget previewContent;
     if (upcoming.isNotEmpty) {
       final next = upcoming.first;
@@ -359,23 +327,7 @@ class _ExamsOverviewBlock extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 10),
-                Expanded(
-                  child: countLabel != null
-                      ? Text(
-                          countLabel,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          textAlign: TextAlign.right,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w400,
-                            color: muted,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
-                        )
-                      : const SizedBox.shrink(),
-                ),
-                const SizedBox(width: 6),
+                const Spacer(),
                 const WarmChevron(),
               ],
             ),
@@ -579,16 +531,6 @@ class _SemesterProgressCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final dark = colors.brightness == Brightness.dark;
-    final warm = isWarmToday(context);
-    final isDarkNeutral =
-        dark && HSLColor.fromColor(colors.primary).saturation < 0.15;
-    final ink = warm ? WarmPaper.ink : colors.onSurface;
-    final secondary = warm ? WarmPaper.inkSecondary : colors.onSurfaceVariant;
-    final muted = warm ? WarmPaper.inkMuted : colors.onSurfaceVariant;
-
     final schedule = state.schedule;
     final termLabel =
         state.scheduleMeta?.termLabel ?? state.defaultSemester.label;
@@ -596,129 +538,80 @@ class _SemesterProgressCard extends StatelessWidget {
     final inTerm = state.inTerm(week);
     final totalWeeks = schedule?.maxWeek ?? 0;
     final hasSchedule = schedule != null && totalWeeks > 0;
-    final weekLessonCount = (inTerm && hasSchedule)
-        ? schedule.coursesFor(week: week).length
-        : 0;
+    final finished = hasSchedule && week > totalWeeks;
 
-    final bool finished = hasSchedule && week > totalWeeks;
-    final double ratio;
-    if (!hasSchedule) {
-      ratio = 0.0;
-    } else if (inTerm) {
-      ratio = (week / totalWeeks).clamp(0.0, 1.0);
-    } else if (finished) {
-      ratio = 1.0;
-    } else {
-      ratio = 0.0;
-    }
-
-    final String statusLabel;
-    final String footerText;
-    if (!hasSchedule) {
-      statusLabel = '待同步课表';
-      footerText = '同步课表后显示本学期周次进度';
-    } else if (inTerm) {
-      statusLabel = '第 $week / $totalWeeks 周';
-      footerText = '本周 $weekLessonCount 节 · 进度 ${(ratio * 100).round()}%';
-    } else if (finished) {
-      statusLabel = '当前非教学周';
-      footerText = '本学期教学周已结束';
-    } else {
-      statusLabel = '当前非教学周';
-      footerText = '本学期尚未开课';
-    }
-
-    final trackColor = dark ? const Color(0xFF161615) : const Color(0xFFEAE6DC);
-    final Color fillColor;
-    if (finished) {
-      fillColor = dark ? const Color(0xFF4A4A46) : const Color(0xFFB5B0A6);
-    } else if (dark) {
-      fillColor = isDarkNeutral ? const Color(0xFF4ADE80) : colors.primary;
-    } else {
-      fillColor = warm ? WarmPaper.lesson : colors.primary;
-    }
-
-    final card = WarmGroupedCard(
+    return SemesterFluidCard(
       key: const ValueKey('campus-semester-progress'),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 15, 16, 15),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    termLabel,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontSize: 14.5,
-                      fontWeight: FontWeight.w600,
-                      height: 1.25,
-                      color: ink,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Text(
-                  statusLabel,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                    color: inTerm ? secondary : muted,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-                if (onTap != null) ...[
-                  const SizedBox(width: 4),
-                  const WarmChevron(),
-                ],
-              ],
-            ),
-            const SizedBox(height: 12),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(999),
-              child: Container(
-                height: 5,
-                color: trackColor,
-                alignment: Alignment.centerLeft,
-                child: FractionallySizedBox(
-                  widthFactor: ratio,
-                  heightFactor: 1,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: fillColor,
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 10),
-            Text(
-              footerText,
-              style: theme.textTheme.bodySmall?.copyWith(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w400,
-                height: 1.25,
-                color: muted,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
-            ),
-          ],
+      termLabel: termLabel,
+      currentWeek: week,
+      totalWeeks: totalWeeks,
+      inTerm: inTerm,
+      finished: finished,
+      palette: state.palette,
+      reducedEffects: state.reduceGlass,
+      onTap: onTap,
+    );
+  }
+}
+
+class _CampusCompactActionRow extends StatelessWidget {
+  const _CampusCompactActionRow({
+    required this.rowKey,
+    required this.icon,
+    required this.warmForeground,
+    required this.darkForeground,
+    required this.title,
+    required this.onTap,
+    this.external = false,
+  });
+
+  final Key rowKey;
+  final IconData icon;
+  final Color warmForeground;
+  final Color darkForeground;
+  final String title;
+  final VoidCallback onTap;
+  final bool external;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final dark = colors.brightness == Brightness.dark;
+    final warm = isWarmToday(context);
+    final ink = warm ? WarmPaper.ink : colors.onSurface;
+    final arrowColor = dark
+        ? colors.onSurfaceVariant.withValues(alpha: 0.35)
+        : (warm
+              ? WarmPaper.inkMuted.withValues(alpha: 0.38)
+              : colors.onSurfaceVariant.withValues(alpha: 0.38));
+
+    return WarmGroupRow(
+      key: rowKey,
+      minHeight: 54,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+      leading: WarmIconBadge(
+        icon: icon,
+        background: Colors.transparent,
+        foreground: warm
+            ? warmForeground
+            : (dark ? darkForeground : colors.onPrimaryContainer),
+      ),
+      title: Text(
+        title,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: theme.textTheme.titleMedium?.copyWith(
+          fontSize: 15.5,
+          fontWeight: FontWeight.w600,
+          height: 1.25,
+          color: ink,
         ),
       ),
-    );
-
-    if (onTap == null) return card;
-    return PaperPressable(
-      weight: PressWeight.medium,
-      borderRadius: BorderRadius.circular(22),
+      trailing: external
+          ? Icon(CupertinoIcons.arrow_up_right, size: 15, color: arrowColor)
+          : const WarmChevron(),
       onTap: onTap,
-      child: card,
     );
   }
 }

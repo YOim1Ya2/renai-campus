@@ -83,10 +83,13 @@ void main() {
 
     await render(tester, CampusScreen(state: state));
     expect(find.text(rowTitle), findsOneWidget);
-    expect(find.text(rowSubtitle), findsOneWidget);
+    expect(find.text(rowSubtitle), findsNothing);
     expect(find.byIcon(CupertinoIcons.qrcode), findsOneWidget);
     final arrow = tester.widget<Icon>(
-      find.byIcon(CupertinoIcons.arrow_up_right),
+      find.descendant(
+        of: find.byKey(const ValueKey('campus-yixiaoyuan')),
+        matching: find.byIcon(CupertinoIcons.arrow_up_right),
+      ),
     );
     expect(arrow.size, 15);
     await tap(tester, find.byKey(const ValueKey('campus-yixiaoyuan')));

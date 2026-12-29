@@ -70,11 +70,6 @@ class _YixiaoyuanExternalRowState extends State<YixiaoyuanExternalRow> {
       height: 1.25,
       color: warm ? WarmPaper.ink : colors.onSurface,
     );
-    final rowSubtitleStyle = theme.textTheme.bodySmall?.copyWith(
-      fontSize: 12.5,
-      fontWeight: FontWeight.w400,
-      color: warm ? WarmPaper.inkMuted : colors.onSurfaceVariant,
-    );
     final arrowColor = dark
         ? colors.onSurfaceVariant.withValues(alpha: 0.35)
         : (warm
@@ -83,7 +78,7 @@ class _YixiaoyuanExternalRowState extends State<YixiaoyuanExternalRow> {
 
     return WarmGroupRow(
       key: widget.rowKey,
-      minHeight: 70,
+      minHeight: 54,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
       leading: WarmIconBadge(
         icon: CupertinoIcons.qrcode,
@@ -94,8 +89,12 @@ class _YixiaoyuanExternalRowState extends State<YixiaoyuanExternalRow> {
             ? const Color(0xFF9A6B2F)
             : (dark ? const Color(0xFFE6BE84) : colors.onPrimaryContainer),
       ),
-      title: Text('易校园', style: rowTitleStyle),
-      subtitle: Text('付款码 · 宿舍电费', style: rowSubtitleStyle),
+      title: Text(
+        '易校园',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: rowTitleStyle,
+      ),
       trailing: Icon(
         CupertinoIcons.arrow_up_right,
         size: 15,
