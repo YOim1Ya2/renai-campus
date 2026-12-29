@@ -20,6 +20,9 @@ object MsqBootstrap {
         synchronized(this) {
             if (done) return
 
+            val isDebug = (app.applicationInfo.flags and
+                android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+
             com.aggapp.platform.api.AppLog.logcatSink = { level, tag, line ->
                 when (level) {
                     "E" -> android.util.Log.e(tag, line)
@@ -27,25 +30,27 @@ object MsqBootstrap {
                     else -> android.util.Log.d(tag, line)
                 }
             }
-            val logFile = java.io.File(app.filesDir, "aggapp.log")
-            val logOld = java.io.File(app.filesDir, "aggapp.log.1")
-            val logIo = java.util.concurrent.Executors.newSingleThreadExecutor()
-            com.aggapp.platform.api.AppLog.fileSink = { line ->
-                logIo.execute {
-                    try {
-                        if (logFile.length() > 2_000_000) {
-                            logOld.delete()
-                            logFile.renameTo(logOld)
+            if (isDebug) {
+                val logFile = java.io.File(app.filesDir, "aggapp.log")
+                val logOld = java.io.File(app.filesDir, "aggapp.log.1")
+                val logIo = java.util.concurrent.Executors.newSingleThreadExecutor()
+                com.aggapp.platform.api.AppLog.fileSink = { line ->
+                    logIo.execute {
+                        try {
+                            if (logFile.length() > 2_000_000) {
+                                logOld.delete()
+                                logFile.renameTo(logOld)
+                            }
+                            java.io.FileWriter(logFile, true).use { it.append(line).append('\n') }
+                        } catch (_: java.io.IOException) {
                         }
-                        java.io.FileWriter(logFile, true).use { it.append(line).append('\n') }
-                    } catch (_: java.io.IOException) {
                     }
                 }
+            } else {
+                com.aggapp.platform.api.AppLog.fileSink = null
             }
             com.aggapp.platform.api.AppLog.d("AggApp", "app start")
 
-            val isDebug = (app.applicationInfo.flags and
-                android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
             com.aggapp.platform.api.NetDebug.enabled = isDebug
             com.aggapp.platform.api.NetDebug.withBody = isDebug
 

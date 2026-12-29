@@ -1,13 +1,15 @@
 package io.github.yoim1ya2.renaicampus.water
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.net.Uri
 import android.util.Base64
+import com.aggapp.core.storage.SafeEncryptedPrefs
 import java.util.Locale
 import org.json.JSONObject
 
 internal class WaterCodePrefs(context: Context) {
-    private val prefs = context.getSharedPreferences("renai_water_code_prefs", Context.MODE_PRIVATE)
+    private val prefs: SharedPreferences = openEncryptedWithMigration(context.applicationContext)
 
     fun getUrl(): String? = validatedUrl(prefs.getString(KEY_SAVED_URL, null))
 
@@ -132,6 +134,10 @@ internal class WaterCodePrefs(context: Context) {
         prefs.edit().remove(KEY_WAF_BLOCKED_UNTIL_MS).commit()
 
     companion object {
+        private const val LEGACY_PREFS_NAME = "renai_water_code_prefs"
+        private const val ENCRYPTED_PREFS_NAME = "renai_water_code_prefs_enc"
+        private val migrationLock = Any()
+
         private const val KEY_SAVED_URL = "saved_url"
         private const val KEY_CACHED_UWC_ENTRY_URL = "cached_uwc_entry_url"
         private const val KEY_LEGACY_CACHED_ENTRY_URL = "cached_entry_url"
@@ -139,6 +145,70 @@ internal class WaterCodePrefs(context: Context) {
         private const val KEY_CACHED_ENTRY_EXP_PARSED = "cached_entry_exp_parsed"
         private const val KEY_LAST_EXCHANGE_AT_MS = "last_exchange_at_ms"
         private const val KEY_WAF_BLOCKED_UNTIL_MS = "waf_blocked_until_ms"
+
+        private fun openEncryptedWithMigration(app: Context): SharedPreferences {
+            val handle = SafeEncryptedPrefs.open(app, ENCRYPTED_PREFS_NAME)
+            val target = handle.prefs
+            synchronized(migrationLock) {
+                val legacy = app.getSharedPreferences(LEGACY_PREFS_NAME, Context.MODE_PRIVATE)
+                val hasLegacyData = legacy.contains(KEY_SAVED_URL) ||
+                    legacy.contains(KEY_CACHED_UWC_ENTRY_URL) ||
+                    legacy.contains(KEY_LEGACY_CACHED_ENTRY_URL) ||
+                    legacy.contains(KEY_CACHED_ENTRY_EXP_MS) ||
+                    legacy.contains(KEY_CACHED_ENTRY_EXP_PARSED) ||
+                    legacy.contains(KEY_LAST_EXCHANGE_AT_MS) ||
+                    legacy.contains(KEY_WAF_BLOCKED_UNTIL_MS)
+                if (!hasLegacyData) return target
+
+                val hasEncryptedUrls = target.contains(KEY_SAVED_URL) ||
+                    target.contains(KEY_CACHED_UWC_ENTRY_URL) ||
+                    target.contains(KEY_LEGACY_CACHED_ENTRY_URL)
+
+                var migratedOk = true
+                if (!hasEncryptedUrls) {
+                    val editor = target.edit()
+                    legacy.getString(KEY_SAVED_URL, null)?.let { editor.putString(KEY_SAVED_URL, it) }
+                    legacy.getString(KEY_CACHED_UWC_ENTRY_URL, null)?.let {
+                        editor.putString(KEY_CACHED_UWC_ENTRY_URL, it)
+                    }
+                    legacy.getString(KEY_LEGACY_CACHED_ENTRY_URL, null)?.let {
+                        editor.putString(KEY_LEGACY_CACHED_ENTRY_URL, it)
+                    }
+                    if (legacy.contains(KEY_CACHED_ENTRY_EXP_MS)) {
+                        editor.putLong(KEY_CACHED_ENTRY_EXP_MS, legacy.getLong(KEY_CACHED_ENTRY_EXP_MS, 0L))
+                    }
+                    if (legacy.contains(KEY_CACHED_ENTRY_EXP_PARSED)) {
+                        editor.putBoolean(
+                            KEY_CACHED_ENTRY_EXP_PARSED,
+                            legacy.getBoolean(KEY_CACHED_ENTRY_EXP_PARSED, false),
+                        )
+                    }
+                    if (legacy.contains(KEY_LAST_EXCHANGE_AT_MS)) {
+                        editor.putLong(KEY_LAST_EXCHANGE_AT_MS, legacy.getLong(KEY_LAST_EXCHANGE_AT_MS, 0L))
+                    }
+                    if (legacy.contains(KEY_WAF_BLOCKED_UNTIL_MS)) {
+                        editor.putLong(KEY_WAF_BLOCKED_UNTIL_MS, legacy.getLong(KEY_WAF_BLOCKED_UNTIL_MS, 0L))
+                    }
+                    migratedOk = runCatching { editor.commit() }.getOrDefault(false)
+                }
+
+                // 仅在持久化加密库确认落盘成功后，才清理旧明文文件中的敏感与关联字段。
+                if (migratedOk && handle.encrypted && handle.persistent) {
+                    runCatching {
+                        legacy.edit()
+                            .remove(KEY_SAVED_URL)
+                            .remove(KEY_CACHED_UWC_ENTRY_URL)
+                            .remove(KEY_LEGACY_CACHED_ENTRY_URL)
+                            .remove(KEY_CACHED_ENTRY_EXP_MS)
+                            .remove(KEY_CACHED_ENTRY_EXP_PARSED)
+                            .remove(KEY_LAST_EXCHANGE_AT_MS)
+                            .remove(KEY_WAF_BLOCKED_UNTIL_MS)
+                            .commit()
+                    }
+                }
+            }
+            return target
+        }
 
         const val EXP_SAFETY_MARGIN_MS = 5 * 60 * 1000L
         const val FALLBACK_CACHE_TTL_MS = 15 * 60 * 1000L

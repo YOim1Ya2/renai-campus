@@ -93,13 +93,23 @@ void main() {
       });
     }
 
-    test('HTML login page or invalid JSON is session expiry', () async {
+    test('HTML login page or explicit expiry message is session expiry; non-JSON or missing keys are parse errors', () async {
+      const utf8Json = {'content-type': 'application/json; charset=utf-8'};
+      const utf8Text = {'content-type': 'text/plain; charset=utf-8'};
       final htmlApi = await apiWith((_) async => http.Response('<html><body>登录</body></html>', 200, headers: {'content-type': 'text/html; charset=UTF-8'}));
       await expectLater(htmlApi.fetchExams(const Semester(2026, 3)), throwsA(isA<ScheduleSessionExpiredException>()));
-      final badApi = await apiWith((_) async => http.Response('not-json', 200));
-      await expectLater(badApi.fetchGrades(const Semester(2026, 3)), throwsA(isA<ScheduleSessionExpiredException>()));
-      final schemaApi = await apiWith((_) async => http.Response('{"unexpected":true}', 200));
-      await expectLater(schemaApi.fetchSchedule(const Semester(2026, 3)), throwsA(isA<ScheduleSessionExpiredException>()));
+      final explicitExpiryApi = await apiWith((_) async => http.Response('{"msg":"会话失效，请重新登录"}', 200, headers: utf8Json));
+      await expectLater(explicitExpiryApi.fetchSchedule(const Semester(2026, 3)), throwsA(isA<ScheduleSessionExpiredException>()));
+      final badApi = await apiWith((_) async => http.Response('系统维护中，请稍后访问', 200, headers: utf8Text));
+      await expectLater(
+        badApi.fetchGrades(const Semester(2026, 3)),
+        throwsA(isA<ScheduleParseException>()),
+      );
+      final schemaApi = await apiWith((_) async => http.Response('{"unexpected":true}', 200, headers: utf8Json));
+      await expectLater(
+        schemaApi.fetchSchedule(const Semester(2026, 3)),
+        throwsA(isA<ScheduleParseException>()),
+      );
     });
   });
 

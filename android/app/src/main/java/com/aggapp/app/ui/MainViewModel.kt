@@ -125,6 +125,9 @@ class MainViewModel (
     }
 
     fun select(platform: Platform) {
+        if (platform == Platform.PDD && com.aggapp.app.di.AppGraph.ready) {
+            com.aggapp.app.di.AppGraph.pddAntiContent.prepare()
+        }
         _state.value = _state.value.copy(selected = platform)
     }
 

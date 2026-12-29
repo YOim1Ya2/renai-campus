@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -9,6 +10,18 @@ import 'package:renai_campus/core/widgets/widget_data.dart';
 import 'package:renai_campus/data/cookie_session.dart';
 import 'package:renai_campus/data/tjrac_api.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+class _TrackingApi extends TjracApi {
+  _TrackingApi({required super.session, required this.onClose});
+
+  final void Function() onClose;
+
+  @override
+  void close() {
+    onClose();
+    super.close();
+  }
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -58,5 +71,104 @@ void main() {
     expect(reopened.sessionExpired, isTrue);
     expect(reopened.schedule, isNotNull);
     expect(reopened.gradeMeta, isNull);
+  });
+
+  test('concurrent refreshes keep busy true until all finish and close every TjracApi', () async {
+    SharedPreferences.setMockInitialValues({});
+    FlutterSecureStorage.setMockInitialValues({'tjrac_cookie_header_v1': 'JSESSIONID=test-only; route=unit-route'});
+    final prefs = await SharedPreferences.getInstance();
+    final day = DateTime(2026, 12, 21, 12, 0);
+    final scheduleGate = Completer<void>();
+    final gradesGate = Completer<void>();
+    var created = 0;
+    var closed = 0;
+
+    const utf8Json = {'content-type': 'application/json; charset=utf-8'};
+    TjracApi apiFactory() {
+      created++;
+      final client = MockClient((request) async {
+        if (request.url.path.contains('xskbcx_cxXsgrkb')) {
+          await scheduleGate.future;
+          return http.Response(
+            jsonEncode({
+              'kbList': [
+                {'kcmc': '并发测试课', 'xm': '教师', 'cdmc': 'B201', 'xqj': '1', 'jcs': '1-2节', 'zcd': '1-16周', 'kch': 'C1', 'kcbj': ''},
+              ],
+              'sjkList': [],
+            }),
+            200,
+            headers: utf8Json,
+          );
+        }
+        await gradesGate.future;
+        return http.Response(
+          jsonEncode({
+            'items': [
+              {'kcmc': '并发成绩', 'xf': '2', 'cj': '90'},
+            ],
+            'totalCount': 1,
+          }),
+          200,
+          headers: utf8Json,
+        );
+      });
+      return _TrackingApi(session: CookieSession(client: client), onClose: () => closed++);
+    }
+
+    final state = AppState(
+      prefs,
+      secure: const FlutterSecureStorage(),
+      apiFactory: apiFactory,
+      clock: () => day,
+      widgets: const WidgetPublisher(enabled: false),
+    );
+    await state.load();
+
+    final f1 = state.refreshSchedule();
+    final f2 = state.refreshGrades();
+    expect(state.busy, isTrue);
+
+    gradesGate.complete();
+    await f2;
+    expect(state.busy, isTrue, reason: 'refreshSchedule is still in flight');
+    expect(closed, 1);
+
+    scheduleGate.complete();
+    await f1;
+    expect(state.busy, isFalse);
+    expect(created, 2);
+    expect(closed, 2);
+  });
+
+  test('non-expiry parse error does not mark sessionExpired and still closes api', () async {
+    SharedPreferences.setMockInitialValues({});
+    FlutterSecureStorage.setMockInitialValues({'tjrac_cookie_header_v1': 'JSESSIONID=test-only; route=unit-route'});
+    final prefs = await SharedPreferences.getInstance();
+    var closed = 0;
+
+    final state = AppState(
+      prefs,
+      secure: const FlutterSecureStorage(),
+      apiFactory: () => _TrackingApi(
+        session: CookieSession(
+          client: MockClient(
+            (_) async => http.Response(
+              '系统维护中',
+              200,
+              headers: const {'content-type': 'text/plain; charset=utf-8'},
+            ),
+          ),
+        ),
+        onClose: () => closed++,
+      ),
+      clock: () => DateTime(2026, 12, 21, 12, 0),
+      widgets: const WidgetPublisher(enabled: false),
+    );
+    await state.load();
+
+    await expectLater(state.refreshGrades(), throwsA(isA<ScheduleParseException>()));
+    expect(state.sessionExpired, isFalse);
+    expect(state.busy, isFalse);
+    expect(closed, 1);
   });
 }

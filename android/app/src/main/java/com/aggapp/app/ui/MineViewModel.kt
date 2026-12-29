@@ -144,6 +144,9 @@ class MineViewModel (
 
     /** 打开扫码弹窗并启动 gen → 轮询 → authTicket → 二次验证分派 全流程 */
     fun startPddQrLogin() {
+        if (com.aggapp.app.di.AppGraph.ready) {
+            com.aggapp.app.di.AppGraph.pddAntiContent.prepare()
+        }
         pddQrJob?.cancel()
         _state.value = _state.value.copy(
             pddQrOpen = true, pddQrContent = null, pddQrHint = "正在生成二维码…",

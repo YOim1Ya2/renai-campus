@@ -48,8 +48,6 @@ class ExpressHostActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         MsqBootstrap.install(applicationContext)
-        // 进入原生快递页即预热隐藏 WebView；与 PddAdapter/PddQrClient 共用进程级单例。
-        AppGraph.pddAntiContent.prepare()
 
         val initialTab = intent.getIntExtra(ExpressLaunchContract.EXTRA_TAB, 1)
             .takeIf { ExpressLaunchContract.isValidTab(it) } ?: 1
@@ -58,6 +56,12 @@ class ExpressHostActivity : ComponentActivity() {
             ExpressLaunchContract.platformOf(rawPlatform)
         } else {
             null
+        }
+
+        // 仅在显式进入拼多多或已登录拼多多时才按需预热隐藏 WebView，避免未用拼多多时平白占用内存。
+        val hasPddCred = AppGraph.sessionRepo.credentials.value[Platform.PDD]?.token?.isNotBlank() == true
+        if (initialPlatform == Platform.PDD || hasPddCred) {
+            AppGraph.pddAntiContent.prepare()
         }
 
         enableEdgeToEdge()

@@ -134,7 +134,10 @@ class AppState extends ChangeNotifier {
   bool reduceGlass = false;
   bool onboardingOverviewSeen = false;
   HapticStrength hapticStrength = HapticStrength.medium;
-  bool busy = false;
+  int _busyCount = 0;
+  bool get busy => _busyCount > 0;
+  @visibleForTesting
+  set busy(bool value) => _busyCount = value ? (_busyCount > 0 ? _busyCount : 1) : 0;
 
   DateTime now() => _clock();
   bool get hasSession => _cookieHeader != null && _cookieHeader!.isNotEmpty;
@@ -283,13 +286,21 @@ class AppState extends ChangeNotifier {
     return api;
   }
 
-  /// Runs a read-only Zhengfang query with the current session cookies without
-  /// exposing the cookie header or interfering with timetable [busy] state.
-  Future<T> runPortalQuery<T>(Future<T> Function(TjracApi api) run) async {
+  Future<T> _withApi<T>(Future<T> Function(TjracApi api) run) async {
     TjracApi? api;
     try {
       api = _api();
-      final result = await run(api);
+      return await run(api);
+    } finally {
+      api?.close();
+    }
+  }
+
+  /// Runs a read-only Zhengfang query with the current session cookies without
+  /// exposing the cookie header or interfering with timetable [busy] state.
+  Future<T> runPortalQuery<T>(Future<T> Function(TjracApi api) run) async {
+    try {
+      final result = await _withApi(run);
       if (sessionExpired) {
         sessionExpired = false;
         notifyListeners();
@@ -301,12 +312,12 @@ class AppState extends ChangeNotifier {
         notifyListeners();
       }
       rethrow;
-    } finally {
-      api?.close();
     }
   }
 
   Future<T> _guard<T>(Future<T> Function() run) async {
+    _busyCount++;
+    if (_busyCount == 1) notifyListeners();
     try {
       final result = await run();
       sessionExpired = false;
@@ -315,15 +326,12 @@ class AppState extends ChangeNotifier {
       sessionExpired = true;
       rethrow;
     } finally {
-      busy = false;
+      _busyCount = _busyCount > 0 ? _busyCount - 1 : 0;
       notifyListeners();
     }
   }
 
-  Future<void> refreshSchedule({Semester? term}) => _guard(() async {
-    busy = true;
-    notifyListeners();
-    final api = _api();
+  Future<void> refreshSchedule({Semester? term}) => _guard(() => _withApi((api) async {
     final isDefault = term == null;
     var served = term ?? defaultSemester;
     String? notice;
@@ -354,19 +362,14 @@ class AppState extends ChangeNotifier {
       _readScheduleCache();
     }
     await _publishSchedule();
-    busy = false;
-    notifyListeners();
-  }).whenComplete(() => busy = false);
+  }));
 
   bool _scheduleIsEmpty(Map<String, dynamic> raw) {
     bool empty(Object? value) => value is! List || value.isEmpty;
     return empty(raw['kbList']) && empty(raw['sjkList']);
   }
 
-  Future<void> refreshGrades({Semester? requested, bool allTerms = false}) => _guard(() async {
-    busy = true;
-    notifyListeners();
-    final api = _api();
+  Future<void> refreshGrades({Semester? requested, bool allTerms = false}) => _guard(() => _withApi((api) async {
     final isDefault = requested == null && !allTerms;
     var served = requested ?? defaultSemester;
     String? notice;
@@ -379,23 +382,22 @@ class AppState extends ChangeNotifier {
     } else if (!allTerms && raw.isEmpty) {
       notice = '该学期暂无成绩记录';
     }
-    grades = TjracMapper.toGrades(raw);
-    gradeMeta = CacheMeta(
+    final items = TjracMapper.toGrades(raw);
+    final meta = CacheMeta(
       termKey: allTerms ? '' : served.key,
       termLabel: allTerms ? allTermsLabel : served.label,
       allTerms: allTerms,
       notice: notice,
       fetchedAt: now(),
     );
-    await prefs.setString(gradeCacheKey, encodeGradeCache(grades, gradeMeta!));
-    busy = false;
-    notifyListeners();
-  }).whenComplete(() => busy = false);
+    if (!await _writeLocal(gradeCacheKey, encodeGradeCache(items, meta))) {
+      throw StateError('成绩缓存未保存');
+    }
+    grades = items;
+    gradeMeta = meta;
+  }));
 
-  Future<void> refreshExams({Semester? term}) => _guard(() async {
-    busy = true;
-    notifyListeners();
-    final api = _api();
+  Future<void> refreshExams({Semester? term}) => _guard(() => _withApi((api) async {
     final isDefault = term == null;
     var served = term ?? defaultSemester;
     String? notice;
@@ -416,14 +418,19 @@ class AppState extends ChangeNotifier {
     exams = items;
     examMeta = meta;
     _timedExams = UpcomingExam.parse(items);
-    busy = false;
-    notifyListeners();
-  }).whenComplete(() => busy = false);
+  }));
 
   Future<void> refreshAll() async {
-    await refreshSchedule();
-    await refreshGrades();
-    await refreshExams();
+    _busyCount++;
+    if (_busyCount == 1) notifyListeners();
+    try {
+      await refreshSchedule();
+      await refreshGrades();
+      await refreshExams();
+    } finally {
+      _busyCount = _busyCount > 0 ? _busyCount - 1 : 0;
+      notifyListeners();
+    }
   }
 
   void acknowledgeExpiry() {

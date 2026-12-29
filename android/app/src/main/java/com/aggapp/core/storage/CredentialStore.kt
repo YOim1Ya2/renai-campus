@@ -2,33 +2,30 @@ package com.aggapp.core.storage
 
 import android.content.Context
 import android.util.Base64
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
+import com.aggapp.platform.api.AppLog
 import org.json.JSONObject
 
 /**
  * 凭据加密落盘（README §3.2 :core:storage）。
- * Keystore 主密钥 + EncryptedSharedPreferences；值序列化为 JSON（token + extra）。
+ * Keystore 主密钥 + EncryptedSharedPreferences（经 SafeEncryptedPrefs 兜底自愈）；值序列化为 JSON（token + extra）。
  */
 class CredentialStore(context: Context) {
 
-    private val prefs = EncryptedSharedPreferences.create(
-        context,
-        "agg_credentials",
-        MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
-        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
-    )
+    private val prefs = SafeEncryptedPrefs.open(context, "agg_credentials").prefs
 
     fun save(cred: SavedCredential) {
-        val json = JSONObject().apply {
-            put("token", cred.token)
-            put("capturedAt", cred.capturedAt)
-            val extra = JSONObject()
-            cred.extra.forEach { (k, v) -> extra.put(k, v) }
-            put("extra", extra)
+        runCatching {
+            val json = JSONObject().apply {
+                put("token", cred.token)
+                put("capturedAt", cred.capturedAt)
+                val extra = JSONObject()
+                cred.extra.forEach { (k, v) -> extra.put(k, v) }
+                put("extra", extra)
+            }
+            prefs.edit().putString(cred.platform, json.toString()).apply()
+        }.onFailure { e ->
+            AppLog.w("CredentialStore", "save failed for ${cred.platform} (${e.javaClass.simpleName})")
         }
-        prefs.edit().putString(cred.platform, json.toString()).apply()
     }
 
     fun load(platform: String): SavedCredential? = try {
@@ -47,7 +44,11 @@ class CredentialStore(context: Context) {
     }
 
     fun clear(platform: String) {
-        prefs.edit().remove(platform).apply()
+        runCatching {
+            prefs.edit().remove(platform).apply()
+        }.onFailure { e ->
+            AppLog.w("CredentialStore", "clear failed for $platform (${e.javaClass.simpleName})")
+        }
     }
 }
 
