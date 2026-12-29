@@ -49,3 +49,6 @@ app.*.map.json
 /tmp_dumps/
 *.env
 .env
+
+# Local agent skills & tooling
+/.agents/

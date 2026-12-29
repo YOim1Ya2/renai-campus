@@ -387,7 +387,7 @@ class SettingsScreen extends StatelessWidget {
                         ),
                         const SizedBox(height: 8),
                         SelectableText(
-                          '本项目基于 adnogpu/newclass（MIT License）二次开发，保留原作者 Copyright (c) 2026 adnogpu 声明与完整 MIT 许可文本。',
+                          '本项目基于 adnogpu/newclass（MIT）二次开发，保留原作者 Copyright (c) 2026 adnogpu 声明与完整 MIT 许可文本。',
                           style: theme.textTheme.bodySmall?.copyWith(
                             fontSize: 12.5,
                             height: 1.5,
@@ -396,7 +396,16 @@ class SettingsScreen extends StatelessWidget {
                         ),
                         const SizedBox(height: 6),
                         SelectableText(
-                          '天津仁爱学院一站式校园 App · 仅进行课表、成绩、考试等只读查询。',
+                          '原生快递模块及液态玻璃组件致谢 Alansmaolt/SchedR（MIT，遵循其非商业使用政策）、njpemo/MaShangQu-APP（MIT）与 Kyant0/AndroidLiquidGlass（Apache-2.0），详见仓库 THIRD_PARTY_NOTICES.md。',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            fontSize: 12.5,
+                            height: 1.5,
+                            color: secondary,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        SelectableText(
+                          '天津仁爱学院一站式校园 App · 仅供个人学习与非商业自用，教务端仅执行只读查询。',
                           style: theme.textTheme.bodySmall?.copyWith(
                             fontSize: 12.5,
                             height: 1.5,
