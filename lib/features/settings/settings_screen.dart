@@ -8,6 +8,7 @@ import 'package:flutter/services.dart' show MethodChannel;
 
 import '../../core/app_state.dart';
 import '../../core/platform/assist_bridge.dart';
+import '../../core/platform/timetable_tools_bridge.dart';
 import '../../core/reminders/class_reminder_service.dart';
 import '../../core/ui/actions.dart';
 import '../../core/ui/app_update_dialog.dart';
@@ -55,7 +56,15 @@ class SettingsScreen extends StatelessWidget {
       confirmKey: const ValueKey('settings-clear-confirm-submit'),
     );
     if (confirmed) {
+      final previousBgPath = state.timetableBackground.imagePath;
       await state.clearSession(clearCache: true);
+      if (previousBgPath != null && previousBgPath.isNotEmpty) {
+        unawaited(
+          const MethodChannelTimetableToolsBridge().deleteBackgroundImage(
+            previousBgPath,
+          ),
+        );
+      }
       WaterCodeSessionCache.instance.clearAndBumpGeneration();
       if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
         try {

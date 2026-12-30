@@ -14,8 +14,10 @@ import 'course_edits.dart';
 import 'exam_reminders.dart';
 import 'models/course.dart';
 import 'models/schedule_data.dart';
+import 'schedule_transfer.dart';
 import 'semester.dart';
 import 'slots.dart';
+import 'timetable_background.dart';
 import 'ui/paper_haptics.dart';
 import 'widgets/widget_data.dart';
 
@@ -59,6 +61,8 @@ class AppState extends ChangeNotifier {
   static const reduceGlassKey = 'app.reduceGlass.v1';
   static const hapticStrengthKey = 'app.hapticStrength.v1';
   static const onboardingOverviewSeenKey = 'app.onboardingOverviewSeen.v1';
+  static const timetableBackgroundKey = 'timetable.background.v1';
+  static const importedSchedulesKey = 'tjrac.importedSchedules.v1';
   static const _legacySecretKeys = ['academic_account', 'academic_password', 'jwgl_cookies'];
 
   final SharedPreferences prefs;
@@ -134,6 +138,9 @@ class AppState extends ChangeNotifier {
   }
 
   List<ScheduleSlot> slots = defaultTimetableSlots;
+  TimetableBackgroundConfig timetableBackground =
+      TimetableBackgroundConfig.none;
+  List<ImportedSchedule> importedSchedules = const [];
   AppPalette palette = AppPalette.standard;
   AppThemeMode themeMode = AppThemeMode.system;
   bool get darkModeEnabled => themeMode == AppThemeMode.dark;
@@ -148,7 +155,10 @@ class AppState extends ChangeNotifier {
   DateTime now() => _clock();
   bool get hasSession => _cookieHeader != null && _cookieHeader!.isNotEmpty;
   bool get hasOfflineData =>
-      schedule != null || gradeMeta != null || examMeta != null;
+      schedule != null ||
+      importedSchedules.isNotEmpty ||
+      gradeMeta != null ||
+      examMeta != null;
   bool get isConfigured => true;
   int get currentWeek => weekFor(now());
   Semester get defaultSemester => Semester.fromDate(now());
@@ -169,6 +179,10 @@ class AppState extends ChangeNotifier {
       _cookieHeader = null;
     }
     slots = parseSlots(prefs.getString(slotsKey));
+    timetableBackground = TimetableBackgroundConfig.decode(
+      prefs.getString(timetableBackgroundKey),
+    );
+    _loadImportedSchedules();
     palette = AppPalette.lookup(prefs.getString(paletteKey)) ?? AppPalette.standard;
     final storedThemeMode = AppThemeMode.lookup(prefs.getString(themeModeKey));
     if (storedThemeMode != null) {
@@ -534,6 +548,8 @@ class AppState extends ChangeNotifier {
       examMeta = null;
       _starts.clear();
       slots = defaultTimetableSlots;
+      timetableBackground = TimetableBackgroundConfig.none;
+      importedSchedules = const [];
       remindersEnabled = true;
       reminderDays = 7;
       palette = AppPalette.standard;
@@ -549,6 +565,8 @@ class AppState extends ChangeNotifier {
       await prefs.remove(closedExamsKey);
       await prefs.remove(reminderKey);
       await prefs.remove(slotsKey);
+      await prefs.remove(timetableBackgroundKey);
+      await prefs.remove(importedSchedulesKey);
       await prefs.remove(paletteKey);
       await prefs.remove(darkModeKey);
       await prefs.remove(themeModeKey);
@@ -721,6 +739,206 @@ class AppState extends ChangeNotifier {
     final current = courseBook;
     if (current != null) schedule = _withSlots(current);
     await calendarTick();
+    return true;
+  }
+
+  void _loadImportedSchedules() {
+    importedSchedules = const [];
+    final raw = prefs.getString(importedSchedulesKey);
+    if (raw == null || raw.trim().isEmpty) return;
+    try {
+      final list = jsonDecode(raw) as List;
+      final parsed = <ImportedSchedule>[];
+      for (final item in list) {
+        if (item is! Map) continue;
+        try {
+          parsed.add(
+            ImportedSchedule.fromJson(Map<String, dynamic>.from(item)),
+          );
+        } catch (_) {
+          // Skip only damaged imported entries.
+        }
+      }
+      importedSchedules = List<ImportedSchedule>.unmodifiable(parsed);
+    } catch (_) {
+      importedSchedules = const [];
+    }
+  }
+
+  Future<bool> setTimetableBackground(TimetableBackgroundConfig config) async {
+    final normalized = config.hasImage
+        ? config
+        : TimetableBackgroundConfig.none;
+    final ok = await _writeLocal(
+      timetableBackgroundKey,
+      normalized.hasImage ? normalized.encode() : null,
+    );
+    if (!ok) return false;
+    timetableBackground = normalized;
+    notifyListeners();
+    return true;
+  }
+
+  Future<bool> clearTimetableBackground() =>
+      setTimetableBackground(TimetableBackgroundConfig.none);
+
+  ScheduleTransferPayload? buildExportPayload({
+    String label = '',
+    bool includeSlots = false,
+    ImportedSchedule? imported,
+  }) {
+    if (imported != null) {
+      final trimmed = label.trim();
+      return ScheduleTransferCodec.buildPayload(
+        schedule: imported.schedule,
+        termKey: imported.termKey,
+        termLabel: imported.termLabel,
+        semesterStart: imported.semesterStart,
+        label: trimmed.isEmpty ? imported.label : trimmed,
+        includeSlots: includeSlots,
+        now: now(),
+      );
+    }
+    final data = schedule;
+    if (data == null) return null;
+    final term =
+        selectedSemester ?? Semester.fromKey(data.semester) ?? defaultSemester;
+    return ScheduleTransferCodec.buildPayload(
+      schedule: data,
+      termKey: scheduleMeta?.termKey.isNotEmpty == true
+          ? scheduleMeta!.termKey
+          : term.key,
+      termLabel: scheduleMeta?.termLabel.isNotEmpty == true
+          ? scheduleMeta!.termLabel
+          : term.label,
+      semesterStart: calibratedStart,
+      label: label,
+      includeSlots: includeSlots,
+      now: now(),
+    );
+  }
+
+  Future<bool> importScheduleAsCurrent(
+    ScheduleTransferPayload payload, {
+    bool importSlots = false,
+    bool importCalibration = true,
+  }) async {
+    if (busy || _savingCourses) return false;
+    var nextSlots = slots;
+    if (importSlots &&
+        payload.includeSlots &&
+        payload.schedule.slots.length == defaultTimetableSlots.length) {
+      final savedSlots = await _writeLocal(
+        slotsKey,
+        jsonEncode(payload.schedule.slots.map((e) => e.toJson()).toList()),
+      );
+      if (!savedSlots) return false;
+      nextSlots = payload.schedule.slots;
+    }
+
+    final fetchedAt = now();
+    final importedData = ScheduleData(
+      semester: payload.termKey,
+      timeModeId: payload.schedule.timeModeId.isNotEmpty
+          ? payload.schedule.timeModeId
+          : 'imported',
+      weekdays: payload.schedule.weekdays.isNotEmpty
+          ? payload.schedule.weekdays
+          : ScheduleData.weekdayNames,
+      slots: nextSlots,
+      courses: payload.schedule.courses
+          .map(
+            (c) => c.copyWith(
+              timeRange: ScheduleSlot.rangeFor(nextSlots, c.sections),
+            ),
+          )
+          .toList(growable: false),
+      notes: payload.schedule.notes,
+      fetchedAt: fetchedAt,
+      currentWeekHint: payload.schedule.currentWeekHint,
+      weekCount: payload.schedule.maxWeek,
+    );
+    final meta = CacheMeta(
+      termKey: payload.termKey,
+      termLabel: payload.termLabel,
+      allTerms: false,
+      notice: '导入自「${payload.label}」',
+      fetchedAt: fetchedAt,
+    );
+    final encoded = jsonEncode({
+      'data': importedData.toJson(),
+      'meta': meta.toJson(),
+    });
+    if (!await _writeLocal(scheduleCacheKey, encoded)) return false;
+    // Clear stale local edits on the target term so the imported schedule is clean.
+    await _writeLocal('$editsPrefix${payload.termKey}', null);
+    if (importCalibration && payload.semesterStart != null) {
+      final calSaved = await _writeLocal(
+        '$calibrationPrefix${payload.termKey}',
+        SemesterCalendar.dateKey(payload.semesterStart!),
+      );
+      if (calSaved) {
+        _starts[payload.termKey] = payload.semesterStart;
+      }
+    }
+    slots = nextSlots;
+    scheduleMeta = meta;
+    _loadCourses(importedData);
+    _loadedSchedule = encoded;
+    await calendarTick();
+    return true;
+  }
+
+  Future<ImportedSchedule?> saveImportedSchedule(
+    ScheduleTransferPayload payload, {
+    String? customLabel,
+  }) async {
+    final entry = ImportedSchedule.fromPayload(
+      payload,
+      customLabel: customLabel,
+      importedAt: now(),
+    );
+    final next = <ImportedSchedule>[
+      entry,
+      ...importedSchedules.take(19),
+    ];
+    final saved = await _writeLocal(
+      importedSchedulesKey,
+      jsonEncode(next.map((e) => e.toJson()).toList()),
+    );
+    if (!saved) return null;
+    importedSchedules = List<ImportedSchedule>.unmodifiable(next);
+    notifyListeners();
+    return entry;
+  }
+
+  Future<bool> renameImportedSchedule(String id, String newLabel) async {
+    final trimmed = newLabel.trim();
+    if (trimmed.isEmpty) return false;
+    final index = importedSchedules.indexWhere((item) => item.id == id);
+    if (index < 0) return false;
+    final next = [...importedSchedules];
+    next[index] = next[index].copyWith(label: trimmed);
+    final saved = await _writeLocal(
+      importedSchedulesKey,
+      jsonEncode(next.map((e) => e.toJson()).toList()),
+    );
+    if (!saved) return false;
+    importedSchedules = List<ImportedSchedule>.unmodifiable(next);
+    notifyListeners();
+    return true;
+  }
+
+  Future<bool> deleteImportedSchedule(String id) async {
+    final next = importedSchedules.where((item) => item.id != id).toList();
+    if (next.length == importedSchedules.length) return false;
+    final saved = await _writeLocal(
+      importedSchedulesKey,
+      next.isEmpty ? null : jsonEncode(next.map((e) => e.toJson()).toList()),
+    );
+    if (!saved) return false;
+    importedSchedules = List<ImportedSchedule>.unmodifiable(next);
+    notifyListeners();
     return true;
   }
 

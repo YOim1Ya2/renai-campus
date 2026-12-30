@@ -23,6 +23,7 @@ import io.github.yoim1ya2.renaicampus.assist.AssistModuleBridge
 import io.github.yoim1ya2.renaicampus.auth.JwxtCredentialBridge
 import io.github.yoim1ya2.renaicampus.web.WebSessionCleaner
 import io.github.yoim1ya2.renaicampus.reminder.ClassReminderBridge
+import io.github.yoim1ya2.renaicampus.timetable.TimetableToolsBridge
 import io.github.yoim1ya2.renaicampus.water.WaterCodeModuleBridge
 import io.github.yoim1ya2.renaicampus.widget.TodayScheduleWidgetProvider
 
@@ -30,6 +31,7 @@ class MainActivity : FlutterActivity() {
     private var water: WaterCodeModuleBridge? = null
     private var classReminderBridge: ClassReminderBridge? = null
     private var assistBridge: AssistModuleBridge? = null
+    private var timetableToolsBridge: TimetableToolsBridge? = null
     private var nativeChannel: MethodChannel? = null
     private var pendingRoute: String? = null
     private val channelName = "newclass/native"
@@ -113,6 +115,14 @@ class MainActivity : FlutterActivity() {
             flutterEngine.dartExecutor.binaryMessenger,
             ClassReminderBridge.CHANNEL,
         ).setMethodCallHandler { call, result -> reminderBridge.onMethodCall(call, result) }
+        // 课表背景选图与课表导入导出文件通道：零权限系统选择器独立通道。
+        timetableToolsBridge?.dispose()
+        val toolsBridge = TimetableToolsBridge(this)
+        timetableToolsBridge = toolsBridge
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            TimetableToolsBridge.CHANNEL,
+        ).setMethodCallHandler { call, result -> toolsBridge.onMethodCall(call, result) }
         water = WaterCodeModuleBridge(
             this, flutterEngine.dartExecutor.binaryMessenger, flutterEngine.platformViewsController.registry,
         )
@@ -151,12 +161,22 @@ class MainActivity : FlutterActivity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
     }
 
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (timetableToolsBridge?.onActivityResult(requestCode, resultCode, data) == true) {
+            return
+        }
+        super.onActivityResult(requestCode, resultCode, data)
+    }
+
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         nativeChannel = null
         classReminderBridge?.dispose()
         classReminderBridge = null
         assistBridge?.dispose()
         assistBridge = null
+        timetableToolsBridge?.dispose()
+        timetableToolsBridge = null
         water?.dispose()
         water = null
         super.cleanUpFlutterEngine(flutterEngine)

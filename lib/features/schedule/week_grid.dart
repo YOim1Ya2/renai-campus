@@ -497,7 +497,9 @@ class _WeekGrid extends StatelessWidget {
     required this.textScale,
     required this.onRefresh,
     required this.onBlock,
-    required this.onAddAt,
+    this.onAddAt,
+    this.hasBackground = false,
+    this.cardOpacity = TimetableBackgroundConfig.defaultCardOpacity,
   });
 
   final List<Course> courses;
@@ -511,7 +513,9 @@ class _WeekGrid extends StatelessWidget {
   final double textScale;
   final Future<void> Function() onRefresh;
   final ValueChanged<_MergedCourseBlock> onBlock;
-  final void Function(int day, int section) onAddAt;
+  final void Function(int day, int section)? onAddAt;
+  final bool hasBackground;
+  final double cardOpacity;
 
   Color _currentTimeColor(BuildContext context, _TtColors tc) {
     final colors = Theme.of(context).colorScheme;
@@ -541,7 +545,7 @@ class _WeekGrid extends StatelessWidget {
         final dayWidth = (bounds.maxWidth - axisWidth) / 7;
         return WarmScrollEdgeFade(
           top: false,
-          bottom: true,
+          bottom: !hasBackground,
           bottomHeight: math.max(
             28.0,
             MediaQuery.viewPaddingOf(context).bottom + 12.0,
@@ -569,36 +573,40 @@ class _WeekGrid extends StatelessWidget {
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
-                      Positioned.fill(
-                        left: axisWidth,
-                        child: GestureDetector(
-                          key: const ValueKey('schedule-blank-grid'),
-                          behavior: HitTestBehavior.translucent,
-                          onLongPressStart: (details) {
-                            final local = details.localPosition;
-                            if (local.dx < 0 || local.dy < 0 || dayWidth <= 0) {
-                              return;
-                            }
-                            final day = (local.dx / dayWidth).floor() + 1;
-                            final section = (local.dy / slotHeight).floor() + 1;
-                            if (day < 1 ||
-                                day > 7 ||
-                                section < 1 ||
-                                section > rows) {
-                              return;
-                            }
-                            final occupied = blocks.any(
-                              (b) =>
-                                  b.day == day &&
-                                  section >= b.startSection &&
-                                  section <= b.endSection,
-                            );
-                            if (occupied) return;
-                            PaperHaptics.tap();
-                            onAddAt(day, section);
-                          },
+                      if (onAddAt != null)
+                        Positioned.fill(
+                          left: axisWidth,
+                          child: GestureDetector(
+                            key: const ValueKey('schedule-blank-grid'),
+                            behavior: HitTestBehavior.translucent,
+                            onLongPressStart: (details) {
+                              final local = details.localPosition;
+                              if (local.dx < 0 ||
+                                  local.dy < 0 ||
+                                  dayWidth <= 0) {
+                                return;
+                              }
+                              final day = (local.dx / dayWidth).floor() + 1;
+                              final section =
+                                  (local.dy / slotHeight).floor() + 1;
+                              if (day < 1 ||
+                                  day > 7 ||
+                                  section < 1 ||
+                                  section > rows) {
+                                return;
+                              }
+                              final occupied = blocks.any(
+                                (b) =>
+                                    b.day == day &&
+                                    section >= b.startSection &&
+                                    section <= b.endSection,
+                              );
+                              if (occupied) return;
+                              PaperHaptics.tap();
+                              onAddAt!(day, section);
+                            },
+                          ),
                         ),
-                      ),
                       Positioned(
                         left: 0,
                         top: 0,
@@ -657,6 +665,8 @@ class _WeekGrid extends StatelessWidget {
                                 visibleToday,
                               ),
                             ),
+                            hasBackground: hasBackground,
+                            cardOpacity: cardOpacity,
                             onTap: () => onBlock(block),
                           ),
                         ),
@@ -664,9 +674,19 @@ class _WeekGrid extends StatelessWidget {
                         IgnorePointer(
                           child: Center(
                             child: DecoratedBox(
-                              decoration: BoxDecoration(color: tc.paper),
+                              decoration: hasBackground
+                                  ? ShapeDecoration(
+                                      color: tc.card.withValues(alpha: 0.78),
+                                      shape: const StadiumBorder(),
+                                    )
+                                  : BoxDecoration(color: tc.paper),
                               child: Padding(
-                                padding: const EdgeInsets.all(12),
+                                padding: hasBackground
+                                    ? const EdgeInsets.symmetric(
+                                        horizontal: 16,
+                                        vertical: 8,
+                                      )
+                                    : const EdgeInsets.all(12),
                                 child: Text(
                                   '本周无排课',
                                   style: TextStyle(
@@ -793,6 +813,8 @@ class _CourseTile extends StatelessWidget {
     required this.textScale,
     required this.ongoing,
     required this.onTap,
+    this.hasBackground = false,
+    this.cardOpacity = TimetableBackgroundConfig.defaultCardOpacity,
   });
 
   final _MergedCourseBlock block;
@@ -800,6 +822,8 @@ class _CourseTile extends StatelessWidget {
   final double textScale;
   final bool ongoing;
   final VoidCallback onTap;
+  final bool hasBackground;
+  final double cardOpacity;
 
   @override
   Widget build(BuildContext context) {
@@ -807,9 +831,18 @@ class _CourseTile extends StatelessWidget {
     final course = block.primary;
     final colors = _resolvedCourseColors(course);
     final accent = Color(tc.dark ? colors.darkStripe : colors.stripe);
-    final tilePaper = accent.withValues(alpha: tc.dark ? 0.16 : 0.10);
+    final tilePaper = hasBackground
+        ? Color.alphaBlend(
+            accent.withValues(alpha: tc.dark ? 0.24 : 0.14),
+            tc.card.withValues(alpha: cardOpacity),
+          )
+        : accent.withValues(alpha: tc.dark ? 0.16 : 0.10);
     final borderColor = accent.withValues(
-      alpha: ongoing ? 0.72 : (tc.dark ? 0.22 : 0.18),
+      alpha: ongoing
+          ? (hasBackground ? 0.80 : 0.72)
+          : (hasBackground
+                ? (tc.dark ? 0.30 : 0.24)
+                : (tc.dark ? 0.22 : 0.18)),
     );
     final titleColor = tc.dark
         ? const Color(0xFFF5F4EF)

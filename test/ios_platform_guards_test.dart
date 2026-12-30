@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:renai_campus/core/platform/assist_bridge.dart';
 import 'package:renai_campus/core/platform/express_module_bridge.dart';
 import 'package:renai_campus/core/platform/external_app_launcher.dart';
+import 'package:renai_campus/core/platform/timetable_tools_bridge.dart';
 import 'package:renai_campus/core/widgets/widget_data.dart';
 import 'package:renai_campus/features/water/water_code.dart';
 
@@ -71,6 +72,37 @@ void main() {
       expect(await publisher.openAppDetailsSettings(), isFalse);
       expect(await publisher.requestPinSchedule(), WidgetPinResult.unsupported);
       expect(await publisher.pinSchedule(), isFalse);
+    });
+
+    test('TimetableToolsBridge degrades safely on iOS', () async {
+      const bridge = MethodChannelTimetableToolsBridge();
+      expect(bridge.supportsNativeFileActions, isFalse);
+      expect(await bridge.pickBackgroundImage(), isNull);
+      expect(await bridge.deleteBackgroundImage('/tmp/a.jpg'), isFalse);
+      expect(
+        await bridge.exportScheduleFile(filename: 'a.json', content: '{}'),
+        isFalse,
+      );
+      expect(
+        await bridge.shareScheduleFile(filename: 'a.json', content: '{}'),
+        isFalse,
+      );
+      expect(await bridge.shareScheduleText(text: 'code'), isFalse);
+      expect(
+        await bridge.saveScheduleImage(
+          filename: 'a.png',
+          bytes: Uint8List.fromList([1, 2, 3]),
+        ),
+        isFalse,
+      );
+      expect(
+        await bridge.shareScheduleImage(
+          filename: 'a.png',
+          bytes: Uint8List.fromList([1, 2, 3]),
+        ),
+        isFalse,
+      );
+      expect(await bridge.pickScheduleFile(), isNull);
     });
   });
 }

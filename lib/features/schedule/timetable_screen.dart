@@ -1,15 +1,21 @@
 import 'dart:async';
+import 'dart:io' show File;
 import 'dart:math' as math;
-import 'dart:ui' show ImageFilter;
+import 'dart:ui' show ImageFilter, TileMode;
 
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 
 import '../../core/app_state.dart';
 import '../../core/course_edits.dart';
 import '../../core/models/course.dart';
 import '../../core/models/schedule_data.dart';
+import '../../core/platform/timetable_tools_bridge.dart';
+import '../../core/schedule_image_exporter.dart';
+import '../../core/schedule_transfer.dart';
 import '../../core/semester.dart';
+import '../../core/timetable_background.dart';
 import '../../core/ui/actions.dart';
 import '../../core/ui/dot_matrix_loader.dart';
 import '../../core/ui/paper_haptics.dart';
@@ -20,6 +26,9 @@ import '../../core/ui/semester_wheel_sheet.dart';
 import '../../core/ui/taut_bouncing_scroll_physics.dart';
 import '../../core/ui/warm_glass_sheet.dart';
 import '../../core/ui/warm_grouped_card.dart';
+import '../../core/ui/warm_ios_switch.dart';
+import '../../core/ui/warm_overlay_toast.dart';
+import '../../core/ui/warm_paper_dialog.dart';
 import '../../core/ui/warm_pull_to_refresh.dart';
 import '../../core/ui/warm_scroll_edge_fade.dart';
 import '../../core/ui/warm_segmented_control.dart';
@@ -29,6 +38,8 @@ import 'week_grid_layout.dart';
 part 'week_grid.dart';
 part 'course_editor.dart';
 part 'course_actions.dart';
+part 'timetable_background_sheet.dart';
+part 'timetable_transfer_sheet.dart';
 
 class _TtColors {
   const _TtColors({
@@ -73,8 +84,16 @@ class _TtColors {
 }
 
 class TimetableScreen extends StatefulWidget {
-  const TimetableScreen({super.key, required this.state});
+  const TimetableScreen({
+    super.key,
+    required this.state,
+    this.toolsBridge = const MethodChannelTimetableToolsBridge(),
+    this.backgroundImageBuilder,
+  });
   final AppState state;
+  final TimetableToolsBridge toolsBridge;
+  final Widget Function(BuildContext context, String path)?
+  backgroundImageBuilder;
 
   @override
   State<TimetableScreen> createState() => _TimetableScreenState();
@@ -83,24 +102,64 @@ class TimetableScreen extends StatefulWidget {
 class _TimetableScreenState extends State<TimetableScreen> {
   int? _week;
   Semester? _weekTerm;
+  String? _weekSourceId;
   DateTime? _browsedMonday;
+  String? _viewingImportedId;
+  final ValueNotifier<TimetableBackgroundConfig?> _backgroundPreview =
+      ValueNotifier<TimetableBackgroundConfig?>(null);
   Timer? _clockTimer;
   late final AppLifecycleListener _lifecycle;
 
   AppState get state => widget.state;
+
+  ImportedSchedule? get _viewingImported {
+    final id = _viewingImportedId;
+    if (id == null) return null;
+    return state.importedSchedules.where((item) => item.id == id).firstOrNull;
+  }
+
+  ScheduleData? get _activeSchedule =>
+      _viewingImported?.schedule ?? state.schedule;
+
+  SemesterCalendar? get _activeCalendar =>
+      _viewingImported?.calendar ?? state.calendar;
+
   Semester get _term =>
       state.selectedSemester ??
       Semester.fromKey(state.schedule?.semester) ??
       state.defaultSemester;
+
+  Semester get _activeTerm {
+    final imported = _viewingImported;
+    if (imported != null) {
+      return Semester.fromKey(imported.termKey) ?? state.defaultSemester;
+    }
+    return _term;
+  }
+
   bool get _isFallbackTerm =>
+      _viewingImported == null &&
       state.scheduleMeta?.notice?.contains('当前学期暂未开放') == true;
-  int get _maxWeek => state.schedule?.maxWeek ?? 20;
-  int get _weekShown =>
-      (_weekTerm == _term &&
-                  _browsedMonday == SemesterCalendar.mondayOf(state.now())
-              ? _week ?? state.currentWeek
-              : state.currentWeek)
-          .clamp(1, _maxWeek);
+
+  int get _activeCurrentWeek {
+    final imported = _viewingImported;
+    if (imported != null) {
+      return imported.calendar.weekAt(state.now());
+    }
+    return state.currentWeek;
+  }
+
+  int get _maxWeek => _activeSchedule?.maxWeek ?? 20;
+
+  int get _weekShown {
+    final sourceId = _viewingImported?.id;
+    return (_weekSourceId == sourceId &&
+                _weekTerm == _activeTerm &&
+                _browsedMonday == SemesterCalendar.mondayOf(state.now())
+            ? _week ?? _activeCurrentWeek
+            : _activeCurrentWeek)
+        .clamp(1, _maxWeek);
+  }
 
   @override
   void initState() {
@@ -132,6 +191,7 @@ class _TimetableScreenState extends State<TimetableScreen> {
   void dispose() {
     _clockTimer?.cancel();
     _lifecycle.dispose();
+    _backgroundPreview.dispose();
     super.dispose();
   }
 
@@ -139,9 +199,21 @@ class _TimetableScreenState extends State<TimetableScreen> {
     if (week < 1 || week > _maxWeek) return;
     if (week != _weekShown) PaperHaptics.tick();
     setState(() {
-      _weekTerm = _term;
+      _weekSourceId = _viewingImported?.id;
+      _weekTerm = _activeTerm;
       _browsedMonday = SemesterCalendar.mondayOf(state.now());
-      _week = week == state.currentWeek ? null : week;
+      _week = week == _activeCurrentWeek ? null : week;
+    });
+  }
+
+  void _switchViewedSchedule(String? importedId) {
+    if (_viewingImportedId == importedId) return;
+    PaperHaptics.tick();
+    setState(() {
+      _viewingImportedId = importedId;
+      _week = null;
+      _weekSourceId = importedId;
+      _weekTerm = null;
     });
   }
 
@@ -157,6 +229,10 @@ class _TimetableScreenState extends State<TimetableScreen> {
   }
 
   void _returnToCurrent() {
+    if (_viewingImported != null) {
+      _selectWeek(_activeCurrentWeek.clamp(1, _maxWeek));
+      return;
+    }
     if ((_term != state.defaultSemester && !_isFallbackTerm) ||
         state.schedule == null) {
       _refresh(resetWeek: true);
@@ -165,8 +241,152 @@ class _TimetableScreenState extends State<TimetableScreen> {
     }
   }
 
+  Future<void> _showBackgroundSheet() async {
+    await showWarmGlassSheet<void>(
+      context: context,
+      semanticLabel: '课表背景',
+      builder: (_) => _TimetableBackgroundSheet(
+        state: state,
+        toolsBridge: widget.toolsBridge,
+        onPreviewChanged: (next) {
+          if (mounted) _backgroundPreview.value = next;
+        },
+        imageBuilder: widget.backgroundImageBuilder,
+      ),
+    );
+    if (mounted) {
+      _backgroundPreview.value = null;
+    }
+  }
+
+  Future<void> _showTransferSheet({int initialTab = 0}) async {
+    final outcome = await showWarmGlassSheet<_TransferImportOutcome>(
+      context: context,
+      semanticLabel: '课表导出与导入',
+      lockFrameOnKeyboard: true,
+      builder: (_) => _TimetableTransferSheet(
+        state: state,
+        toolsBridge: widget.toolsBridge,
+        viewingImported: _viewingImported,
+        viewingWeek: _weekShown,
+        activeCalendar: _activeCalendar,
+        initialTab: initialTab,
+      ),
+    );
+    if (!mounted || outcome == null) return;
+    if (outcome.replacedCurrent) {
+      setState(() {
+        _viewingImportedId = null;
+        _week = null;
+        _weekSourceId = null;
+        _weekTerm = null;
+      });
+      showMessage(context, '已将「${outcome.label}」设为我的课表');
+    } else if (outcome.savedFriend != null) {
+      _switchViewedSchedule(outcome.savedFriend!.id);
+      showMessage(context, '已导入「${outcome.label}」，可随时切回我的课表');
+    }
+  }
+
+  Future<void> _showScheduleSwitcher() async {
+    await showWarmGlassSheet<void>(
+      context: context,
+      semanticLabel: '切换课表',
+      builder: (sheetContext) => AnimatedBuilder(
+        animation: state,
+        builder: (_, _) => _ScheduleSwitcherSheet(
+          state: state,
+          viewingImportedId: _viewingImported?.id,
+          onSelect: (id) {
+            Navigator.pop(sheetContext);
+            _switchViewedSchedule(id);
+          },
+          onRename: (item) async {
+            final next = await _promptRenameImported(item);
+            if (!mounted || next == null) return;
+            final ok = await state.renameImportedSchedule(item.id, next);
+            if (mounted && ok) showMessage(context, '已重命名为「$next」');
+          },
+          onDelete: (item) async {
+            final confirmed = await showWarmPaperConfirmDialog(
+              context: context,
+              title: '删除他人课表？',
+              message: '将移除本地保存的「${item.label}」，不会影响你自己的教务课表。',
+              cancelLabel: '取消',
+              confirmLabel: '确认删除',
+              tone: WarmConfirmTone.destructive,
+            );
+            if (!confirmed || !mounted) return;
+            final wasViewing = _viewingImportedId == item.id;
+            final ok = await state.deleteImportedSchedule(item.id);
+            if (!mounted || !ok) return;
+            if (wasViewing) {
+              setState(() {
+                _viewingImportedId = null;
+                _week = null;
+                _weekSourceId = null;
+                _weekTerm = null;
+              });
+            }
+            showMessage(context, '已删除「${item.label}」');
+            if (state.importedSchedules.isEmpty && sheetContext.mounted) {
+              Navigator.pop(sheetContext);
+            }
+          },
+          onImportNew: () {
+            Navigator.pop(sheetContext);
+            unawaited(_showTransferSheet(initialTab: 1));
+          },
+        ),
+      ),
+    );
+  }
+
+  Future<String?> _promptRenameImported(ImportedSchedule item) async {
+    final controller = TextEditingController(text: item.label);
+    try {
+      final result = await showDialog<String>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          backgroundColor: _TtColors.of(dialog).card,
+          title: const Text('重命名课表'),
+          content: TextField(
+            controller: controller,
+            maxLength: 24,
+            autofocus: true,
+            decoration: const InputDecoration(
+              labelText: '课表名称',
+              counterText: '',
+              border: OutlineInputBorder(),
+            ),
+            onSubmitted: (value) {
+              if (value.trim().isNotEmpty) Navigator.pop(dialog, value.trim());
+            },
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () {
+                final text = controller.text.trim();
+                if (text.isNotEmpty) Navigator.pop(dialog, text);
+              },
+              child: const Text('保存'),
+            ),
+          ],
+        ),
+      );
+      return result;
+    } finally {
+      controller.dispose();
+    }
+  }
+
   Future<void> _showMoreOptions() async {
     final term = _term;
+    final viewingImported = _viewingImported;
     final choice = await showWarmGlassSheet<String>(
       context: context,
       semanticLabel: '更多选项',
@@ -185,6 +405,14 @@ class _TimetableScreenState extends State<TimetableScreen> {
               : hasPending
               ? '已修改 $editCount 条 · 有待确认'
               : '已修改 $editCount 条';
+          final hasBg = state.timetableBackground.hasImage;
+          final bgSubtitle = hasBg
+              ? '已自定义背景 · 可见度 ${(state.timetableBackground.imageOpacity * 100).round()}%'
+              : '从相册选择图片作为课表背景';
+          final friendCount = state.importedSchedules.length;
+          final switcherSubtitle = viewingImported != null
+              ? '当前查看「${viewingImported.label}」· 共 $friendCount 份他人课表'
+              : '当前查看「我的课表」· 共 $friendCount 份他人课表';
           final rowTitleStyle = TextStyle(
             fontSize: 15,
             fontWeight: FontWeight.w600,
@@ -216,56 +444,130 @@ class _TimetableScreenState extends State<TimetableScreen> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       WarmGroupRow(
-                        key: const ValueKey('timetable-local-edits'),
+                        key: const ValueKey('timetable-background-entry'),
                         minHeight: 64,
-                        leading: Badge(
-                          isLabelVisible: hasPending,
-                          child: WarmIconBadge(
-                            icon: CupertinoIcons.pencil_ellipsis_rectangle,
-                            background: tc.dark
-                                ? const Color(0xFF2B271F)
-                                : (warm
-                                      ? const Color(0xFFF3ECE0)
-                                      : colors.primaryContainer),
-                            foreground: tc.dark
-                                ? const Color(0xFFF6C481)
-                                : (warm
-                                      ? const Color(0xFF8A5A1E)
-                                      : colors.onPrimaryContainer),
-                          ),
+                        leading: WarmIconBadge(
+                          icon: CupertinoIcons.photo,
+                          background: Colors.transparent,
+                          foreground: tc.dark
+                              ? const Color(0xFF9EC5FF)
+                              : (warm
+                                    ? const Color(0xFF2D66CC)
+                                    : colors.primary),
                         ),
-                        title: Text('本地修改', style: rowTitleStyle),
-                        subtitle: Text(editSubtitle, style: rowSubtitleStyle),
+                        title: Text('课表背景', style: rowTitleStyle),
+                        subtitle: Text(bgSubtitle, style: rowSubtitleStyle),
                         trailing: const WarmChevron(),
-                        onTap: () => Navigator.pop(sheetContext, 'edits'),
+                        onTap: () => Navigator.pop(sheetContext, 'background'),
                       ),
                       const WarmCardDivider(indent: 52, endIndent: 16),
                       WarmGroupRow(
-                        key: const ValueKey('timetable-calibrate-week'),
+                        key: const ValueKey('timetable-transfer-entry'),
                         minHeight: 64,
                         leading: WarmIconBadge(
-                          icon: CupertinoIcons.calendar,
-                          background: tc.dark
-                              ? const Color(0xFF1A2E24)
-                              : (warm
-                                    ? WarmPaper.lessonBackground
-                                    : colors.primaryContainer),
+                          icon: CupertinoIcons.arrow_up_arrow_down,
+                          background: Colors.transparent,
                           foreground: tc.dark
-                              ? const Color(0xFF6FD4B0)
+                              ? const Color(0xFFC3A6FF)
                               : (warm
-                                    ? WarmPaper.lesson
-                                    : colors.onPrimaryContainer),
+                                    ? const Color(0xFF6F4DB8)
+                                    : colors.primary),
                         ),
-                        title: Text('校准当前周次', style: rowTitleStyle),
-                        subtitle: Text('调整校历第一周起始日期', style: rowSubtitleStyle),
+                        title: Text('导出 / 导入课表', style: rowTitleStyle),
+                        subtitle: Text(
+                          '一键分享口令、导出文件或导入他人课表',
+                          style: rowSubtitleStyle,
+                        ),
                         trailing: const WarmChevron(),
-                        onTap: state.busy
-                            ? null
-                            : () => Navigator.pop(sheetContext, 'calibrate'),
+                        onTap: () => Navigator.pop(sheetContext, 'transfer'),
                       ),
+                      if (friendCount > 0) ...[
+                        const WarmCardDivider(indent: 52, endIndent: 16),
+                        WarmGroupRow(
+                          key: const ValueKey('timetable-switch-entry'),
+                          minHeight: 64,
+                          leading: WarmIconBadge(
+                            icon: CupertinoIcons.person_2,
+                            background: Colors.transparent,
+                            foreground: tc.dark
+                                ? const Color(0xFFF29AB8)
+                                : (warm
+                                      ? const Color(0xFFB83B6A)
+                                      : colors.primary),
+                          ),
+                          title: Text('切换 / 管理课表', style: rowTitleStyle),
+                          subtitle: Text(
+                            switcherSubtitle,
+                            style: rowSubtitleStyle,
+                          ),
+                          trailing: const WarmChevron(),
+                          onTap: () => Navigator.pop(sheetContext, 'switch'),
+                        ),
+                      ],
                     ],
                   ),
                 ),
+                if (viewingImported == null && state.schedule != null) ...[
+                  const SizedBox(height: 12),
+                  WarmGroupedCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        WarmGroupRow(
+                          key: const ValueKey('timetable-local-edits'),
+                          minHeight: 64,
+                          leading: Badge(
+                            isLabelVisible: hasPending,
+                            child: WarmIconBadge(
+                              icon: CupertinoIcons.pencil_ellipsis_rectangle,
+                              background: tc.dark
+                                  ? const Color(0xFF2B271F)
+                                  : (warm
+                                        ? const Color(0xFFF3ECE0)
+                                        : colors.primaryContainer),
+                              foreground: tc.dark
+                                  ? const Color(0xFFF6C481)
+                                  : (warm
+                                        ? const Color(0xFF8A5A1E)
+                                        : colors.onPrimaryContainer),
+                            ),
+                          ),
+                          title: Text('本地修改', style: rowTitleStyle),
+                          subtitle: Text(editSubtitle, style: rowSubtitleStyle),
+                          trailing: const WarmChevron(),
+                          onTap: () => Navigator.pop(sheetContext, 'edits'),
+                        ),
+                        const WarmCardDivider(indent: 52, endIndent: 16),
+                        WarmGroupRow(
+                          key: const ValueKey('timetable-calibrate-week'),
+                          minHeight: 64,
+                          leading: WarmIconBadge(
+                            icon: CupertinoIcons.calendar,
+                            background: tc.dark
+                                ? const Color(0xFF1A2E24)
+                                : (warm
+                                      ? WarmPaper.lessonBackground
+                                      : colors.primaryContainer),
+                            foreground: tc.dark
+                                ? const Color(0xFF6FD4B0)
+                                : (warm
+                                      ? WarmPaper.lesson
+                                      : colors.onPrimaryContainer),
+                          ),
+                          title: Text('校准当前周次', style: rowTitleStyle),
+                          subtitle: Text(
+                            '调整校历第一周起始日期',
+                            style: rowSubtitleStyle,
+                          ),
+                          trailing: const WarmChevron(),
+                          onTap: state.busy
+                              ? null
+                              : () => Navigator.pop(sheetContext, 'calibrate'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ],
             ),
           );
@@ -273,19 +575,78 @@ class _TimetableScreenState extends State<TimetableScreen> {
       ),
     );
     if (!mounted || choice == null) return;
-    if (choice == 'calibrate') {
-      await _calibrate(term);
-      return;
+    switch (choice) {
+      case 'background':
+        await _showBackgroundSheet();
+        return;
+      case 'transfer':
+        await _showTransferSheet(
+          initialTab: _activeSchedule == null ? 1 : 0,
+        );
+        return;
+      case 'switch':
+        await _showScheduleSwitcher();
+        return;
+      case 'calibrate':
+        await _calibrate(term);
+        return;
+      case 'edits':
+        final book = state.courseBook;
+        if (book == null) {
+          showMessage(context, '请先同步课表');
+          return;
+        }
+        await _localChanges(book);
+        return;
     }
-    final book = state.courseBook;
-    if (book == null) {
-      showMessage(context, '请先同步课表');
-      return;
-    }
-    await _localChanges(book);
   }
 
   Future<void> _chooseWeek() async {
+    final viewingImported = _viewingImported;
+    if (viewingImported != null) {
+      final weekChoice = await _sheet<int>(context, (sheet) {
+        final tc = _TtColors.of(sheet);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              '${viewingImported.label} · 选择周次',
+              style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              viewingImported.termLabel,
+              style: TextStyle(color: tc.muted, fontSize: 13),
+            ),
+            const SizedBox(height: 16),
+            LayoutBuilder(
+              builder: (context, bounds) {
+                final columns = (bounds.maxWidth / 56).floor().clamp(1, 6);
+                final width = (bounds.maxWidth - (columns - 1) * 8) / columns;
+                return Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (var i = 1; i <= _maxWeek; i++)
+                      _WeekOption(
+                        week: i,
+                        width: width,
+                        selected: _weekShown == i,
+                        current: i == _activeCurrentWeek,
+                        onTap: () => Navigator.pop(sheet, i),
+                      ),
+                  ],
+                );
+              },
+            ),
+          ],
+        );
+      });
+      if (mounted && weekChoice != null) {
+        _selectWeek(weekChoice);
+      }
+      return;
+    }
     final term = _term;
     final terms = {...state.semesterChoices, term}.toList()
       ..sort((a, b) => b.sortKey.compareTo(a.sortKey));
@@ -469,6 +830,10 @@ class _TimetableScreenState extends State<TimetableScreen> {
   }
 
   Future<void> _showBlock(_MergedCourseBlock block, int pageWeek) async {
+    if (_viewingImported != null) {
+      await _showImportedBlock(block);
+      return;
+    }
     if (!block.isMerged) {
       await _showCourse(block.primary, pageWeek);
       return;
@@ -608,6 +973,50 @@ class _TimetableScreenState extends State<TimetableScreen> {
     await _actOnCourse(book, edit, result.course, pageWeek, result.action);
   }
 
+  Future<void> _showImportedBlock(_MergedCourseBlock block) async {
+    final primary = block.primary;
+    final weekday = ScheduleData.weekdayNames[block.day - 1];
+    final period = block.isMerged
+        ? '第${block.startSection}-${block.endSection}节'
+        : primary.periodLabel;
+    final time = block.isMerged
+        ? [for (final c in block.courses) state.timeRangeFor(c)]
+            .where((t) => t.isNotEmpty)
+            .join(' · ')
+        : state.timeRangeFor(primary);
+    final weeks = primary.rawWeeks.isNotEmpty
+        ? primary.rawWeeks
+        : primary.weeks.isEmpty
+        ? '每周'
+        : '第 ${primary.weeks.join('、')} 周';
+    await _sheet<void>(
+      context,
+      (sheet) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            primary.name,
+            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 18),
+          _row(
+            '时间',
+            [weekday, period, if (time.isNotEmpty) time].join(' · '),
+          ),
+          _row('教室', primary.room),
+          _row('教师', primary.teacher),
+          _row('周次', weeks),
+          if (primary.flag.isNotEmpty) _row('备注', primary.flag),
+          const SizedBox(height: 4),
+          Text(
+            '他人课表仅支持查看，如需编辑可在导入时选择「设为我的课表」。',
+            style: TextStyle(color: _TtColors.of(sheet).muted, fontSize: 12.5),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _showCourse(Course course, int pageWeek) async {
     final book = state.courseBook;
     final edit = book?.lookup(course);
@@ -693,15 +1102,18 @@ class _TimetableScreenState extends State<TimetableScreen> {
   @override
   Widget build(BuildContext context) {
     final tc = _TtColors.of(context);
-    final schedule = state.schedule;
-    final book = state.courseBook;
-    final term = _term;
+    final viewingImported = _viewingImported;
+    final schedule = _activeSchedule;
+    final calendar = _activeCalendar;
+    final book = viewingImported == null ? state.courseBook : null;
+    final term = _activeTerm;
     final week = _weekShown;
     final maxWeek = _maxWeek;
-    final currentClamped = state.currentWeek.clamp(1, maxWeek);
-    final away =
-        (term != state.defaultSemester && !_isFallbackTerm) ||
-        week != currentClamped;
+    final currentClamped = _activeCurrentWeek.clamp(1, maxWeek);
+    final away = viewingImported != null
+        ? week != currentClamped
+        : (term != state.defaultSemester && !_isFallbackTerm) ||
+              week != currentClamped;
     final bottom = math.max(
       100.0,
       MediaQuery.viewPaddingOf(context).bottom + 8,
@@ -719,335 +1131,467 @@ class _TimetableScreenState extends State<TimetableScreen> {
         .scale(1.0)
         .clamp(1.0, 1.35);
     final hasPendingEdits = book != null && book.edits.values.any(book.pending);
-    return Material(
-      color: tc.paper,
-      child: SafeArea(
-        bottom: false,
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(14, 6, 12, 6),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: InkWell(
-                          key: const ValueKey('schedule-week-picker'),
-                          onTap: _chooseWeek,
-                          borderRadius: BorderRadius.circular(12),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 4,
-                              vertical: 2,
-                            ),
-                            child: SizedBox(
-                              height: 22 * titleTextScale * 1.25,
-                              child: Row(
+    final hasImportedFriends = state.importedSchedules.isNotEmpty;
+
+    return ValueListenableBuilder<TimetableBackgroundConfig?>(
+      valueListenable: _backgroundPreview,
+      builder: (context, previewBg, _) {
+        final bg = previewBg ?? state.timetableBackground;
+        final hasBg = bg.hasImage;
+        return Material(
+          color: tc.paper,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              if (hasBg)
+                Positioned.fill(
+                  child: RepaintBoundary(
+                    key: const ValueKey('timetable-custom-background'),
+                    child: _TimetableBackgroundLayer(
+                      config: bg,
+                      veilColor: tc.paper,
+                      imageBuilder: widget.backgroundImageBuilder,
+                    ),
+                  ),
+                ),
+              SafeArea(
+                bottom: false,
+                child: Column(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 6, 12, 6),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: InkWell(
+                                  key: const ValueKey('schedule-week-picker'),
+                                  onTap: _chooseWeek,
+                                  borderRadius: BorderRadius.circular(12),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 4,
+                                      vertical: 2,
+                                    ),
+                                    child: SizedBox(
+                                      height: 22 * titleTextScale * 1.25,
+                                      child: Row(
+                                        children: [
+                                          Flexible(
+                                            child: FittedBox(
+                                              fit: BoxFit.scaleDown,
+                                              alignment: Alignment.centerLeft,
+                                              child: Text(
+                                                '第 $week 周',
+                                                maxLines: 1,
+                                                textScaler: TextScaler.linear(
+                                                  titleTextScale,
+                                                ),
+                                                style: TextStyle(
+                                                  fontSize: 22,
+                                                  height: 1.25,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: tc.ink,
+                                                  fontFeatures: _figures,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                          Icon(
+                                            CupertinoIcons.chevron_down,
+                                            color: tc.ink,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              if (schedule != null) ...[
+                                _GlassCapsule(
+                                  dark: tc.dark,
+                                  children: [
+                                    _GlassCapsuleButton(
+                                      buttonKey: const ValueKey(
+                                        'schedule-previous-week',
+                                      ),
+                                      tooltip: '上一周',
+                                      width: buttonWidth,
+                                      enabled: week > 1,
+                                      onTap: () => _selectWeek(_weekShown - 1),
+                                      child: Icon(
+                                        CupertinoIcons.chevron_left,
+                                        size: 18,
+                                        color: week > 1
+                                            ? iconColor
+                                            : iconColor.withValues(alpha: 0.28),
+                                      ),
+                                    ),
+                                    _GlassCapsuleDivider(dark: tc.dark),
+                                    _GlassCapsuleButton(
+                                      buttonKey: const ValueKey(
+                                        'schedule-next-week',
+                                      ),
+                                      tooltip: '下一周',
+                                      width: buttonWidth,
+                                      enabled: week < maxWeek,
+                                      onTap: () => _selectWeek(_weekShown + 1),
+                                      child: Icon(
+                                        CupertinoIcons.chevron_right,
+                                        size: 18,
+                                        color: week < maxWeek
+                                            ? iconColor
+                                            : iconColor.withValues(alpha: 0.28),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(width: 6),
+                              ],
+                              _GlassCapsule(
+                                dark: tc.dark,
                                 children: [
-                                  Flexible(
-                                    child: FittedBox(
-                                      fit: BoxFit.scaleDown,
-                                      alignment: Alignment.centerLeft,
-                                      child: Text(
-                                        '第 $week 周',
-                                        maxLines: 1,
-                                        textScaler: TextScaler.linear(
-                                          titleTextScale,
+                                  if (schedule != null &&
+                                      viewingImported == null) ...[
+                                    _GlassCapsuleButton(
+                                      buttonKey: const ValueKey(
+                                        'timetable-add-course',
+                                      ),
+                                      tooltip: '添加课程',
+                                      width: buttonWidth,
+                                      enabled: true,
+                                      onTap: () => _addCourse(week),
+                                      child: Icon(
+                                        CupertinoIcons.plus,
+                                        size: 18,
+                                        color: iconColor,
+                                      ),
+                                    ),
+                                    _GlassCapsuleDivider(dark: tc.dark),
+                                  ],
+                                  _GlassCapsuleButton(
+                                    buttonKey: const ValueKey('timetable-more'),
+                                    tooltip: '更多选项',
+                                    width: buttonWidth,
+                                    enabled: true,
+                                    onTap: _showMoreOptions,
+                                    child: Badge(
+                                      isLabelVisible: hasPendingEdits,
+                                      child: Icon(
+                                        CupertinoIcons.ellipsis,
+                                        size: 18,
+                                        color: iconColor,
+                                      ),
+                                    ),
+                                  ),
+                                  if (viewingImported == null) ...[
+                                    _GlassCapsuleDivider(dark: tc.dark),
+                                    _GlassCapsuleButton(
+                                      buttonKey: const ValueKey('refresh-课表'),
+                                      tooltip: '刷新课表',
+                                      width: buttonWidth,
+                                      enabled: !state.busy,
+                                      onTap: () => _refresh(
+                                        term: (term == state.defaultSemester ||
+                                                _isFallbackTerm)
+                                            ? null
+                                            : term,
+                                      ),
+                                      child: SizedBox.square(
+                                        dimension: 18,
+                                        child: Center(
+                                          child: AnimatedSwitcher(
+                                            duration: reduced
+                                                ? Duration.zero
+                                                : const Duration(
+                                                    milliseconds: 200,
+                                                  ),
+                                            child: state.busy
+                                                ? DotMatrixLoader(
+                                                    key: const ValueKey(
+                                                      'schedule-loader',
+                                                    ),
+                                                    size: 15,
+                                                    color: iconColor,
+                                                  )
+                                                : Icon(
+                                                    CupertinoIcons
+                                                        .arrow_clockwise,
+                                                    key: const ValueKey(
+                                                      'schedule-refresh',
+                                                    ),
+                                                    size: 18,
+                                                    color: iconColor,
+                                                  ),
+                                          ),
                                         ),
-                                        style: TextStyle(
-                                          fontSize: 22,
-                                          height: 1.25,
-                                          fontWeight: FontWeight.w700,
-                                          color: tc.ink,
-                                          fontFeatures: _figures,
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 2),
+                          SizedBox(
+                            height: 26,
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: InkWell(
+                                    onTap: viewingImported != null
+                                        ? _showScheduleSwitcher
+                                        : _chooseWeek,
+                                    borderRadius: BorderRadius.circular(8),
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 4,
+                                      ),
+                                      child: Align(
+                                        alignment: Alignment.centerLeft,
+                                        child: Text(
+                                          viewingImported != null
+                                              ? '正在查看 · ${viewingImported.label} · ${viewingImported.termLabel}'
+                                              : '${term.label}${schedule != null && !state.hasSession ? ' · 离线' : ''}',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            color: viewingImported != null
+                                                ? tc.ink
+                                                : tc.muted,
+                                            fontSize: 11,
+                                            fontWeight: viewingImported != null
+                                                ? FontWeight.w600
+                                                : FontWeight.w400,
+                                            fontFeatures: _figures,
+                                          ),
                                         ),
                                       ),
                                     ),
                                   ),
-                                  Icon(
-                                    CupertinoIcons.chevron_down,
-                                    color: tc.ink,
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      if (schedule != null) ...[
-                        _GlassCapsule(
-                          dark: tc.dark,
-                          children: [
-                            _GlassCapsuleButton(
-                              buttonKey: const ValueKey(
-                                'schedule-previous-week',
-                              ),
-                              tooltip: '上一周',
-                              width: buttonWidth,
-                              enabled: week > 1,
-                              onTap: () => _selectWeek(_weekShown - 1),
-                              child: Icon(
-                                CupertinoIcons.chevron_left,
-                                size: 18,
-                                color: week > 1
-                                    ? iconColor
-                                    : iconColor.withValues(alpha: 0.28),
-                              ),
-                            ),
-                            _GlassCapsuleDivider(dark: tc.dark),
-                            _GlassCapsuleButton(
-                              buttonKey: const ValueKey('schedule-next-week'),
-                              tooltip: '下一周',
-                              width: buttonWidth,
-                              enabled: week < maxWeek,
-                              onTap: () => _selectWeek(_weekShown + 1),
-                              child: Icon(
-                                CupertinoIcons.chevron_right,
-                                size: 18,
-                                color: week < maxWeek
-                                    ? iconColor
-                                    : iconColor.withValues(alpha: 0.28),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(width: 6),
-                      ],
-                      _GlassCapsule(
-                        dark: tc.dark,
-                        children: [
-                          if (schedule != null) ...[
-                            _GlassCapsuleButton(
-                              buttonKey: const ValueKey('timetable-add-course'),
-                              tooltip: '添加课程',
-                              width: buttonWidth,
-                              enabled: true,
-                              onTap: () => _addCourse(week),
-                              child: Icon(
-                                CupertinoIcons.plus,
-                                size: 18,
-                                color: iconColor,
-                              ),
-                            ),
-                            _GlassCapsuleDivider(dark: tc.dark),
-                            _GlassCapsuleButton(
-                              buttonKey: const ValueKey('timetable-more'),
-                              tooltip: '更多选项',
-                              width: buttonWidth,
-                              enabled: true,
-                              onTap: _showMoreOptions,
-                              child: Badge(
-                                isLabelVisible: hasPendingEdits,
-                                child: Icon(
-                                  CupertinoIcons.ellipsis,
-                                  size: 18,
-                                  color: iconColor,
                                 ),
-                              ),
-                            ),
-                            _GlassCapsuleDivider(dark: tc.dark),
-                          ],
-                          _GlassCapsuleButton(
-                            buttonKey: const ValueKey('refresh-课表'),
-                            tooltip: '刷新课表',
-                            width: buttonWidth,
-                            enabled: !state.busy,
-                            onTap: () => _refresh(
-                              term: (term == state.defaultSemester ||
-                                      _isFallbackTerm)
-                                  ? null
-                                  : term,
-                            ),
-                            child: SizedBox.square(
-                              dimension: 18,
-                              child: Center(
-                                child: AnimatedSwitcher(
-                                  duration: reduced
-                                      ? Duration.zero
-                                      : const Duration(milliseconds: 200),
-                                  child: state.busy
-                                      ? DotMatrixLoader(
-                                          key: const ValueKey(
-                                            'schedule-loader',
-                                          ),
-                                          size: 15,
-                                          color: iconColor,
-                                        )
-                                      : Icon(
-                                          CupertinoIcons.arrow_clockwise,
-                                          key: const ValueKey(
-                                            'schedule-refresh',
-                                          ),
-                                          size: 18,
-                                          color: iconColor,
-                                        ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 2),
-                  SizedBox(
-                    height: 26,
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: InkWell(
-                            onTap: _chooseWeek,
-                            borderRadius: BorderRadius.circular(8),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 4,
-                              ),
-                              child: Align(
-                                alignment: Alignment.centerLeft,
-                                child: Text(
-                                  '${term.label}${schedule != null && !state.hasSession ? ' · 离线' : ''}',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: tc.muted,
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w400,
-                                    fontFeatures: _figures,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                        Builder(
-                          builder: (_) {
-                            final pill = away
-                                ? Padding(
-                                    padding: const EdgeInsets.only(left: 8),
+                                if (viewingImported != null)
+                                  Padding(
+                                    padding: const EdgeInsets.only(left: 6),
                                     child: _GlassCapsule(
                                       dark: tc.dark,
                                       height: 26,
                                       children: [
                                         _GlassCapsuleTextButton(
                                           buttonKey: const ValueKey(
-                                            'timetable-back-today',
+                                            'timetable-back-mine',
                                           ),
-                                          tooltip: '回到本周',
-                                          label: '本周',
+                                          tooltip: '切回我的课表',
+                                          label: '切回我的',
                                           height: 26,
-                                          enabled: !state.busy,
-                                          textColor: state.busy
-                                              ? iconColor.withValues(
-                                                  alpha: 0.35,
-                                                )
-                                              : iconColor,
-                                          onTap: _returnToCurrent,
+                                          enabled: true,
+                                          textColor: iconColor,
+                                          onTap: () =>
+                                              _switchViewedSchedule(null),
                                         ),
                                       ],
                                     ),
                                   )
-                                : const SizedBox.shrink();
-                            if (reduced) return pill;
-                            return AnimatedSize(
-                              duration: const Duration(milliseconds: 200),
-                              curve: Curves.easeOutCubic,
-                              alignment: Alignment.centerRight,
-                              child: AnimatedOpacity(
-                                opacity: away ? 1.0 : 0.0,
-                                duration: const Duration(milliseconds: 160),
-                                curve: Curves.easeOutCubic,
-                                child: pill,
+                                else if (hasImportedFriends)
+                                  Padding(
+                                    padding: const EdgeInsets.only(left: 6),
+                                    child: _GlassCapsule(
+                                      dark: tc.dark,
+                                      height: 26,
+                                      children: [
+                                        _GlassCapsuleTextButton(
+                                          buttonKey: const ValueKey(
+                                            'timetable-switch-pill',
+                                          ),
+                                          tooltip: '切换他人课表',
+                                          label: '切换课表',
+                                          height: 26,
+                                          enabled: true,
+                                          textColor: iconColor,
+                                          onTap: _showScheduleSwitcher,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                Builder(
+                                  builder: (_) {
+                                    final pill = away
+                                        ? Padding(
+                                            padding: const EdgeInsets.only(
+                                              left: 6,
+                                            ),
+                                            child: _GlassCapsule(
+                                              dark: tc.dark,
+                                              height: 26,
+                                              children: [
+                                                _GlassCapsuleTextButton(
+                                                  buttonKey: const ValueKey(
+                                                    'timetable-back-today',
+                                                  ),
+                                                  tooltip: '回到本周',
+                                                  label: '本周',
+                                                  height: 26,
+                                                  enabled: !state.busy,
+                                                  textColor: state.busy
+                                                      ? iconColor.withValues(
+                                                          alpha: 0.35,
+                                                        )
+                                                      : iconColor,
+                                                  onTap: _returnToCurrent,
+                                                ),
+                                              ],
+                                            ),
+                                          )
+                                        : const SizedBox.shrink();
+                                    if (reduced) return pill;
+                                    return AnimatedSize(
+                                      duration: const Duration(
+                                        milliseconds: 200,
+                                      ),
+                                      curve: Curves.easeOutCubic,
+                                      alignment: Alignment.centerRight,
+                                      child: AnimatedOpacity(
+                                        opacity: away ? 1.0 : 0.0,
+                                        duration: const Duration(
+                                          milliseconds: 160,
+                                        ),
+                                        curve: Curves.easeOutCubic,
+                                        child: pill,
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (schedule == null)
+                      Expanded(
+                        child: WarmPullToRefresh(
+                          topOffset: 8,
+                          busy: state.busy,
+                          onRefresh: () => _refresh(
+                            term: (term == state.defaultSemester ||
+                                    _isFallbackTerm)
+                                ? null
+                                : term,
+                          ),
+                          child: ListView(
+                            physics:
+                                const TautBouncingScrollPhysics.pullToRefresh(),
+                            padding: EdgeInsets.only(bottom: bottom),
+                            children: [
+                              LoginHint(
+                                state: state,
+                                message: '登录教务后刷新即可获取本学期课表',
                               ),
+                              Center(
+                                child: OutlinedButton.icon(
+                                  key: const ValueKey('timetable-empty-import'),
+                                  onPressed: () =>
+                                      _showTransferSheet(initialTab: 1),
+                                  icon: const Icon(
+                                    CupertinoIcons.square_arrow_down,
+                                    size: 17,
+                                  ),
+                                  label: const Text('一键导入他人课表'),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      )
+                    else
+                      Expanded(
+                        child: _WeekPager(
+                          key: ValueKey((
+                            viewingImported?.id,
+                            term,
+                            maxWeek,
+                            calendar?.start,
+                          )),
+                          week: week,
+                          count: maxWeek,
+                          onSelect: _selectWeek,
+                          buildWeek: (pageWeek) {
+                            final dates = calendar?.dates(pageWeek);
+                            final now = state.now();
+                            final isCurrentWeek =
+                                pageWeek == _activeCurrentWeek;
+                            final todayIndex = _todayColumnIndex(
+                              dates,
+                              now,
+                              isCurrentWeek,
+                            );
+                            final pageCourses = schedule.coursesFor(
+                              week: pageWeek,
+                            );
+                            return Column(
+                              key: ValueKey('schedule-page-$pageWeek'),
+                              children: [
+                                _WeekHeader(
+                                  dates: dates,
+                                  now: now,
+                                  isCurrentWeek: isCurrentWeek,
+                                  axisWidth: axisWidth,
+                                ),
+                                Expanded(
+                                  child: _WeekGrid(
+                                    courses: pageCourses,
+                                    slots: state.slots,
+                                    bottom: bottom,
+                                    todayIndex: todayIndex,
+                                    now: now,
+                                    busy: state.busy,
+                                    axisWidth: axisWidth,
+                                    slotHeight: slotHeight,
+                                    textScale: textScale,
+                                    hasBackground: hasBg,
+                                    cardOpacity: bg.cardOpacity,
+                                    onRefresh: viewingImported != null
+                                        ? () async {
+                                            if (mounted) {
+                                              showMessage(
+                                                context,
+                                                '正在查看他人课表，切回「我的课表」可刷新教务数据',
+                                              );
+                                            }
+                                          }
+                                        : () => _refresh(
+                                            term: (term ==
+                                                        state.defaultSemester ||
+                                                    _isFallbackTerm)
+                                                ? null
+                                                : term,
+                                          ),
+                                    onBlock: (block) =>
+                                        _showBlock(block, pageWeek),
+                                    onAddAt: viewingImported == null
+                                        ? (day, section) => _addCourse(
+                                            pageWeek,
+                                            day: day,
+                                            section: section,
+                                          )
+                                        : null,
+                                  ),
+                                ),
+                              ],
                             );
                           },
                         ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            if (schedule == null)
-              Expanded(
-                child: WarmPullToRefresh(
-                  topOffset: 8,
-                  busy: state.busy,
-                  onRefresh: () => _refresh(
-                    term: (term == state.defaultSemester || _isFallbackTerm)
-                        ? null
-                        : term,
-                  ),
-                  child: ListView(
-                    physics: const TautBouncingScrollPhysics.pullToRefresh(),
-                    padding: EdgeInsets.only(bottom: bottom),
-                    children: [
-                      LoginHint(state: state, message: '登录教务后刷新即可获取本学期课表'),
-                    ],
-                  ),
-                ),
-              )
-            else
-              Expanded(
-                child: _WeekPager(
-                  key: ValueKey((term, maxWeek, state.calendar?.start)),
-                  week: week,
-                  count: maxWeek,
-                  onSelect: _selectWeek,
-                  buildWeek: (pageWeek) {
-                    final dates = state.calendar?.dates(pageWeek);
-                    final now = state.now();
-                    final isCurrentWeek = pageWeek == state.currentWeek;
-                    final todayIndex = _todayColumnIndex(
-                      dates,
-                      now,
-                      isCurrentWeek,
-                    );
-                    final pageCourses = schedule.coursesFor(week: pageWeek);
-                    return Column(
-                      key: ValueKey('schedule-page-$pageWeek'),
-                      children: [
-                        _WeekHeader(
-                          dates: dates,
-                          now: now,
-                          isCurrentWeek: isCurrentWeek,
-                          axisWidth: axisWidth,
-                        ),
-                        Expanded(
-                          child: _WeekGrid(
-                            courses: pageCourses,
-                            slots: state.slots,
-                            bottom: bottom,
-                            todayIndex: todayIndex,
-                            now: now,
-                            busy: state.busy,
-                            axisWidth: axisWidth,
-                            slotHeight: slotHeight,
-                            textScale: textScale,
-                            onRefresh: () => _refresh(
-                              term: (term == state.defaultSemester ||
-                                      _isFallbackTerm)
-                                  ? null
-                                  : term,
-                            ),
-                            onBlock: (block) => _showBlock(block, pageWeek),
-                            onAddAt: (day, section) => _addCourse(
-                              pageWeek,
-                              day: day,
-                              section: section,
-                            ),
-                          ),
-                        ),
-                      ],
-                    );
-                  },
+                      ),
+                  ],
                 ),
               ),
-          ],
-        ),
-      ),
+            ],
+          ),
+        );
+      },
     );
   }
 }
