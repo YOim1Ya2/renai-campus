@@ -9,6 +9,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -114,7 +116,11 @@ fun PddQrLoginDialog(
     ) {
         SyncSystemBarIcons()
         Column(
-            Modifier.fillMaxWidth().padding(horizontal = CdsSpace.lg).padding(bottom = CdsSpace.xl),
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = CdsSpace.lg)
+                .padding(bottom = CdsSpace.xl),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Row(

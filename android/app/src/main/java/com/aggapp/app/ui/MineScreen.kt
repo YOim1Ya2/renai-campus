@@ -569,6 +569,12 @@ fun MineScreen(vm: MineViewModel = androidx.lifecycle.viewmodel.compose.viewMode
             var notifyOn by remember { mutableStateOf(com.aggapp.app.ExpressSettings.notifyEnabled(qctx)) }
             var smsOn by remember { mutableStateOf(com.aggapp.app.ExpressSettings.smsEnabled(qctx)) }
             val scope = androidx.compose.runtime.rememberCoroutineScope()
+            val notifyPermLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+                androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+            ) { granted ->
+                notifyOn = granted
+                com.aggapp.app.ExpressSettings.setNotifyEnabled(qctx, granted)
+            }
             val smsPermLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
                 androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
             ) { granted ->
@@ -610,9 +616,21 @@ fun MineScreen(vm: MineViewModel = androidx.lifecycle.viewmodel.compose.viewMode
                         }
                         androidx.compose.material3.Switch(
                             checked = notifyOn,
-                            onCheckedChange = {
-                                notifyOn = it
-                                com.aggapp.app.ExpressSettings.setNotifyEnabled(qctx, it)
+                            onCheckedChange = { want ->
+                                if (want && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                                    val granted = androidx.core.content.ContextCompat.checkSelfPermission(
+                                        qctx, android.Manifest.permission.POST_NOTIFICATIONS,
+                                    ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                                    if (granted) {
+                                        notifyOn = true
+                                        com.aggapp.app.ExpressSettings.setNotifyEnabled(qctx, true)
+                                    } else {
+                                        notifyPermLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                                    }
+                                } else {
+                                    notifyOn = want
+                                    com.aggapp.app.ExpressSettings.setNotifyEnabled(qctx, want)
+                                }
                             },
                             colors = warmSwitchColors,
                         )
@@ -707,7 +725,24 @@ fun MineScreen(vm: MineViewModel = androidx.lifecycle.viewmodel.compose.viewMode
             // 淘宝 iv 风控 WebView 弹窗（多账号收尾命中风控：用户手动过风控，
             // 检测到登录态 Cookie（cookie2/unb）出现后自动重试协议收尾并关闭）
             val riskViewHeight = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.62f).dp.coerceIn(360.dp, 620.dp)
-            if (state.tbRiskUrl != null) {
+            val riskUrl = state.tbRiskUrl
+            if (riskUrl != null) {
+                val riskHandler = remember(riskUrl) { android.os.Handler(android.os.Looper.getMainLooper()) }
+                var riskWebView by remember(riskUrl) { mutableStateOf<android.webkit.WebView?>(null) }
+                var riskDisposed by remember(riskUrl) { mutableStateOf(false) }
+                androidx.compose.runtime.DisposableEffect(riskUrl) {
+                    onDispose {
+                        riskDisposed = true
+                        riskHandler.removeCallbacksAndMessages(null)
+                        riskWebView?.let { wv ->
+                            runCatching {
+                                wv.stopLoading()
+                                wv.destroy()
+                            }
+                        }
+                        riskWebView = null
+                    }
+                }
                 AppAlertDialog(
                     onDismissRequest = { vm.tbDismissRiskCheck() },
                     confirmButton = {
@@ -718,6 +753,8 @@ fun MineScreen(vm: MineViewModel = androidx.lifecycle.viewmodel.compose.viewMode
                         androidx.compose.ui.viewinterop.AndroidView(
                             modifier = Modifier.fillMaxWidth().height(riskViewHeight),
                             factory = { ctx ->
+                                val isDebug = (ctx.applicationInfo.flags and
+                                    android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
                                 android.webkit.WebView(ctx).apply {
                                     settings.javaScriptEnabled = true
                                     settings.domStorageEnabled = true
@@ -727,7 +764,7 @@ fun MineScreen(vm: MineViewModel = androidx.lifecycle.viewmodel.compose.viewMode
                                     settings.setSupportZoom(true)
                                     settings.builtInZoomControls = true
                                     settings.displayZoomControls = false
-                                    settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                                    settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                                     settings.userAgentString = "Mozilla/5.0 (Linux; Android 12; Pixel 6) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
                                     val cm = android.webkit.CookieManager.getInstance()
                                     cm.setAcceptCookie(true)
@@ -741,20 +778,23 @@ fun MineScreen(vm: MineViewModel = androidx.lifecycle.viewmodel.compose.viewMode
                                     fun unbOf(ck: String): String? = Regex("(?:^|; )unb=([^;]*)").find(ck)?.groupValues?.get(1)
                                     val baseline = cm.getCookie("https://www.taobao.com/") ?: ""
                                     val baselineUnb = unbOf(baseline)
-                                    AppLog.d("TB", "riskcheck webview open: riskUrl=${state.tbRiskUrl}")
+                                    AppLog.d("TB", "riskcheck webview open: riskUrl=$riskUrl")
                                     AppLog.d("TB", "riskcheck baseline cookie: unb=${baselineUnb ?: "-"} present=${baselineUnb != null}")
-                                    val handler = android.os.Handler(android.os.Looper.getMainLooper())
                                     var checkRuns = 0
-                                    // 页面跳离风控域（落到淘宝主站）= 验证完成铁证。同一账号二次验证时
-                                    // unb 与基线相同不会"变化"，只靠轮询 Cookie 永远判不出成功，需此通路。
+                                    var passed = false
+                                    // 仅当页面真实跳到淘宝主站域名（非 about:blank 或第三方验证页）才记为离开风控域
                                     var pageLeftRisk = false
                                     fun pass(why: String) {
+                                        if (passed || riskDisposed) return
+                                        passed = true
+                                        riskHandler.removeCallbacksAndMessages(null)
                                         val ck = cm.getCookie("https://www.taobao.com/") ?: ""
                                         AppLog.d("TB", "riskcheck PASSED ($why) after $checkRuns polls: unb=${unbOf(ck) ?: "-"}")
                                         vm.tbRiskCheckPassed(ck)
                                     }
                                     val check = object : Runnable {
                                         override fun run() {
+                                            if (riskDisposed || passed) return
                                             checkRuns++
                                             val ck = cm.getCookie("https://www.taobao.com/") ?: ""
                                             val unb = unbOf(ck)
@@ -764,8 +804,8 @@ fun MineScreen(vm: MineViewModel = androidx.lifecycle.viewmodel.compose.viewMode
                                                 pass("unb changed ${baselineUnb ?: "-"} -> $unb")
                                                 return
                                             }
-                                            // 成功条件 2：页面已跳到淘宝主站（风控域放行）
-                                            if (pageLeftRisk) {
+                                            // 成功条件 2：页面已跳到淘宝主站且具备有效会话 Cookie
+                                            if (pageLeftRisk && hasCookie2 && !unb.isNullOrBlank()) {
                                                 pass("page left risk domain")
                                                 return
                                             }
@@ -773,12 +813,14 @@ fun MineScreen(vm: MineViewModel = androidx.lifecycle.viewmodel.compose.viewMode
                                                 // 每 ~15s 记一次心跳，避免日志被 1.5s 轮询刷屏；复盘时能看到等待时长
                                                 AppLog.d("TB", "riskcheck waiting: poll#$checkRuns hasCookie2=$hasCookie2 unb=${unb ?: "-"} (baseline=${baselineUnb ?: "-"})")
                                             }
-                                            handler.postDelayed(this, 1500)
+                                            riskHandler.postDelayed(this, 1500)
                                         }
                                     }
                                     webChromeClient = object : android.webkit.WebChromeClient() {
                                         override fun onConsoleMessage(m: android.webkit.ConsoleMessage): Boolean {
-                                            AppLog.d("TB", "riskcheck console [${m.messageLevel()}] ${m.message()} @${m.sourceId()}:${m.lineNumber()}")
+                                            if (isDebug) {
+                                                AppLog.d("TB", "riskcheck console [${m.messageLevel()}] ${m.message()} @${m.sourceId()}:${m.lineNumber()}")
+                                            }
                                             return true
                                         }
                                     }
@@ -800,19 +842,30 @@ fun MineScreen(vm: MineViewModel = androidx.lifecycle.viewmodel.compose.viewMode
                                             }
                                         }
                                         override fun onPageFinished(view: android.webkit.WebView, url: String) {
+                                            if (riskDisposed || passed) return
                                             AppLog.d("TB", "riskcheck page finished: $url")
-                                            if (url.contains("login.m.taobao.com") || url.contains("/iv/")) {
-                                                handler.postDelayed(check, 1500)
-                                            } else {
+                                            val host = runCatching { android.net.Uri.parse(url).host?.lowercase() }.getOrNull()
+                                            val isTaobaoMainSite = host == "www.taobao.com" ||
+                                                host == "m.taobao.com" ||
+                                                host == "main.m.taobao.com" ||
+                                                host == "h5.m.taobao.com" ||
+                                                host == "i.taobao.com"
+                                            if (isTaobaoMainSite && !url.contains("/iv/")) {
                                                 pageLeftRisk = true
-                                                handler.postDelayed(check, 500)
+                                                riskHandler.removeCallbacks(check)
+                                                riskHandler.postDelayed(check, 500)
+                                            } else {
+                                                riskHandler.removeCallbacks(check)
+                                                riskHandler.postDelayed(check, 1500)
                                             }
                                         }
                                     }
-                                    loadUrl(state.tbRiskUrl!!)
-                                    handler.postDelayed(check, 3000)
+                                    riskWebView = this
+                                    loadUrl(riskUrl)
+                                    riskHandler.postDelayed(check, 3000)
                                 }
                             },
+                            update = { riskWebView = it },
                         )
                     },
                 )

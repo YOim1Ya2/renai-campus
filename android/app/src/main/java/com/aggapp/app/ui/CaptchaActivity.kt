@@ -29,13 +29,23 @@ class CaptchaActivity : Activity() {
         /** true=本地 assets 页（顺丰极验 sf_geetest.html，需 AssetLoader + 极验 JSONP 代理） */
         const val EXTRA_ASSET = "asset"
         var onResult: ((String?) -> Unit)? = null
+
+        private fun isAllowedGeetestHost(host: String): Boolean {
+            val lower = host.lowercase()
+            return lower == "gcaptcha4.geetest.com" ||
+                lower.endsWith(".gcaptcha4.geetest.com") ||
+                lower == "gstatic.geetest.com" ||
+                lower.endsWith(".gstatic.geetest.com")
+        }
     }
+
+    private var captchaWebView: WebView? = null
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val url = intent.getStringExtra(EXTRA_URL) ?: return finish()
-        val ctx = this
+        val isDebug = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
         val dm = resources.displayMetrics
         val dp = dm.density
 
@@ -50,13 +60,39 @@ class CaptchaActivity : Activity() {
                 cornerRadius = 16 * dp
             }
         }
+        val headerRow = android.widget.FrameLayout(this).apply {
+            setPadding((16 * dp).toInt(), (12 * dp).toInt(), (12 * dp).toInt(), (4 * dp).toInt())
+        }
         val header = TextView(this).apply {
             text = "安全验证"
             setTextColor(Color.parseColor("#1C1B1F"))
             textSize = 16f
             gravity = Gravity.CENTER
-            setPadding((24 * dp).toInt(), (16 * dp).toInt(), (24 * dp).toInt(), (4 * dp).toInt())
         }
+        val closeBtn = TextView(this).apply {
+            text = "关闭"
+            setTextColor(Color.parseColor("#5A5A5F"))
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setPadding((12 * dp).toInt(), (6 * dp).toInt(), (12 * dp).toInt(), (6 * dp).toInt())
+            setOnClickListener { finish() }
+        }
+        headerRow.addView(
+            header,
+            android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER,
+            ),
+        )
+        headerRow.addView(
+            closeBtn,
+            android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.END or Gravity.CENTER_VERTICAL,
+            ),
+        )
         val subtitle = TextView(this).apply {
             text = "完成验证后将自动向该手机号发送短信验证码"
             setTextColor(Color.parseColor("#5A5A5F"))
@@ -76,6 +112,7 @@ class CaptchaActivity : Activity() {
         val webView = WebView(this).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
+            settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
             settings.userAgentString = settings.userAgentString.replace("; wv", "")
             addJavascriptInterface(
                 object {
@@ -92,6 +129,14 @@ class CaptchaActivity : Activity() {
                 "AndroidCaptcha",
             )
             webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(
+                    view: WebView,
+                    request: android.webkit.WebResourceRequest,
+                ): Boolean {
+                    val scheme = request.url.scheme?.lowercase()
+                    return scheme != "http" && scheme != "https"
+                }
+
                 override fun shouldInterceptRequest(
                     view: WebView,
                     request: android.webkit.WebResourceRequest,
@@ -100,17 +145,17 @@ class CaptchaActivity : Activity() {
                     // 极验 register/verify 走 JSONP 脚本，本 WebView 环境下响应被 ORB 拦截且
                     // gt4 不回调 onError → 页面永久空白。原生代发请求绕过 ORB（顺丰资产页模式）。
                     val host = request.url.host ?: return null
-                    if (request.method == "GET" &&
-                        (host.endsWith("gcaptcha4.geetest.com") || host.endsWith("gstatic.geetest.com"))
-                    ) {
+                    val scheme = request.url.scheme?.lowercase()
+                    if (isAsset && request.method == "GET" && scheme == "https" && isAllowedGeetestHost(host)) {
+                        var conn: java.net.HttpURLConnection? = null
                         return try {
                             val u = request.url.toString()
-                            val conn = java.net.URL(u).openConnection() as java.net.HttpURLConnection
+                            conn = java.net.URL(u).openConnection() as java.net.HttpURLConnection
                             conn.connectTimeout = 8000
                             conn.readTimeout = 8000
                             conn.requestMethod = request.method
                             val code = conn.responseCode
-                            val body = (if (code in 200..299) conn.inputStream else conn.errorStream)?.readBytes()
+                            val body = (if (code in 200..299) conn.inputStream else conn.errorStream)?.use { it.readBytes() }
                             AppLog.w("SfGeetest", "proxy $code ${u.take(90)}")
                             if (body == null) return null
                             android.webkit.WebResourceResponse(
@@ -120,6 +165,8 @@ class CaptchaActivity : Activity() {
                         } catch (e: Exception) {
                             AppLog.w("SfGeetest", "proxy fail: $e")
                             null
+                        } finally {
+                            conn?.disconnect()
                         }
                     }
                     return null
@@ -131,7 +178,9 @@ class CaptchaActivity : Activity() {
             }
             webChromeClient = object : WebChromeClient() {
                 override fun onConsoleMessage(msg: android.webkit.ConsoleMessage): Boolean {
-                    AppLog.d("AggApp", "jd captcha console[${msg.messageLevel()}] ${msg.message()}")
+                    if (isDebug) {
+                        AppLog.d("AggApp", "jd captcha console[${msg.messageLevel()}] ${msg.message()}")
+                    }
                     return true
                 }
             }
@@ -142,7 +191,8 @@ class CaptchaActivity : Activity() {
                 loadUrl(url)
             }
         }
-        card.addView(header)
+        captchaWebView = webView
+        card.addView(headerRow)
         card.addView(subtitle)
         card.addView(
             webView,
@@ -170,18 +220,16 @@ class CaptchaActivity : Activity() {
         super.finish()
     }
 
-    override fun onBackPressed() {
-        super.onBackPressed()
-    }
-
-    private fun finishWithNull() {
-        onResult?.invoke(null)
-        onResult = null
-    }
-
-    /** 防止 onResult 与 finish 重复回调：finish 里已处理 */
     @Deprecated("Deprecated in Java")
     override fun onDestroy() {
+        captchaWebView?.let { wv ->
+            runCatching {
+                wv.stopLoading()
+                (wv.parent as? android.view.ViewGroup)?.removeView(wv)
+                wv.destroy()
+            }
+        }
+        captchaWebView = null
         super.onDestroy()
     }
 }

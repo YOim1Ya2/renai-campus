@@ -55,7 +55,7 @@ class ExpressNotifyWorker(
         if (hour in NIGHT_FROM until NIGHT_TO) {
             val nowMinutes = hour * 60 + Calendar.getInstance().get(Calendar.MINUTE)
             val untilMorning = (NIGHT_TO * 60 + 5 - nowMinutes).coerceAtLeast(15).toLong()
-            schedule(ctx, untilMorning)
+            schedule(ctx, untilMorning, replaceCurrent = false)
             return Result.success()
         }
 
@@ -63,23 +63,22 @@ class ExpressNotifyWorker(
             runCatching { MsqBootstrap.install(ctx, scheduleNotify = false) }
         }
         if (!AppGraph.ready) {
-            schedule(ctx, NORMAL_INTERVAL)
+            schedule(ctx, NORMAL_INTERVAL, replaceCurrent = false)
             return Result.success()
         }
         if (!NotificationManagerCompat.from(ctx).areNotificationsEnabled()) {
-            schedule(ctx, NORMAL_INTERVAL)
+            schedule(ctx, NORMAL_INTERVAL, replaceCurrent = false)
             return Result.success()
         }
 
         val creds = AppGraph.sessionRepo.credentials.value
             .filterValues { it.token.isNotBlank() }
         if (creds.isEmpty()) {
-            schedule(ctx, NORMAL_INTERVAL)
+            schedule(ctx, NORMAL_INTERVAL, replaceCurrent = false)
             return Result.success()
         }
 
-        val seen = prefs.getStringSet(KEY_SEEN, emptySet()).orEmpty().toMutableSet()
-        if (seen.size > 600) seen.clear()
+        val seen = loadSeenCodes(prefs)
 
         var okPlatforms = 0
         var failedPlatforms = 0
@@ -112,16 +111,17 @@ class ExpressNotifyWorker(
         if (failRounds >= FAIL_LIMIT) {
             prefs.edit().putInt(KEY_FAIL_ROUNDS, 0).apply()
             notifySessionExpired(ctx)
-            schedule(ctx, BACKOFF_INTERVAL)
+            schedule(ctx, BACKOFF_INTERVAL, replaceCurrent = false)
             return Result.success()
         }
 
         if (fresh.isNotEmpty()) {
+            trimSeenCodes(seen)
             notifyNewCodes(ctx, fresh)
-            prefs.edit().putStringSet(KEY_SEEN, seen).apply()
+            saveSeenCodes(prefs, seen)
         }
 
-        schedule(ctx, NORMAL_INTERVAL)
+        schedule(ctx, NORMAL_INTERVAL, replaceCurrent = false)
         return Result.success()
     }
 
@@ -141,15 +141,15 @@ class ExpressNotifyWorker(
         manager.createNotificationChannel(ch)
     }
 
-    private fun tapIntent(ctx: Context, tag: String): PendingIntent {
+    private fun tapIntent(ctx: Context, tag: String, targetTab: Int = 1): PendingIntent {
         val intent = Intent(ctx, ExpressHostActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK
-            putExtra(ExpressLaunchContract.EXTRA_TAB, 1)
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(ExpressLaunchContract.EXTRA_TAB, targetTab)
             data = Uri.parse("renai_campus://express/" + tag)
         }
         return PendingIntent.getActivity(
             ctx,
-            7,
+            if (targetTab == 2) 8 else 7,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
@@ -166,7 +166,7 @@ class ExpressNotifyWorker(
             .setStyle(NotificationCompat.BigTextStyle().bigText(shown + more))
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setAutoCancel(true)
-            .setContentIntent(tapIntent(ctx, System.currentTimeMillis().toString()))
+            .setContentIntent(tapIntent(ctx, System.currentTimeMillis().toString(), targetTab = 1))
             .build()
         runCatching { NotificationManagerCompat.from(ctx).notify(NOTIFY_NEW, n) }
     }
@@ -179,7 +179,7 @@ class ExpressNotifyWorker(
             .setContentText("连续几轮都没拉到包裹，点开重新登录一下")
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setAutoCancel(true)
-            .setContentIntent(tapIntent(ctx, "expired"))
+            .setContentIntent(tapIntent(ctx, "expired", targetTab = 2))
             .build()
         runCatching { NotificationManagerCompat.from(ctx).notify(NOTIFY_EXPIRED, n) }
     }
@@ -190,8 +190,11 @@ class ExpressNotifyWorker(
         private const val NOTIFY_EXPIRED = 0x5C02
         private const val PREFS = "agg_express_notify"
         private const val KEY_SEEN = "seen_codes"
+        private const val KEY_SEEN_ORDERED = "seen_codes_ordered"
         private const val KEY_FAIL_ROUNDS = "fail_rounds"
         private const val WORK_NAME = "express-pickup-code-check"
+        private const val SEEN_MAX = 600
+        private const val SEEN_KEEP = 400
 
         /** 正常轮询间隔（分钟） */
         private const val NORMAL_INTERVAL = 60L
@@ -205,13 +208,58 @@ class ExpressNotifyWorker(
         /** 抖动幅度（分钟） */
         private const val JITTER = 8L
 
+        private fun loadSeenCodes(prefs: android.content.SharedPreferences): LinkedHashSet<String> {
+            val ordered = prefs.getString(KEY_SEEN_ORDERED, null)
+            if (ordered != null) {
+                val out = LinkedHashSet<String>()
+                if (ordered.isNotEmpty()) {
+                    for (line in ordered.split('\n')) {
+                        if (line.isNotEmpty()) out.add(line)
+                    }
+                }
+                return out
+            }
+            val legacy = prefs.getStringSet(KEY_SEEN, emptySet()).orEmpty()
+            return LinkedHashSet(legacy)
+        }
+
+        private fun saveSeenCodes(prefs: android.content.SharedPreferences, seen: LinkedHashSet<String>) {
+            prefs.edit()
+                .putString(KEY_SEEN_ORDERED, seen.joinToString("\n"))
+                .remove(KEY_SEEN)
+                .apply()
+        }
+
+        /** 超出上限时仅淘汰最早记录的条目，保留最近 [keepSize] 条，避免全清空引发旧件通知风暴。 */
+        internal fun trimSeenCodes(
+            seen: LinkedHashSet<String>,
+            maxSize: Int = SEEN_MAX,
+            keepSize: Int = SEEN_KEEP,
+        ) {
+            if (seen.size <= maxSize) return
+            val dropCount = (seen.size - keepSize).coerceAtLeast(0)
+            val iter = seen.iterator()
+            var removed = 0
+            while (iter.hasNext() && removed < dropCount) {
+                iter.next()
+                iter.remove()
+                removed++
+            }
+        }
+
         /**
          * 排下一次巡检。
          *
          * 用 OneTime + 自我重排而不是 PeriodicWork：周期任务的间隔是写死的，
          * 做不出抖动、夜间顺延和失败退避。
+         * `doWork()` 内自我重排传 `replaceCurrent = false`（使用 APPEND_OR_REPLACE），
+         * 避免用 REPLACE 取消正在执行的当前任务。
          */
-        fun schedule(context: Context, delayMinutes: Long = NORMAL_INTERVAL) {
+        fun schedule(
+            context: Context,
+            delayMinutes: Long = NORMAL_INTERVAL,
+            replaceCurrent: Boolean = true,
+        ) {
             val jitter = Random.nextLong(-JITTER, JITTER + 1)
             val delay = (delayMinutes + jitter).coerceAtLeast(15L)
             val req = OneTimeWorkRequestBuilder<ExpressNotifyWorker>()
@@ -222,10 +270,15 @@ class ExpressNotifyWorker(
                         .build(),
                 )
                 .build()
+            val policy = if (replaceCurrent) {
+                ExistingWorkPolicy.REPLACE
+            } else {
+                ExistingWorkPolicy.APPEND_OR_REPLACE
+            }
             runCatching {
                 WorkManager.getInstance(context).enqueueUniqueWork(
                     WORK_NAME,
-                    ExistingWorkPolicy.REPLACE,
+                    policy,
                     req,
                 )
             }

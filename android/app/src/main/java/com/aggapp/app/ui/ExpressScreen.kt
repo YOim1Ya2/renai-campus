@@ -79,6 +79,7 @@ import com.schedule.rachelding.ui.theme.cds.CdsEmptyState
 import com.schedule.rachelding.ui.theme.cds.CdsField
 import com.schedule.rachelding.ui.theme.cds.CdsFill
 import com.schedule.rachelding.ui.theme.cds.CdsRadius
+import com.schedule.rachelding.ui.theme.cds.CdsRole
 import com.schedule.rachelding.ui.theme.cds.CdsSegmented
 import com.schedule.rachelding.ui.theme.cds.CdsSkeleton
 import com.schedule.rachelding.ui.theme.cds.CdsSpace
@@ -375,6 +376,21 @@ fun ExpressScreen(
                 )
 
                 else -> LazyColumn {
+                    // 部分平台刷新失败时在列表顶部给出非阻断提示，避免静默吞掉单平台过期/报错
+                    val partialError = ui.error
+                    if (!partialError.isNullOrBlank()) {
+                        item(key = "partial_error_banner") {
+                            CdsCard(
+                                modifier = Modifier.fillMaxWidth().padding(top = CdsSpace.sm),
+                            ) {
+                                Text(
+                                    partialError,
+                                    fontSize = CdsType.bodySm,
+                                    color = CdsRole.danger,
+                                )
+                            }
+                        }
+                    }
                     // 短信识别组（仅待取件分区）：无站点信息时归入「短信识别」组名
                     if (smsWaiting.isNotEmpty()) {
                         item(key = "header_${ui.tab.name}_sms") {
@@ -879,6 +895,7 @@ private fun ExpressDetailSheet(
     Column(
         Modifier
             .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = CdsSpace.xl)
             .padding(bottom = CdsSpace.xxl),
     ) {

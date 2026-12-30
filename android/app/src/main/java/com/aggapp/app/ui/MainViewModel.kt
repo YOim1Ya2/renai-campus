@@ -15,6 +15,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
 data class IdCodeUiState(
@@ -48,6 +49,21 @@ class MainViewModel (
     /** 上次全量刷新时间，ON_RESUME 自动刷新用 30s 节流 */
     private var lastRefreshAt = 0L
 
+    /** 仅当身份码页在前台可见时自动轮询，防止在后台或其他 Tab 持续刷接口 */
+    @Volatile
+    private var screenActive = false
+
+    /** 正在刷新的平台集合，防止过期后每秒并发重入 */
+    private val refreshingPlatforms = mutableSetOf<Platform>()
+
+    /** 单平台失败退避截止时间戳与连续失败次数 */
+    private val retryAfterMs = mutableMapOf<Platform, Long>()
+    private val failCounts = mutableMapOf<Platform, Int>()
+
+    fun setScreenActive(active: Boolean) {
+        screenActive = active
+    }
+
     /**
      * 全量刷新。force=true（下拉/单击刷新）强制执行并显示 loading；
      * 默认（ON_RESUME 自动刷新）30s 内节流跳过，已有缓存时静默刷新不闪 loading，
@@ -57,11 +73,16 @@ class MainViewModel (
         val now = System.currentTimeMillis()
         if (!force && now - lastRefreshAt < 30_000) return
         lastRefreshAt = now
+        if (force) {
+            retryAfterMs.clear()
+            failCounts.clear()
+        }
         val silent = !force && _state.value.codes.isNotEmpty()
         viewModelScope.launch {
             if (!silent) _state.value = _state.value.copy(loading = true)
             val fetched = mutableMapOf<Platform, IdentityCode>()
             val real = mutableMapOf<Platform, Boolean>()
+            val loggedOut = mutableSetOf<Platform>()
             // 五平台并行拉取（原串行 for 是换页/刷新等待长的主要原因）；
             // 各平台独立容错，结果在主线程汇总，合并语义与原串行实现逐字一致
             coroutineScope {
@@ -70,6 +91,7 @@ class MainViewModel (
                         val cred = credentialFor(p)
                         if (cred == null) {
                             real[p] = false // 未登录：不拉码
+                            loggedOut += p
                             return@launch
                         }
                         try {
@@ -77,21 +99,24 @@ class MainViewModel (
                             real[p] = true
                         } catch (e: PlatformError.NeedRelogin) {
                             real[p] = false // 凭据失效：不展示码
+                            loggedOut += p
                         } catch (e: PlatformError.NeedActivate) {
                             real[p] = false
+                            loggedOut += p
                             com.aggapp.platform.api.AppLog.w("IdCode", "${p.label} fetchIdentityCode: ${e.detail}")
                             if (p == Platform.TAOBAO && !prefs.getBoolean(KEY_CAINIAO_HIDDEN, false)) {
                                 _state.value = _state.value.copy(needCainiaoActivate = true)
                             }
                         } catch (e: Exception) {
-                            e.printStackTrace()
+                            com.aggapp.platform.api.AppLog.w("IdCode", "${p.label} fetchIdentityCode failed", e)
                         }
                     }
                 }
             }
             _state.value = if (silent) {
-                // 静默刷新：按平台合并，拉取失败的平台保留旧码
-                _state.value.copy(codes = _state.value.codes + fetched, isReal = real)
+                // 静默刷新：已登出或凭据失效的平台移出旧码，其他拉取失败的平台保留旧码
+                val merged = (_state.value.codes - loggedOut) + fetched
+                _state.value.copy(codes = merged, isReal = real)
             } else {
                 _state.value.copy(
                     codes = fetched,
@@ -115,7 +140,21 @@ class MainViewModel (
         refreshAll(force = true)
         // 启动即全平台登录态存活探测（串行错峰，10 分钟节流；结果共享给我的页/快递页）
         session.verifyAll(adapters)
-        // 每秒 tick 更新倒计时；到期自动重取该平台身份码
+        // 凭据变更（登录/登出）时立刻清除旧码并绕过 30s 节流重拉
+        viewModelScope.launch {
+            session.credentials.drop(1).collect { creds ->
+                val removed = _state.value.codes.keys.filter { it !in creds }.toSet()
+                if (removed.isNotEmpty()) {
+                    _state.value = _state.value.copy(
+                        codes = _state.value.codes - removed,
+                        isReal = _state.value.isReal + removed.associateWith { false },
+                    )
+                }
+                lastRefreshAt = 0L
+                refreshAll(force = true)
+            }
+        }
+        // 每秒 tick 更新倒计时；仅在前台可见时到期自动重取该平台身份码
         viewModelScope.launch {
             while (true) {
                 delay(1000)
@@ -155,27 +194,61 @@ class MainViewModel (
         }
         val remain = selected.expireAt?.let { (it - System.currentTimeMillis()) / 1000 }
         _countdown.value = remain?.coerceAtLeast(0)
-        if (remain != null && remain <= 0) {
+        if (screenActive && remain != null && remain <= 0) {
             refreshOne(s.selected)
         }
     }
 
     private fun refreshOne(platform: Platform) {
+        val now = System.currentTimeMillis()
+        if (now < (retryAfterMs[platform] ?: 0L)) return
+        if (!refreshingPlatforms.add(platform)) return
         viewModelScope.launch {
-            val cred = credentialFor(platform) ?: return@launch
             try {
-                val code = adapters.getValue(platform).fetchIdentityCode(cred)
+                val cred = credentialFor(platform)
+                val adapter = adapters[platform]
+                if (cred == null || adapter == null) {
+                    _state.value = _state.value.copy(
+                        codes = _state.value.codes - platform,
+                        isReal = _state.value.isReal + (platform to false),
+                    )
+                    return@launch
+                }
+                val code = adapter.fetchIdentityCode(cred)
+                failCounts.remove(platform)
+                retryAfterMs.remove(platform)
                 _state.value = _state.value.copy(
                     codes = _state.value.codes + (platform to code),
                     isReal = _state.value.isReal + (platform to true),
                 )
+            } catch (e: PlatformError.NeedRelogin) {
+                com.aggapp.platform.api.AppLog.w("IdCode", "${platform.label} need relogin: ${e.message}")
+                _state.value = _state.value.copy(
+                    codes = _state.value.codes - platform,
+                    isReal = _state.value.isReal + (platform to false),
+                )
             } catch (e: PlatformError.NeedActivate) {
                 com.aggapp.platform.api.AppLog.w("IdCode", "${platform.label} fetchIdentityCode: ${e.detail}")
+                _state.value = _state.value.copy(
+                    codes = _state.value.codes - platform,
+                    isReal = _state.value.isReal + (platform to false),
+                )
                 if (platform == Platform.TAOBAO && !prefs.getBoolean(KEY_CAINIAO_HIDDEN, false)) {
                     _state.value = _state.value.copy(needCainiaoActivate = true)
                 }
             } catch (e: Exception) {
-                e.printStackTrace()
+                val failures = (failCounts[platform] ?: 0) + 1
+                failCounts[platform] = failures
+                val backoffSec = when (failures) {
+                    1 -> 5L
+                    2 -> 15L
+                    3 -> 30L
+                    else -> 60L
+                }
+                retryAfterMs[platform] = System.currentTimeMillis() + backoffSec * 1000L
+                com.aggapp.platform.api.AppLog.w("IdCode", "${platform.label} refreshOne failed (#$failures, backoff ${backoffSec}s)", e)
+            } finally {
+                refreshingPlatforms.remove(platform)
             }
         }
     }

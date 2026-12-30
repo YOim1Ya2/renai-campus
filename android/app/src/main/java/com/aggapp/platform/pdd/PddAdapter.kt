@@ -247,8 +247,10 @@ class PddAdapter (
     override suspend fun fetchExpressList(cred: Credential, page: Int): List<ExpressItem> {
         if (page > 1) return emptyList()
         val out = mutableListOf<ExpressItem>()
+        var firstError: Throwable? = null
+        var assistantOk = false
         // ① 快递助手（全驿站聚合）
-        runCatching {
+        try {
             var offset = 0
             var done = false
             repeat(5) {
@@ -292,52 +294,70 @@ class PddAdapter (
                     delay(PAGE_DELAY_MS) // 54001 查询频率太快：翻页间隔 2s
                 }
             }
-        }.onFailure { AppLog.w(TAG, "快递助手列表失败（继续驿站源）", it) }
+            assistantOk = true
+        } catch (e: PlatformError.NeedRelogin) {
+            throw e
+        } catch (e: Exception) {
+            firstError = e
+            AppLog.w(TAG, "快递助手列表失败（继续驿站源）", e)
+        }
         delay(SOURCE_DELAY_MS) // 两源之间也留间隔，降低单平台请求频率
         // ② 多多驿站（门店在架实况）：重复单字段互补，新单追加
-        runCatching {
+        var stationOk = false
+        try {
             val env = postApi(cred, API_STATION_PACKAGE, """{"entry_source":"WX"}""")
-            val result = env.obj("result") ?: return@runCatching
-            for (el in result.arr("combine_list")) {
-                val station = el as? JsonObject ?: continue
-                val stationName = station.str("company_name") ?: station.str("address") ?: "多多驿站"
-                val stationAddress = station.str("address")
-                for (trackEl in station.arr("combine_track_list")) {
-                    val t = trackEl as? JsonObject ?: continue
-                    val trackingNo = t.str("tracking_number") ?: continue
-                    val stCode = t.str("pick_code")?.removePrefix(PICK_CODE_PREFIX)?.trim()?.takeIf { it.isNotBlank() }
-                    val exist = out.firstOrNull { it.trackingNo == trackingNo }
-                    if (exist != null) {
-                        val idx = out.indexOf(exist)
-                        out[idx] = exist.copy(
-                            pickupCode = exist.pickupCode?.takeIf { it.isNotBlank() } ?: stCode,
-                            station = stationName, // 驿站官方名比 track_desc 提取准
-                            stationAddress = exist.stationAddress ?: stationAddress,
-                            arrivedAt = exist.arrivedAt ?: t.str("operation_time")?.parseTime(),
-                            // 驿站在架实况优先：运输中的单若已在架则视为待取
-                            status = if (exist.status != ExpressStatus.PICKED) ExpressStatus.WAIT_PICKUP else exist.status,
-                            summary = exist.summary ?: t.str("shipping_name"),
-                            imageUrl = exist.imageUrl ?: t.str("pic_url"),
+            val result = env.obj("result")
+            if (result != null) {
+                for (el in result.arr("combine_list")) {
+                    val station = el as? JsonObject ?: continue
+                    val stationName = station.str("company_name") ?: station.str("address") ?: "多多驿站"
+                    val stationAddress = station.str("address")
+                    for (trackEl in station.arr("combine_track_list")) {
+                        val t = trackEl as? JsonObject ?: continue
+                        val trackingNo = t.str("tracking_number") ?: continue
+                        val stCode = t.str("pick_code")?.removePrefix(PICK_CODE_PREFIX)?.trim()?.takeIf { it.isNotBlank() }
+                        val exist = out.firstOrNull { it.trackingNo == trackingNo }
+                        if (exist != null) {
+                            val idx = out.indexOf(exist)
+                            out[idx] = exist.copy(
+                                pickupCode = exist.pickupCode?.takeIf { it.isNotBlank() } ?: stCode,
+                                station = stationName, // 驿站官方名比 track_desc 提取准
+                                stationAddress = exist.stationAddress ?: stationAddress,
+                                arrivedAt = exist.arrivedAt ?: t.str("operation_time")?.parseTime(),
+                                // 驿站在架实况优先：运输中的单若已在架则视为待取
+                                status = if (exist.status != ExpressStatus.PICKED) ExpressStatus.WAIT_PICKUP else exist.status,
+                                summary = exist.summary ?: t.str("shipping_name"),
+                                imageUrl = exist.imageUrl ?: t.str("pic_url"),
+                            )
+                            continue
+                        }
+                        out += ExpressItem(
+                            id = trackingNo,
+                            platform = Platform.PDD,
+                            station = stationName,
+                            stationAddress = stationAddress,
+                            trackingNo = trackingNo,
+                            pickupCode = stCode,
+                            summary = t.str("shipping_name"),
+                            imageUrl = t.str("pic_url"),
+                            status = ExpressStatus.WAIT_PICKUP,
+                            arrivedAt = t.str("operation_time")?.parseTime(),
+                            fetchDeadline = null,
+                            raw = t.toString(),
                         )
-                        continue
                     }
-                    out += ExpressItem(
-                        id = trackingNo,
-                        platform = Platform.PDD,
-                        station = stationName,
-                        stationAddress = stationAddress,
-                        trackingNo = trackingNo,
-                        pickupCode = stCode,
-                        summary = t.str("shipping_name"),
-                        imageUrl = t.str("pic_url"),
-                        status = ExpressStatus.WAIT_PICKUP,
-                        arrivedAt = t.str("operation_time")?.parseTime(),
-                        fetchDeadline = null,
-                        raw = t.toString(),
-                    )
                 }
             }
-        }.onFailure { AppLog.w(TAG, "多多驿站列表失败（保留快递助手数据）", it) }
+            stationOk = true
+        } catch (e: PlatformError.NeedRelogin) {
+            throw e
+        } catch (e: Exception) {
+            if (firstError == null) firstError = e
+            AppLog.w(TAG, "多多驿站列表失败（保留快递助手数据）", e)
+        }
+        if (!assistantOk && !stationOk && out.isEmpty() && firstError != null) {
+            throw firstError
+        }
         return out
     }
 

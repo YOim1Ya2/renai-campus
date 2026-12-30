@@ -113,14 +113,25 @@ fun IdCodeScreen(vm: MainViewModel) {
         )
     }
 
-    // 每次打开页面刷新（如意邻里身份码非纯静态，回到本页时重新拉取）
+    // 每次打开页面刷新，并同步页面前后台状态以控制到期自动续码轮询
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
+        vm.setScreenActive(true)
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) vm.refreshAll()
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> {
+                    vm.setScreenActive(true)
+                    vm.refreshAll()
+                }
+                Lifecycle.Event.ON_PAUSE -> vm.setScreenActive(false)
+                else -> Unit
+            }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        onDispose {
+            vm.setScreenActive(false)
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
     }
 
     AggPage(
@@ -165,6 +176,7 @@ fun IdCodeScreen(vm: MainViewModel) {
                 Spacer(Modifier.height(16.dp))
                 val code = state.codes[state.selected]
                 if (code == null) {
+                    val notLoggedIn = state.isReal[state.selected] == false
                     CdsCard(
                         modifier = Modifier.fillMaxWidth(),
                         onClick = { vm.refreshAll(force = true) },
@@ -172,13 +184,17 @@ fun IdCodeScreen(vm: MainViewModel) {
                         radius = CdsRadius.xl,
                     ) {
                         Box(
-                            Modifier.fillMaxWidth().height(220.dp),
+                            Modifier.fillMaxWidth().height(220.dp).padding(horizontal = 20.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
-                                "暂无身份码\n单击条码区域或下拉刷新",
+                                if (notLoggedIn) {
+                                    "该平台未登录或登录已失效\n请到「我的」页登录后查看身份码"
+                                } else {
+                                    "暂无身份码\n单击条码区域或下拉刷新"
+                                },
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                                color = CdsText.secondary,
+                                color = if (notLoggedIn) CdsRole.danger else CdsText.secondary,
                             )
                         }
                     }

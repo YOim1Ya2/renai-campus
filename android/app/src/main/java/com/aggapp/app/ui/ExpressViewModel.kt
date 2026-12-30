@@ -17,6 +17,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
 /** 快递页分段（v1.0.10 三分区） */
@@ -95,6 +96,12 @@ class ExpressViewModel (
     // 同步执行到首个挂起点，后置声明字段此时仍为 null（v1.0.10 启动闪退根因）
     init {
         refresh(force = true)
+        viewModelScope.launch {
+            sessionRepo.credentials.drop(1).collect {
+                lastRefreshAt = 0L
+                refresh(force = true)
+            }
+        }
     }
 
     /** 清除查询结果展示（点空白处/刷新时调用；结果单号已加入跟踪列表，不受影响） */
@@ -123,7 +130,18 @@ class ExpressViewModel (
             it == Platform.SF || it == Platform.TAOBAO || it == Platform.PDD || it == Platform.RYLL
         }.toSet()
         if (loggedIn.isEmpty()) {
-            _ui.value = ExpressUiState(error = "请先在「我的」页登录顺丰/淘宝（短信验证码）/拼多多/如意邻里")
+            _ui.value = _ui.value.copy(
+                loading = false,
+                loggedInPlatforms = emptySet(),
+                stations = emptyList(),
+                inTransit = emptyList(),
+                picked = emptyList(),
+                error = "请先在「我的」页登录顺丰/淘宝（短信验证码）/拼多多/如意邻里",
+                searchResult = null,
+                searchDetail = null,
+                searchNotice = null,
+            )
+            viewModelScope.launch { runCatching { scanSmsQuiet() } }
             return
         }
         _ui.value = _ui.value.copy(loading = !silent, error = null, loggedInPlatforms = loggedIn, searchResult = null, searchDetail = null, searchNotice = null)
@@ -138,11 +156,12 @@ class ExpressViewModel (
                 coroutineScope {
                     for (platform in PLATFORM_ORDER) {
                         val cred = creds[platform] ?: continue
+                        val adapter = adapters[platform] ?: continue
                         launch {
                             try {
                                 val items = mutableListOf<ExpressItem>()
                                 for (page in 1..MAX_PAGES) {
-                                    val batch = adapters.getValue(platform).fetchExpressList(cred, page)
+                                    val batch = adapter.fetchExpressList(cred, page)
                                     items += batch
                                     if (batch.size < PAGE_SIZE) break
                                 }
@@ -213,9 +232,10 @@ class ExpressViewModel (
             try {
                 when (plat) {
                     Platform.PDD -> {
+                        val pddAdapter = adapters[Platform.PDD] ?: continue
                         // 快递助手列表一次拿状态（含取件码），多跟踪单复用缓存
                         val list = pddListCache
-                            ?: adapters.getValue(Platform.PDD).fetchExpressList(cred, 1).also { pddListCache = it }
+                            ?: pddAdapter.fetchExpressList(cred, 1).also { pddListCache = it }
                         val it2 = list.firstOrNull { it.trackingNo == no }
                         when {
                             // 查无此单 → 移除跟踪；查到（含已签收）→ 保留展示
@@ -263,7 +283,8 @@ class ExpressViewModel (
                         }
                     }
                     else -> {
-                        val code = adapters.getValue(plat).fetchPickupCode(cred, no) ?: continue
+                        val adapter = adapters[plat] ?: continue
+                        val code = adapter.fetchPickupCode(cred, no) ?: continue
                         val item = ExpressItem(
                             id = no,
                             platform = plat,
@@ -296,14 +317,21 @@ class ExpressViewModel (
         val pickedGroups = groupByStation(picked)
         val allEmpty = groups.isEmpty() && transitGroups.isEmpty() && pickedGroups.isEmpty()
         val keepOld = silent && allEmpty && errors.isNotEmpty() // 静默刷新全部失败时保留旧列表
+        val finalStations = if (keepOld) _ui.value.stations else groups
+        val stationCodes = finalStations.asSequence()
+            .flatMap { it.items.asSequence() }
+            .mapNotNull { it.pickupCode }
+            .toSet()
+        val dedupedSms = _ui.value.smsPickups.filterNot { it.code in stationCodes }
         _ui.value = _ui.value.copy(
             loading = false,
-            stations = if (keepOld) _ui.value.stations else groups,
+            stations = finalStations,
             inTransit = if (keepOld) _ui.value.inTransit else transitGroups,
             picked = if (keepOld) _ui.value.picked else pickedGroups,
+            smsPickups = dedupedSms,
             error = if (silent) {
                 null // 静默刷新不弹错误（旧数据仍在展示）
-            } else if (allEmpty && errors.isNotEmpty()) errors.joinToString("\n") else null,
+            } else if (errors.isNotEmpty()) errors.joinToString("\n") else null,
         )
     }
 
@@ -338,34 +366,13 @@ class ExpressViewModel (
         return groups.map { (name, list) -> StationGroup(name, list.toList()) }
     }
 
-    /** 跨平台运单号去重：同号多平台仅保留一条（保持首次出现顺序） */
-    private fun dedupeByTrackingNo(items: List<ExpressItem>): List<ExpressItem> {
-        val byNo = linkedMapOf<String, ExpressItem>()
-        for (item in items) {
-            val no = item.trackingNo ?: continue
-            val exist = byNo[no]
-            byNo[no] = if (exist == null) item else mergeDuplicate(exist, item)
-        }
-        return byNo.values.toList()
-    }
-
-    /** 同单合并：有取件码者优先为主体；站点/地址/码/描述互补，入仓时间取更早者 */
-    private fun mergeDuplicate(a: ExpressItem, b: ExpressItem): ExpressItem {
-        val main = if (a.pickupCode != null) a else b
-        val other = if (main === a) b else a
-        return main.copy(
-            station = main.station.ifBlank { other.station },
-            stationAddress = main.stationAddress ?: other.stationAddress,
-            pickupCode = main.pickupCode ?: other.pickupCode,
-            pickupCodeSource = main.pickupCodeSource ?: other.pickupCodeSource,
-            summary = main.summary ?: other.summary,
-            arrivedAt = listOfNotNull(main.arrivedAt, other.arrivedAt).minOrNull(),
-        )
-    }
+    /** 跨平台运单号去重：同号多平台仅保留一条；无运单号条目（如顺丰校园待取件）按 platform:id 保留 */
+    private fun dedupeByTrackingNo(items: List<ExpressItem>): List<ExpressItem> =
+        dedupeItems(items)
 
     /**
      * 无码待取件互补查询（app 聚合核心逻辑）：
-     * 有取件码的待取件直接展示；无码的按「上次命中渠道 → FALLBACK_ORDER」依次用运单号调
+     * 有真取件码的待取件直接展示；无码或伪码的按「上次命中渠道 → FALLBACK_ORDER」依次用运单号调
      * 其他已登录平台的查件接口（fetchPickupCode，各平台 ExpressItem.id 均为运单号）。
      * 查到 → 填码并记录来源渠道（持久化，下次优先）；查不到 → 原样展示。
      */
@@ -378,26 +385,22 @@ class ExpressViewModel (
         val out = mutableListOf<ExpressItem>()
         for (item in items) {
             val no = item.trackingNo
-            // 补码只针对无码待取件；运输中/已签收等直接透传（不对已签收单浪费跨平台查询）
-            // 伪码处理：PDD 对菜鸟驿站单会返回「取件出示单号后五位08186」这类提示文案而非真码
-            //（特征：含中文或含 5 位纯数字后缀模式）。视为伪码 → 仍走互补查询
-            //（淘宝 multiOneSearch 可查到真码）；查不到时保留伪码兜底展示
-            val effectiveCode = item.pickupCode?.takeIf { it.isNotBlank() && isFakePickupCode(it) }
-            if (no == null || item.status != ExpressStatus.WAIT_PICKUP || effectiveCode == null) {
+            if (no == null || !needsPickupCodeBackfill(item)) {
                 out += item
                 continue
             }
             val recorded = channels[no]
             val candidates = buildList {
-                if (recorded != null && recorded != item.platform && creds.containsKey(recorded)) add(recorded)
+                if (recorded != null && recorded != item.platform && creds.containsKey(recorded) && adapters.containsKey(recorded)) add(recorded)
                 for (p in FALLBACK_ORDER) {
-                    if (p != item.platform && p != recorded && creds.containsKey(p)) add(p)
+                    if (p != item.platform && p != recorded && creds.containsKey(p) && adapters.containsKey(p)) add(p)
                 }
             }
             var filled: ExpressItem? = null
             for (plat in candidates) {
+                val adapter = adapters[plat] ?: continue
                 val code = try {
-                    adapters.getValue(plat).fetchPickupCode(creds.getValue(plat), no)
+                    adapter.fetchPickupCode(creds.getValue(plat), no)
                 } catch (e: Exception) {
                     AppLog.e("Express", "fillCode $no: ${platformLabel(plat)} fetchPickupCode 失败", e)
                     null // 单渠道失败不阻断，继续下一个
@@ -421,13 +424,6 @@ class ExpressViewModel (
     fun setTab(tab: ExpressTab) {
         _ui.value = _ui.value.copy(tab = tab)
     }
-
-    /**
-     * 伪码判定：真取件码是纯数字/字母数字/分段格式（如 3-2-1008、A12-3456）。
-     * 含中文（如「取件出示单号后五位08186」「凭手机尾号取件」）视为提示文案非真码。
-     */
-    private fun isFakePickupCode(code: String): Boolean =
-        code.any { it.code > 0x4E00 && it.code < 0x9FFF }
 
     // ============ 短信取件码（本地提取，数据仅存本机） ============
 
@@ -739,12 +735,12 @@ class ExpressViewModel (
         }
     }
 
-    /** 如意邻里查件（纯查询不置 state，调用方合并展示；null=查无此单/网络异常；带 token 复用 mobileCheck 验证态） */
+    /** 如意邻里查件（纯查询不置 state，调用方合并展示；null=未启用/查无此单/网络异常；带 token 复用 mobileCheck 验证态） */
     private suspend fun lookupRyllDetail(
         no: String,
         token: String? = null,
     ): com.aggapp.platform.ryll.RyllOrderDetail? {
-        val adapter = adapters.getValue(Platform.RYLL) as com.aggapp.platform.ryll.RyllAdapter
+        val adapter = adapters[Platform.RYLL] as? com.aggapp.platform.ryll.RyllAdapter ?: return null
         return try {
             adapter.queryOrderDetail(no, token)
         } catch (e: Exception) {
@@ -783,11 +779,19 @@ class ExpressViewModel (
         viewModelScope.launch {
             try {
                 val code = if (isRyll) {
-                    (adapters.getValue(Platform.RYLL) as com.aggapp.platform.ryll.RyllAdapter)
-                        .fetchPickupCodeWithTail(cred, no, s)
+                    val ryllAdapter = adapters[Platform.RYLL] as? com.aggapp.platform.ryll.RyllAdapter
+                    if (ryllAdapter == null) {
+                        _ui.value = _ui.value.copy(searching = false, searchNotice = "如意邻里暂未开放查询")
+                        return@launch
+                    }
+                    ryllAdapter.fetchPickupCodeWithTail(cred, no, s)
                 } else {
-                    (adapters.getValue(Platform.SF) as com.aggapp.platform.sf.SfAdapter)
-                        .fetchPickupCodeWithSuffix(cred, no, s)
+                    val sfAdapter = adapters[Platform.SF] as? com.aggapp.platform.sf.SfAdapter
+                    if (sfAdapter == null) {
+                        _ui.value = _ui.value.copy(searching = false, searchNotice = "顺丰查询暂不可用")
+                        return@launch
+                    }
+                    sfAdapter.fetchPickupCodeWithSuffix(cred, no, s)
                 }
                 if (code != null) addTracked(no, plat)
                 _ui.value = if (code != null) {
@@ -821,7 +825,7 @@ class ExpressViewModel (
         Platform.RYLL -> "如意邻里"
     }
 
-    private companion object {
+    internal companion object {
         const val MAX_PAGES = 3
         const val PAGE_SIZE = 10
         const val PREFS_NAME = "express_tracked"
@@ -843,5 +847,51 @@ class ExpressViewModel (
         val FALLBACK_ORDER = listOf(Platform.TAOBAO, Platform.PDD, Platform.RYLL, Platform.SF)
         val SF_WAYBILL_REGEX = Regex("^SF\\d{12,15}$")
         val RYLL_WAYBILL_REGEX = Regex("^YT\\d{13}$") // 圆通单号（如意邻里=圆通妈妈驿站）
+
+        /**
+         * 伪码判定：真取件码是纯数字/字母数字/分段格式（如 3-2-1008、A12-3456）。
+         * 含中文（如「取件出示单号后五位08186」「凭手机尾号取件」）视为提示文案非真码。
+         */
+        internal fun isFakePickupCode(code: String): Boolean =
+            code.any { it.code > 0x4E00 && it.code < 0x9FFF }
+
+        internal fun hasRealPickupCode(code: String?): Boolean =
+            code != null && code.isNotBlank() && !isFakePickupCode(code)
+
+        /** 仅对「待取件」且「无真取件码（空或中文伪码）」的包裹做跨平台补码。 */
+        internal fun needsPickupCodeBackfill(item: ExpressItem): Boolean =
+            item.status == ExpressStatus.WAIT_PICKUP && !hasRealPickupCode(item.pickupCode)
+
+        /** 跨平台去重：同运单号合并；无运单号条目（如顺丰校园待取件）按 platform:id 保留。 */
+        internal fun dedupeItems(items: List<ExpressItem>): List<ExpressItem> {
+            val byKey = linkedMapOf<String, ExpressItem>()
+            for (item in items) {
+                val key = item.trackingNo?.takeIf { it.isNotBlank() } ?: "${item.platform.name}:${item.id}"
+                val exist = byKey[key]
+                byKey[key] = if (exist == null) item else mergeDuplicate(exist, item)
+            }
+            return byKey.values.toList()
+        }
+
+        /** 同单合并：有真取件码者优先为主体；站点/地址/码/描述互补，入仓时间取更早者。 */
+        internal fun mergeDuplicate(a: ExpressItem, b: ExpressItem): ExpressItem {
+            val aReal = hasRealPickupCode(a.pickupCode)
+            val bReal = hasRealPickupCode(b.pickupCode)
+            val main = when {
+                aReal && !bReal -> a
+                bReal && !aReal -> b
+                a.pickupCode != null -> a
+                else -> b
+            }
+            val other = if (main === a) b else a
+            return main.copy(
+                station = main.station.ifBlank { other.station },
+                stationAddress = main.stationAddress ?: other.stationAddress,
+                pickupCode = main.pickupCode?.takeIf { it.isNotBlank() } ?: other.pickupCode,
+                pickupCodeSource = main.pickupCodeSource ?: other.pickupCodeSource,
+                summary = main.summary ?: other.summary,
+                arrivedAt = listOfNotNull(main.arrivedAt, other.arrivedAt).minOrNull(),
+            )
+        }
     }
 }

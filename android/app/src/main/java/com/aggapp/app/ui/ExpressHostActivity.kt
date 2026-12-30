@@ -49,22 +49,18 @@ import com.schedule.rachelding.ui.theme.themeDark
  * 仅承载独立快递模块；退出后回到 Flutter 页面，不接触教务状态。
  */
 class ExpressHostActivity : ComponentActivity() {
+    private val requestedTab = mutableStateOf(1)
+    private val requestedPlatform = mutableStateOf<Platform?>(null)
+    private val intentSeq = mutableStateOf(0)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         MsqBootstrap.install(applicationContext)
-
-        val initialTab = intent.getIntExtra(ExpressLaunchContract.EXTRA_TAB, 1)
-            .takeIf { ExpressLaunchContract.isValidTab(it) } ?: 1
-        val rawPlatform = intent.getStringExtra(ExpressLaunchContract.EXTRA_PLATFORM)
-        val initialPlatform = if (ExpressLaunchContract.isValidPlatform(rawPlatform)) {
-            ExpressLaunchContract.platformOf(rawPlatform)
-        } else {
-            null
-        }
+        applyLaunchIntent(intent)
 
         // 仅在显式进入拼多多或已登录拼多多时才按需预热隐藏 WebView，避免未用拼多多时平白占用内存。
         val hasPddCred = AppGraph.sessionRepo.credentials.value[Platform.PDD]?.token?.isNotBlank() == true
-        if (initialPlatform == Platform.PDD || hasPddCred) {
+        if (requestedPlatform.value == Platform.PDD || hasPddCred) {
             AppGraph.pddAntiContent.prepare()
         }
 
@@ -91,11 +87,32 @@ class ExpressHostActivity : ComponentActivity() {
                 SyncSystemBarIcons(dark)
                 AggScaffold(
                     onExit = { finish() },
-                    initialTab = initialTab,
-                    initialPlatform = initialPlatform,
+                    initialTab = requestedTab.value,
+                    initialPlatform = requestedPlatform.value,
+                    intentSeq = intentSeq.value,
                 )
             }
         }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        applyLaunchIntent(intent)
+    }
+
+    private fun applyLaunchIntent(launchIntent: android.content.Intent?) {
+        val nextTab = launchIntent?.getIntExtra(ExpressLaunchContract.EXTRA_TAB, 1)
+            ?.takeIf { ExpressLaunchContract.isValidTab(it) } ?: 1
+        val rawPlatform = launchIntent?.getStringExtra(ExpressLaunchContract.EXTRA_PLATFORM)
+        val nextPlatform = if (ExpressLaunchContract.isValidPlatform(rawPlatform)) {
+            ExpressLaunchContract.platformOf(rawPlatform)
+        } else {
+            null
+        }
+        requestedTab.value = nextTab
+        requestedPlatform.value = nextPlatform
+        intentSeq.value = intentSeq.value + 1
     }
 }
 
@@ -111,12 +128,14 @@ fun AggScaffold(
     onExit: () -> Unit = {},
     initialTab: Int = 1,
     initialPlatform: Platform? = null,
+    intentSeq: Int = 0,
 ) {
     var tab by remember { mutableStateOf(initialTab.coerceIn(0, 2)) }
     val backdrop = rememberLayerBackdrop()
     val mainVm: MainViewModel = viewModel(factory = AppGraph.mainFactory())
 
-    LaunchedEffect(initialPlatform) {
+    LaunchedEffect(intentSeq) {
+        tab = initialTab.coerceIn(0, 2)
         if (initialPlatform != null) mainVm.select(initialPlatform)
     }
 

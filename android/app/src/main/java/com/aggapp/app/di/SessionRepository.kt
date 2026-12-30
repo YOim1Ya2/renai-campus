@@ -77,22 +77,43 @@ class SessionRepository (private val store: CredentialStore) {
                     ?: PlatformLoginState(p, loggedIn = false, needRelogin = false, lastCheckAt = 0L)
                 }
                 _loginStates.value = states
+                var hadTransientFailure = false
                 for (p in Platform.entries.filter { it.enabled }) {
                     val cred = creds[p] ?: continue // 无凭据：占位已标未登录，不探测
                     val adapter = adapters?.get(p) ?: continue
-                    val alive = try {
-                        adapter.checkAlive(cred)
+                    val prev = _loginStates.value[p]
+                    val nextState = try {
+                        val alive = adapter.checkAlive(cred)
+                        PlatformLoginState(
+                            p,
+                            loggedIn = alive,
+                            needRelogin = !alive,
+                            lastCheckAt = System.currentTimeMillis(),
+                        )
+                    } catch (e: com.aggapp.core.model.PlatformError.NeedRelogin) {
+                        AppLog.w("Session", "${p.label} checkAlive needRelogin: ${e.message}")
+                        PlatformLoginState(
+                            p,
+                            loggedIn = false,
+                            needRelogin = true,
+                            lastCheckAt = System.currentTimeMillis(),
+                        )
                     } catch (e: Exception) {
-                        AppLog.w("Session", "${p.label} checkAlive: ${e.message}")
-                        false
+                        // 弱网/超时等瞬态异常不应把有效账号误标红「需重登」
+                        hadTransientFailure = true
+                        AppLog.w("Session", "${p.label} checkAlive transient error: ${e.message}")
+                        PlatformLoginState(
+                            p,
+                            loggedIn = prev?.loggedIn ?: true,
+                            needRelogin = prev?.needRelogin ?: false,
+                            lastCheckAt = prev?.lastCheckAt ?: 0L,
+                        )
                     }
-                    _loginStates.value = _loginStates.value + (p to PlatformLoginState(
-                        p,
-                        loggedIn = alive,
-                        needRelogin = !alive,
-                        lastCheckAt = System.currentTimeMillis(),
-                    ))
+                    _loginStates.value = _loginStates.value + (p to nextState)
                     delay(200) // 错峰：降低多平台并发探测的风控/限频压力
+                }
+                if (hadTransientFailure) {
+                    lastVerifyAt = 0L
                 }
             }
         }

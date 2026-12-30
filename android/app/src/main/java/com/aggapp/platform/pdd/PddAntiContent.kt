@@ -4,7 +4,9 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Looper
 import android.webkit.WebView
+import android.webkit.WebViewClient
 import com.aggapp.platform.api.AppLog
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -36,6 +38,9 @@ class PddAntiContent(context: Context) {
 
     /** 进程级单例持有，不随 Activity 销毁；仅主线程读写。 */
     private var webView: WebView? = null
+
+    /** 页面脚本加载完成信号，防止冷启动未就绪时立即调 window.startAnti 空等 15 秒超时。 */
+    private var pageReady: CompletableDeferred<Unit> = CompletableDeferred()
 
     /**
      * 进入原生快递页时在主线程预热。失败只记录日志，不阻断宿主；
@@ -87,10 +92,17 @@ class PddAntiContent(context: Context) {
             append("</script></body></html>")
         }
         val wv = WebView(ctx)
+        val readySignal = CompletableDeferred<Unit>()
         try {
             wv.settings.javaScriptEnabled = true
             wv.settings.domStorageEnabled = true
+            wv.webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    readySignal.complete(Unit)
+                }
+            }
             wv.loadDataWithBaseURL(BASE_URL, html, "text/html", "utf-8", null)
+            pageReady = readySignal
             webView = wv
             return wv
         } catch (e: Exception) {
@@ -104,9 +116,11 @@ class PddAntiContent(context: Context) {
 
     /** 生成一个 anti-content（~330 字符）。每次调用独立生成，失败抛 IllegalStateException。 */
     suspend fun generate(): String = withTimeout(20_000) {
+        // 先在锁外获取 server_time（带明确连接/读取超时），避免弱网下持锁阻塞其他拼多多请求
+        val serverTime = fetchServerTime()
         generateMutex.withLock {
-            val wv = withContext(Dispatchers.Main) { ensureWebView() }
-            val serverTime = fetchServerTime()
+            val (wv, ready) = withContext(Dispatchers.Main) { ensureWebView() to pageReady }
+            withTimeout(5_000) { ready.await() }
             withContext(Dispatchers.Main) {
                 // evaluateJavascript 不等待 Promise：先启动异步生成，再轮询 window.__ac
                 wv.evaluateJavascript(
@@ -136,11 +150,20 @@ class PddAntiContent(context: Context) {
 
     /** GET api.pinduoduo.com/api/server/_stm → server_time（test_live.js 同款，失败退 Date.now()） */
     private suspend fun fetchServerTime(): String = withContext(Dispatchers.IO) {
+        var conn: java.net.HttpURLConnection? = null
         try {
-            java.net.URL("https://api.pinduoduo.com/api/server/_stm")
-                .openStream().bufferedReader().use { JSONObject(it.readText()).optString("server_time") }
+            conn = (java.net.URL("https://api.pinduoduo.com/api/server/_stm").openConnection() as java.net.HttpURLConnection).apply {
+                connectTimeout = 5_000
+                readTimeout = 5_000
+                requestMethod = "GET"
+            }
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            JSONObject(body).optString("server_time").takeIf { it.isNotBlank() }
+                ?: System.currentTimeMillis().toString()
         } catch (_: Exception) {
             System.currentTimeMillis().toString()
+        } finally {
+            conn?.disconnect()
         }
     }
 
