@@ -23,14 +23,14 @@ object MsqBootstrap {
             val isDebug = (app.applicationInfo.flags and
                 android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
 
-            com.aggapp.platform.api.AppLog.logcatSink = { level, tag, line ->
-                when (level) {
-                    "E" -> android.util.Log.e(tag, line)
-                    "W" -> android.util.Log.w(tag, line)
-                    else -> android.util.Log.d(tag, line)
-                }
-            }
             if (isDebug) {
+                com.aggapp.platform.api.AppLog.logcatSink = { level, tag, line ->
+                    when (level) {
+                        "E" -> android.util.Log.e(tag, line)
+                        "W" -> android.util.Log.w(tag, line)
+                        else -> android.util.Log.d(tag, line)
+                    }
+                }
                 val logFile = java.io.File(app.filesDir, "aggapp.log")
                 val logOld = java.io.File(app.filesDir, "aggapp.log.1")
                 val logIo = java.util.concurrent.Executors.newSingleThreadExecutor()
@@ -47,6 +47,7 @@ object MsqBootstrap {
                     }
                 }
             } else {
+                com.aggapp.platform.api.AppLog.logcatSink = null
                 com.aggapp.platform.api.AppLog.fileSink = null
             }
             com.aggapp.platform.api.AppLog.d("AggApp", "app start")

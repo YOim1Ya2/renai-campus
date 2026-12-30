@@ -265,7 +265,7 @@ class PddQrClient (
             correctAnswerCnt = data.optInt("correct_answer_cnt", 1).coerceAtLeast(1),
             questionOrder = data.optInt("question_order", 0),
         )
-        AppLog.d(TAG, "challengeCaptcha 题目 id=${q.questionId} style=${q.style} opts=${map.values}")
+        AppLog.d(TAG, "challengeCaptcha 题目 id=${q.questionId} style=${q.style} optCount=${map.size}")
         return q
     }
 

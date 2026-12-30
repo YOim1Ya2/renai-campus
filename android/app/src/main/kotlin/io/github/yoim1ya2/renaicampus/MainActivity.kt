@@ -20,6 +20,7 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import io.github.yoim1ya2.renaicampus.assist.AssistModuleBridge
 import io.github.yoim1ya2.renaicampus.auth.JwxtCredentialBridge
+import io.github.yoim1ya2.renaicampus.web.WebSessionCleaner
 import io.github.yoim1ya2.renaicampus.reminder.ClassReminderBridge
 import io.github.yoim1ya2.renaicampus.water.WaterCodeModuleBridge
 import io.github.yoim1ya2.renaicampus.widget.TodayScheduleWidgetProvider
@@ -42,7 +43,7 @@ class MainActivity : FlutterActivity() {
             channel.setMethodCallHandler { call, result ->
                 when (call.method) {
                     "getCookies" -> result.cookieSnapshot(call.argument<String>("url"))
-                    "clearCookies" -> result.clearWebViewCookies()
+                    "clearCookies" -> result.clearWebViewCookies(call.argument<String>("url"))
                     "requestPinScheduleWidget" -> result.success(requestPinScheduleWidget())
                     "getScheduleWidgetCount" -> result.success(getScheduleWidgetCount())
                     "openAppDetailsSettings" -> result.success(openAppDetailsSettings())
@@ -257,11 +258,31 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun MethodChannel.Result.clearWebViewCookies() {
+    private fun MethodChannel.Result.clearWebViewCookies(rawUrl: String? = null) {
+        val targetBase = if (rawUrl.isNullOrBlank()) {
+            "http://jwgl.tjrac.edu.cn"
+        } else {
+            allowedAcademicUrl(rawUrl)
+        }
+        if (targetBase == null) {
+            error("bad_args", "Only the official academic portal is allowed", null)
+            return
+        }
         try {
             val manager = CookieManager.getInstance()
-            manager.removeAllCookies {
-                manager.flush()
+            val urls = buildList {
+                add("$targetBase/")
+                add("$targetBase/jwglxt/")
+                if (!rawUrl.isNullOrBlank() && rawUrl != "$targetBase/" && rawUrl != "$targetBase/jwglxt/") {
+                    add(rawUrl)
+                }
+            }
+            WebSessionCleaner.clearCookiesForUrls(
+                cookieManager = manager,
+                urls = urls,
+                extraPaths = listOf("/jwglxt", "/jwglxt/"),
+                includeParentDomain = false,
+            ) {
                 success(true)
             }
         } catch (_: Exception) {

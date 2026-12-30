@@ -993,8 +993,13 @@ class CampusAssistAccessibilityService : AccessibilityService() {
         captureReturnVerifyRunnable = null
     }
 
+    private val isDebugBuild: Boolean
+        get() = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+
     private fun logCapture(message: String) {
-        Log.d(TAG_WATER_ASSIST, message)
+        if (isDebugBuild) {
+            Log.d(TAG_WATER_ASSIST, message)
+        }
     }
 
     private fun logCapturePhaseIfChanged(previous: WaterLinkCaptureState.Phase? = null) {
@@ -2797,7 +2802,9 @@ class CampusAssistAccessibilityService : AccessibilityService() {
     }
 
     private fun logAdSkip(message: String) {
-        Log.i(TAG_AD_SKIP, message)
+        if (isDebugBuild) {
+            Log.i(TAG_AD_SKIP, message)
+        }
     }
 
     private fun isGlobalEligiblePackage(packageName: String): Boolean {

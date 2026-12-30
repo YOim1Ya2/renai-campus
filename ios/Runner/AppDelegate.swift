@@ -113,12 +113,16 @@ import WebKit
     DispatchQueue.main.async {
       let store = WKWebsiteDataStore.default().httpCookieStore
       store.getAllCookies { cookies in
-        if cookies.isEmpty {
+        let academicCookies = cookies.filter { cookie in
+          let domain = cookie.domain.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
+          return domain == self.academicHost
+        }
+        if academicCookies.isEmpty {
           result(true)
           return
         }
         let group = DispatchGroup()
-        for cookie in cookies {
+        for cookie in academicCookies {
           group.enter()
           store.delete(cookie) {
             group.leave()

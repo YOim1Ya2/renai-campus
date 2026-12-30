@@ -24,15 +24,18 @@ object LogRedact {
      * 只覆盖「拿到即等于拿到账号 / 会话」的凭据类字段。
      */
     private val SENSITIVE_KEYS = setOf(
-        "password", "passwd", "pwd", "pass",
-        "token", "accesstoken", "refreshtoken", "smstoken", "xauthtoken", "csrftoken",
-        "ptkey", "ptpin",
-        "cookie", "cookies", "setcookie",
-        "authorization", "auth",
+        "password", "passwd", "pwd", "pass", "passid",
+        "token", "accesstoken", "refreshtoken", "smstoken", "xauthtoken", "xtoken", "csrftoken",
+        "ptkey", "ptpin", "wskey", "thor", "vt", "vat",
+        "cookie", "cookies", "setcookie", "cookie2", "sgcookie", "skt", "csg",
+        "unb", "munb", "mh5tk", "mh5tkenc", "anticontent",
+        "pdduserid", "pdduseruin",
+        "authorization", "auth", "yjyauth",
         "session", "sessionid", "jsessionid", "sessionkey",
-        "ticket", "secret", "appsecret", "clientsecret",
+        "ticket", "secret", "secretkey", "appsecret", "clientsecret",
         "sign", "signature",
-        "vcode", "smscode", "verifycode", "captcha", "captchacode",
+        "vcode", "smscode", "verifycode", "authcode", "otp", "captcha", "captchacode",
+        "phone", "mobile", "telephone", "cellphone",
     )
 
     /** 键名是否属于凭据类字段。 */
@@ -43,11 +46,20 @@ object LogRedact {
         return norm in SENSITIVE_KEYS ||
             norm.endsWith("token") ||
             norm.endsWith("password") ||
-            norm.endsWith("secret")
+            norm.endsWith("secret") ||
+            norm.contains("secret") ||
+            norm.endsWith("cookie") ||
+            norm.endsWith("phone") ||
+            norm.endsWith("mobile")
     }
 
     /** 打码占位。 */
     const val MASK_VALUE: String = MASK
+
+    // cookie/cookies=a=1; b=2; c=3 整段 Cookie 串（防止分号处截断导致后续凭据明文泄露）
+    private val COOKIE_KV_RE = Regex(
+        "(?i)\\b(cookies?|set-cookie)(\\s*=\\s*)([^&\\s;,\"'\\]}]+(?:\\s*;\\s*[A-Za-z0-9_.-]+=[^&\\s;,\"'\\]}]*)*)"
+    )
 
     // key=value（查询串 / 表单）：值到 & 空格 分号 引号 方括号 花括号 为止
     private val KV_RE = Regex(
@@ -64,9 +76,9 @@ object LogRedact {
         "(\"([A-Za-z_][A-Za-z0-9_.-]*)\"\\s*:\\s*)(-?\\d{4,})"
     )
 
-    // 请求 / 响应头行：Cookie: ... / Set-Cookie: ... / Authorization: ...
+    // 请求 / 响应头行：Cookie: ... / Set-Cookie: ... / Authorization: ... / YJY-Auth: ...
     private val HEADER_RE = Regex(
-        "(?i)\\b((?:set-)?cookie|authorization|x-auth-token|x-token)[ \\t]*:[ \\t]*[^\\r\\n]+"
+        "(?i)\\b((?:set-)?cookie|authorization|x-auth-token|x-token|yjy-auth)[ \\t]*:[ \\t]*[^\\r\\n]+"
     )
 
     /**
@@ -78,6 +90,9 @@ object LogRedact {
         var out = HEADER_RE.replace(text) { m ->
             val name = m.value.substringBefore(':').trim()
             "$name: $MASK"
+        }
+        out = COOKIE_KV_RE.replace(out) { m ->
+            m.groupValues[1] + m.groupValues[2] + MASK
         }
         out = KV_RE.replace(out) { m ->
             if (isSensitive(m.groupValues[1])) {

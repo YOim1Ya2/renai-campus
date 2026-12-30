@@ -337,7 +337,7 @@ class _TjracLoginScreenState extends State<TjracLoginScreen> {
 
   Future<void> _prepareWebView() async {
     try {
-      await _channel.invokeMethod('clearCookies');
+      await _channel.invokeMethod('clearCookies', {'url': _portal});
     } catch (_) {
       // Continue to load the official page even if cleanup is unavailable.
     }

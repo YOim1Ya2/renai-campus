@@ -49,12 +49,12 @@ class CampusAssistPrefs private constructor(context: Context) {
 
     // ---- 全局开屏跳过 ----
 
-    /** 未写入过该键时默认开启；用户显式保存的 false 仍按关闭处理。 */
+    /** 未写入过该键时默认关闭，遵循无障碍授权页「需单独开启」的承诺。 */
     fun isAdSkipEnabled(): Boolean = synchronized(lock) {
-        prefs.getBoolean(KEY_AD_SKIP_ENABLED, true)
+        prefs.getBoolean(KEY_AD_SKIP_ENABLED, false)
     }
 
-    /** 未设置时默认开启；保存成功（包括成功关闭）返回 true。 */
+    /** 保存全局开屏跳过开关；保存成功返回 true。 */
     fun setAdSkipEnabled(enabled: Boolean): Boolean = synchronized(lock) {
         prefs.edit().putBoolean(KEY_AD_SKIP_ENABLED, enabled).commit()
     }

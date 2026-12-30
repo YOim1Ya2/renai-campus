@@ -35,11 +35,9 @@ object AppLog {
 
     fun e(tag: String, msg: String, err: Throwable? = null) = record("E", tag, msg, err)
 
-    @Synchronized
-    fun dump(): String = lines.joinToString("\n")
+    fun dump(): String = synchronized(lines) { lines.joinToString("\n") }
 
-    @Synchronized
-    fun clear() = lines.clear()
+    fun clear() = synchronized(lines) { lines.clear() }
 
     private fun record(level: String, tag: String, msg: String, err: Throwable?) {
         val ts = java.text.SimpleDateFormat("MM-dd HH:mm:ss.SSS", java.util.Locale.US)

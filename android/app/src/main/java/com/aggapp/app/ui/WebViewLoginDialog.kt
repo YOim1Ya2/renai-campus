@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.aggapp.core.model.Credential
 import com.aggapp.platform.api.AppLog
+import io.github.yoim1ya2.renaicampus.web.WebSessionCleaner
 import com.schedule.rachelding.ui.common.CdsSheetContainerColor
 import com.schedule.rachelding.ui.common.CdsSheetHandle
 import com.schedule.rachelding.ui.common.CdsSheetShape
@@ -196,11 +197,24 @@ fun WebViewLoginDialog(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var done by remember { mutableStateOf(false) }
+    var disposed by remember { mutableStateOf(false) }
     var wv by remember { mutableStateOf<WebView?>(null) }
     // 页面题目文字外置显示：部分题型题干在 WebView 里渲染不出来，定时提取 innerText 展示到原生 UI
     var pageText by remember { mutableStateOf("") }
     val scope = remember { CoroutineScope(SupervisorJob() + Dispatchers.Main) }
-    DisposableEffect(Unit) { onDispose { scope.cancel() } }
+    DisposableEffect(Unit) {
+        onDispose {
+            disposed = true
+            scope.cancel()
+            wv?.let { view ->
+                runCatching {
+                    view.stopLoading()
+                    view.destroy()
+                }
+            }
+            wv = null
+        }
+    }
 
     fun deliver(cred: Credential) {
         if (done) return
@@ -302,13 +316,9 @@ fun WebViewLoginDialog(
         AndroidView(
             modifier = Modifier.fillMaxWidth().height(if (desktopUa) 640.dp else 520.dp),
             factory = { ctx ->
+                val isDebug = (ctx.applicationInfo.flags and
+                    android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
                 val cookieManager = CookieManager.getInstance()
-                if (clearCookies) {
-                    // 清掉残留 cookie（如上次验证种下的失效 PDDAccessToken），否则弹窗打开即误判"已登录"秒退
-                    cookieManager.removeAllCookies(null)
-                    cookieManager.flush()
-                    AppLog.d("AggApp", "webview cookies cleared before load")
-                }
                 // Cookie 读取：登录页域 + 额外探测域（淘宝登录会把 cookie2/unb 种到 .taobao.com 主域）
                 fun readCookies(): Map<String, String> {
                     val out = LinkedHashMap<String, String>()
@@ -348,7 +358,9 @@ fun WebViewLoginDialog(
                         // PDD 挑战疑似视频/Canvas 渲染，允许自动播放避免画面空白
                         settings.mediaPlaybackRequiresUserGesture = false
                     }
-                    WebView.setWebContentsDebuggingEnabled(true) // CDP 远程调试抓页面网络请求
+                    if (isDebug) {
+                        WebView.setWebContentsDebuggingEnabled(true)
+                    }
 
                     webViewClient = object : android.webkit.WebViewClient() {
                         override fun shouldOverrideUrlLoading(
@@ -365,7 +377,7 @@ fun WebViewLoginDialog(
                         }
 
                         override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
-                            if (!diag) return // 普通登录页不注入拼多多验证页的网络探针
+                            if (!diag || !isDebug) return // 正式包不注入 fetch/XHR 响应拦截与 console 探针
                             // 先装网络探针，再序列化 console 对象参数（页面日志 [object Object] → JSON 文本）
                             view.evaluateJavascript(NET_HOOK, null)
                             view.evaluateJavascript(CONSOLE_SERIALIZE_HOOK, null)
@@ -378,12 +390,11 @@ fun WebViewLoginDialog(
                             )
                             checkSuccess(readCookies())?.let(::deliver)
                             if (!diag) return
-                            // 渲染探针：3s 后查 video/canvas/计算样式，判定白屏根因
-                            scope.launch {
-                                delay(3000)
-                                view.evaluateJavascript(STYLE_PROBE) {
-                                    // 探针（含白遮罩清理）跑完后再截一张图，对比修复效果
-                                    captureWebViewToFile(view, 90)
+                            if (isDebug) {
+                                // 渲染探针：仅在 Debug 包运行，排查白屏问题
+                                scope.launch {
+                                    delay(3000)
+                                    view.evaluateJavascript(STYLE_PROBE, null)
                                 }
                             }
                             // 核弹级显形：注入 <style> 强制 #main 子树全部可见可命中；
@@ -395,7 +406,7 @@ fun WebViewLoginDialog(
                                     delay(1500)
                                 }
                             }
-                            // 持续 dump 页面可见文本（30 次 × 2s），文本变化才记录，覆盖用户操作期间的状态变化
+                            // 定时提取页面题干用于原生外置展示（30 次 × 2s），仅内存更新 UI，不截屏、正式包不写题干日志
                             scope.launch {
                                 var lastText = ""
                                 for (i in 1..30) {
@@ -403,11 +414,10 @@ fun WebViewLoginDialog(
                                     view.evaluateJavascript(DOM_TEXT_DUMP) { text ->
                                         if (text != lastText) {
                                             lastText = text
-                                            AppLog.d("AggApp", "pdd page dom[$i]: $text")
+                                            if (isDebug) {
+                                                AppLog.d("AggApp", "pdd page dom[$i]: $text")
+                                            }
                                             pageText = text?.removeSurrounding("\"")?.take(400) ?: ""
-                                            // 文本变化时同步截一张 WebView 画面存相册「AggApp」，用于定位
-                                            // "DOM 有内容但视觉空白" 的问题（如视频/Canvas 挑战解码失败）
-                                            captureWebViewToFile(view, i)
                                         }
                                     }
                                 }
@@ -416,22 +426,46 @@ fun WebViewLoginDialog(
                     }
                     webChromeClient = object : android.webkit.WebChromeClient() {
                         override fun onConsoleMessage(consoleMessage: android.webkit.ConsoleMessage): Boolean {
-                            AppLog.d(
-                                "AggApp",
-                                "pdd console[${consoleMessage.messageLevel()}] ${consoleMessage.message()} " +
-                                    "@${consoleMessage.sourceId()}:${consoleMessage.lineNumber()}",
-                            )
+                            if (isDebug) {
+                                AppLog.d(
+                                    "AggApp",
+                                    "pdd console[${consoleMessage.messageLevel()}] ${consoleMessage.message()} " +
+                                        "@${consoleMessage.sourceId()}:${consoleMessage.lineNumber()}",
+                                )
+                            }
                             return true
                         }
 
                         override fun onReceivedTitle(view: WebView, title: String?) {
-                            AppLog.d("AggApp", "pdd verify page title: $title")
+                            if (isDebug) {
+                                AppLog.d("AggApp", "pdd verify page title: $title")
+                            }
                         }
                     }
                     // 2026-10-21 白屏攻坚：DOM 完整/布局正常但渲染层全白（view.draw 白、elementFromPoint 落空），
                     // 疑似该设备 WebView 硬件合成器在 Dialog 内渲染失效——强制软件渲染排除合成器因素
                     setLayerType(android.view.View.LAYER_TYPE_SOFTWARE, null)
-                    loadUrl(loginUrl)
+                }
+                if (clearCookies) {
+                    // 仅清理当前登录/验证页关联域名的 Cookie，避免误清教务/水码登录态，并在清理完成后再加载 URL
+                    val targets = buildList {
+                        add(loginUrl)
+                        addAll(cookieProbeUrls)
+                    }
+                    WebSessionCleaner.clearCookiesForUrls(
+                        cookieManager = cookieManager,
+                        urls = targets,
+                        includeParentDomain = true,
+                    ) {
+                        AppLog.d("AggApp", "webview domain cookies cleared before load")
+                        webView.post {
+                            if (!disposed) {
+                                webView.loadUrl(loginUrl)
+                            }
+                        }
+                    }
+                } else {
+                    webView.loadUrl(loginUrl)
                 }
                 // 聚焦修复：Dialog 内 WebView 可能不持有焦点，页面 SDK 依赖 window focus/blur 事件控制显隐
                 webView.requestFocus()
@@ -457,31 +491,5 @@ fun WebViewLoginDialog(
             },
             update = { wv = it },
         )
-    }
-}
-
-/** 把 WebView 当前画面存入相册「AggApp」目录，日志里输出文件名，供用户查看/回传定位渲染问题 */
-private fun captureWebViewToFile(view: android.webkit.WebView, seq: Int) {
-    runCatching {
-        val w = view.width.coerceAtLeast(1)
-        val h = view.height.coerceAtLeast(1)
-        val bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
-        view.draw(android.graphics.Canvas(bmp))
-        val name = "pdd_verify_$seq.png"
-        val values = android.content.ContentValues().apply {
-            put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, name)
-            put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png")
-            put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/AggApp")
-        }
-        val uri = view.context.contentResolver.insert(
-            android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values,
-        ) ?: return
-        view.context.contentResolver.openOutputStream(uri)?.use { os ->
-            bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, os)
-        }
-        bmp.recycle()
-        AppLog.d("AggApp", "pdd webview snapshot saved: Pictures/AggApp/$name")
-    }.onFailure {
-        AppLog.e("AggApp", "pdd webview snapshot failed", it)
     }
 }
