@@ -78,11 +78,13 @@ class ResolvedClassroomPeriod {
     required this.sections,
     required this.periodLabel,
     required this.jcdMask,
+    this.afterLastSlot = false,
   });
 
   final List<int> sections;
   final String periodLabel;
   final int jcdMask;
+  final bool afterLastSlot;
 }
 
 int zcdMaskForWeek(int week) {
@@ -107,12 +109,19 @@ int? _parseTimeMinutes(String hhmm) {
   return h * 60 + m;
 }
 
-ClassroomPeriod _bucketForSection(int section) {
-  if (section <= 2) return ClassroomPeriod.p12;
-  if (section <= 4) return ClassroomPeriod.p34;
-  if (section <= 6) return ClassroomPeriod.p56;
-  if (section <= 8) return ClassroomPeriod.p78;
-  return ClassroomPeriod.evening;
+List<int> _remainingBlockSectionsFor(int section) {
+  final clamped = section.clamp(1, 12);
+  // 2-section blocks: 1-2, 3-4, 5-6, 7-8, 9-10, 11-12.
+  // Query from the current section through the end of its 2-section block so
+  // rooms that just finished class in the previous section are not hidden.
+  final blockEnd = clamped.isOdd ? clamped + 1 : clamped;
+  return [for (var s = clamped; s <= blockEnd && s <= 12; s++) s];
+}
+
+String _labelForSections(List<int> sections) {
+  if (sections.isEmpty) return '1-2节';
+  if (sections.length == 1) return '第${sections.first}节';
+  return '${sections.first}-${sections.last}节';
 }
 
 ResolvedClassroomPeriod resolveClassroomPeriod(
@@ -134,8 +143,6 @@ ResolvedClassroomPeriod resolveClassroomPeriod(
     ..removeWhere((s) => s.sections.isEmpty)
     ..sort((a, b) => a.sections.first.compareTo(b.sections.first));
 
-  ClassroomPeriod resolved = ClassroomPeriod.evening;
-  var found = false;
   for (final slot in ordered) {
     final parts = slot.timeRange.split('-');
     if (parts.length != 2) continue;
@@ -143,19 +150,22 @@ ResolvedClassroomPeriod resolveClassroomPeriod(
     final end = _parseTimeMinutes(parts[1]);
     if (start == null || end == null) continue;
     if (nowMinutes < end) {
-      resolved = _bucketForSection(slot.sections.first);
-      found = true;
-      break;
+      final sections = _remainingBlockSectionsFor(slot.sections.first);
+      return ResolvedClassroomPeriod(
+        sections: sections,
+        periodLabel: _labelForSections(sections),
+        jcdMask: jcdMaskForSections(sections),
+      );
     }
   }
-  if (!found) {
-    resolved = ClassroomPeriod.evening;
-  }
-  final label = resolved == ClassroomPeriod.evening ? '9-12节' : resolved.label;
+
+  // Past the end of the last class of the day: fall back to 1-2节 with flag.
+  const fallbackSections = <int>[1, 2];
   return ResolvedClassroomPeriod(
-    sections: resolved.sections,
-    periodLabel: label,
-    jcdMask: jcdMaskForSections(resolved.sections),
+    sections: fallbackSections,
+    periodLabel: '1-2节',
+    jcdMask: jcdMaskForSections(fallbackSections),
+    afterLastSlot: true,
   );
 }
 

@@ -129,4 +129,76 @@ void main() {
       throwsA(isA<AcademicNoticeException>()),
     );
   });
+
+  test('preserves tables, lists, headings, nested divs, safe entities, and scoped attachments', () {
+    const html = '''
+    <header><a href="/nav/guide.pdf">导航无关附件</a></header>
+    <form name="_newscontent_fromname">
+      <div class="conth1">期末调课与考试安排</div>
+      <div id="vsb_content"><div class="v_news_content">
+        <h2>一、调课说明</h2>
+        <div><p>请各位同学注意以下调整（合法实体&#65;与越界实体&#99999999;、&#xD800;）。</p></div>
+        <table>
+          <tr><th>课程</th><th>时间</th><th>地点</th></tr>
+          <tr><td>高等数学</td><td>第16周周一</td><td>一教101</td></tr>
+        </table>
+        <ul>
+          <li>携带学生证</li>
+          <li>提前15分钟入场</li>
+        </ul>
+        <ol>
+          <li>确认考场</li>
+          <li>按座就座</li>
+        </ol>
+        <p>教务处</p>
+      </div></div>
+      <ul>
+        <li><a href="/system/_content/download.jsp?urltype=news.DownloadAttachUrl&id=1">考试安排表.xlsx</a></li>
+        <li><a href="javascript:download('bad.pdf')">恶意脚本附件.pdf</a></li>
+      </ul>
+    </form>
+    ''';
+    const summary = AcademicNoticeSummary(
+      id: '1021-9001',
+      title: '期末调课与考试安排',
+      department: '教务处',
+      date: '2026-12-30',
+      detailUrl: 'https://www.tjrac.edu.cn/jwc/info/1021/9001.htm',
+    );
+    final detail = AcademicNoticeApi.parseDetailHtml(html, summary: summary);
+    final texts = detail.blocks
+        .whereType<AcademicNoticeTextBlock>()
+        .map((b) => b.text)
+        .toList();
+
+    expect(texts, contains('一、调课说明'));
+    expect(
+      texts.any((t) => t.contains('合法实体A') && t.contains('&#99999999;')),
+      isTrue,
+    );
+    expect(
+      texts.any(
+        (t) =>
+            t.contains('课程 | 时间 | 地点') &&
+            t.contains('高等数学 | 第16周周一 | 一教101'),
+      ),
+      isTrue,
+    );
+    expect(
+      texts.any((t) => t.contains('• 携带学生证') && t.contains('• 提前15分钟入场')),
+      isTrue,
+    );
+    expect(
+      texts.any((t) => t.contains('1. 确认考场') && t.contains('2. 按座就座')),
+      isTrue,
+    );
+    expect(texts, contains('教务处'));
+
+    expect(detail.attachments, hasLength(1));
+    expect(detail.attachments.single.name, '考试安排表.xlsx');
+    expect(
+      detail.attachments.single.url,
+      startsWith('https://www.tjrac.edu.cn/'),
+    );
+  });
 }

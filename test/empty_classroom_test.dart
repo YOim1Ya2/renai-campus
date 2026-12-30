@@ -1,14 +1,20 @@
 import 'dart:convert';
 
+import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:renai_campus/core/app_state.dart';
 import 'package:renai_campus/core/semester.dart';
 import 'package:renai_campus/core/slots.dart';
+import 'package:renai_campus/core/widgets/widget_data.dart';
 import 'package:renai_campus/data/cookie_session.dart';
 import 'package:renai_campus/data/empty_classroom_api.dart';
 import 'package:renai_campus/data/empty_classroom_models.dart';
 import 'package:renai_campus/data/tjrac_api.dart';
+import 'package:renai_campus/features/campus/empty_classroom_screen.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   group('bitmasks and period resolution', () {
@@ -40,6 +46,15 @@ void main() {
       expect(morning.periodLabel, '1-2节');
       expect(morning.jcdMask, 3);
 
+      final secondSlot = resolveClassroomPeriod(
+        ClassroomPeriod.now,
+        slots: defaultTimetableSlots,
+        at: DateTime(2026, 12, 29, 9, 10),
+      );
+      expect(secondSlot.periodLabel, '第2节');
+      expect(secondSlot.jcdMask, 2);
+      expect(secondSlot.afterLastSlot, isFalse);
+
       final afternoon = resolveClassroomPeriod(
         ClassroomPeriod.now,
         slots: defaultTimetableSlots,
@@ -53,8 +68,17 @@ void main() {
         slots: defaultTimetableSlots,
         at: DateTime(2026, 12, 29, 19, 10),
       );
-      expect(evening.periodLabel, '9-12节');
-      expect(evening.jcdMask, 3840);
+      expect(evening.periodLabel, '9-10节');
+      expect(evening.jcdMask, 768);
+      expect(evening.afterLastSlot, isFalse);
+
+      final lateNight = resolveClassroomPeriod(
+        ClassroomPeriod.now,
+        slots: defaultTimetableSlots,
+        at: DateTime(2026, 12, 29, 22, 30),
+      );
+      expect(lateNight.periodLabel, '1-2节');
+      expect(lateNight.afterLastSlot, isTrue);
     });
   });
 
@@ -185,5 +209,96 @@ void main() {
         throwsA(isA<ScheduleSessionExpiredException>()),
       );
     });
+
+    testWidgets(
+      'live EmptyClassroomScreen filters buildings locally, switches tomorrow to 1-2节, and displays seats & top errors',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({});
+        FlutterSecureStorage.setMockInitialValues({
+          AppState.cookieKey: 'JSESSIONID=test; route=r',
+        });
+        final prefs = await SharedPreferences.getInstance();
+        var requestCount = 0;
+        var failNext = false;
+
+        final state = AppState(
+          prefs,
+          secure: const FlutterSecureStorage(),
+          clock: () => DateTime(2026, 12, 29, 10, 10),
+          widgets: const WidgetPublisher(enabled: false),
+          apiFactory: () => TjracApi(
+            session: CookieSession(
+              client: MockClient((request) async {
+                requestCount++;
+                if (failNext) {
+                  return http.Response('error', 502);
+                }
+                return http.Response(
+                  jsonEncode({
+                    'items': [
+                      {
+                        'cd_id': '01101',
+                        'cdbh': '#01101',
+                        'cdmc': '1教学楼101',
+                        'jxlmc': '第一教学楼',
+                        'lh': '0001',
+                        'lch': '1',
+                        'zws': '111',
+                        'cdlbmc': '多媒体教室',
+                      },
+                      {
+                        'cd_id': '06408',
+                        'cdbh': '#06408',
+                        'cdmc': '6教学楼408',
+                        'jxlmc': '第六教学楼',
+                        'lh': '0006',
+                        'lch': '4',
+                        'zws': '96',
+                        'cdlbmc': '语音室',
+                      },
+                    ],
+                    'totalCount': 2,
+                  }),
+                  200,
+                  headers: {'content-type': 'application/json; charset=UTF-8'},
+                );
+              }),
+            ),
+          ),
+        );
+        await state.load();
+
+        await tester.pumpWidget(
+          MaterialApp(home: EmptyClassroomScreen(state: state)),
+        );
+        await tester.pumpAndSettle();
+
+        expect(requestCount, 1);
+        expect(find.text('101'), findsOneWidget);
+        expect(find.text('111座'), findsOneWidget);
+        expect(find.text('408'), findsOneWidget);
+
+        // Switching building filters locally with 0 additional network requests.
+        await tester.tap(find.byKey(const ValueKey('empty-room-building-6教')));
+        await tester.pumpAndSettle();
+        expect(requestCount, 1);
+        expect(find.text('101'), findsNothing);
+        expect(find.text('408'), findsOneWidget);
+
+        // Switching to 明天 hides "现在空闲" and defaults to 1-2节.
+        failNext = true;
+        await tester.tap(find.byKey(const ValueKey('empty-room-day-1')));
+        await tester.pumpAndSettle();
+        expect(requestCount, 2);
+        expect(
+          find.byKey(const ValueKey('empty-room-period-现在空闲')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('empty-room-top-error')),
+          findsOneWidget,
+        );
+      },
+    );
   });
 }

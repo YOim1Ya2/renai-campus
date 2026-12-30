@@ -26,10 +26,14 @@ Future<bool> openCampusExternalUrl(
 }) async {
   var opened = false;
   try {
-    final uri = Uri.parse(rawUrl);
-    final fn =
-        launcher ?? debugCampusUrlLauncherOverride ?? defaultLaunchCampusUrl;
-    opened = await fn(uri);
+    final uri = Uri.tryParse(rawUrl.trim());
+    if (uri != null &&
+        (uri.scheme == 'https' || uri.scheme == 'http') &&
+        uri.host.isNotEmpty) {
+      final fn =
+          launcher ?? debugCampusUrlLauncherOverride ?? defaultLaunchCampusUrl;
+      opened = await fn(uri);
+    }
   } catch (_) {
     opened = false;
   }

@@ -211,20 +211,10 @@ class AcademicNoticeApi {
 
     final bodyHtml = _extractBodyContainer(cleaned);
     final blocks = <AcademicNoticeBlock>[];
-    final paragraphPattern = RegExp(
-      r'<(?:p|div)\b[^>]*>([\s\S]*?)</(?:p|div)>',
-      caseSensitive: false,
-    );
-    final matches = paragraphPattern.allMatches(bodyHtml).toList();
-    if (matches.isEmpty) {
-      _appendInlineBlocks(bodyHtml, baseUri, blocks);
-    } else {
-      for (final match in matches) {
-        _appendInlineBlocks(match.group(1) ?? '', baseUri, blocks);
-      }
-    }
+    _parseBodyBlocks(bodyHtml, baseUri, blocks);
 
-    final attachments = _extractAttachments(cleaned, baseUri);
+    final attachmentScope = _extractAttachmentScope(cleaned, bodyHtml);
+    final attachments = _extractAttachments(attachmentScope, baseUri);
     final updatedSummary = AcademicNoticeSummary(
       id: summary.id,
       title: title.isNotEmpty ? title : summary.title,
@@ -238,6 +228,276 @@ class AcademicNoticeApi {
       blocks: List.unmodifiable(blocks),
       attachments: List.unmodifiable(attachments),
     );
+  }
+
+  static String _extractAttachmentScope(String html, String bodyHtml) {
+    final formOpen = RegExp(
+      r'<form\b[^>]*name=["\x27]_newscontent_fromname["\x27][^>]*>',
+      caseSensitive: false,
+    ).firstMatch(html);
+    if (formOpen != null) {
+      final formClose = RegExp(
+        r'</form\s*>',
+        caseSensitive: false,
+      ).firstMatch(html.substring(formOpen.end));
+      if (formClose != null) {
+        return html.substring(formOpen.end, formOpen.end + formClose.start);
+      }
+      return html.substring(formOpen.end);
+    }
+    return bodyHtml.isNotEmpty ? bodyHtml : html;
+  }
+
+  static const _blockTags = <String>{
+    'p',
+    'div',
+    'h1',
+    'h2',
+    'h3',
+    'h4',
+    'h5',
+    'h6',
+    'blockquote',
+    'pre',
+    'section',
+    'article',
+    'header',
+    'footer',
+    'aside',
+    'figure',
+    'figcaption',
+    'hr',
+  };
+
+  /// Tag-aware streaming parser that preserves nested containers, headings,
+  /// tables, ordered/unordered lists, and inline images in document order.
+  static void _parseBodyBlocks(
+    String html,
+    Uri baseUri,
+    List<AcademicNoticeBlock> target,
+  ) {
+    final tagPattern = RegExp(r'<(/?)([a-zA-Z][a-zA-Z0-9]*)\b([^>]*)>');
+    final textBuffer = StringBuffer();
+    var cursor = 0;
+
+    void flushTextBuffer() {
+      if (textBuffer.isEmpty) return;
+      final raw = textBuffer.toString();
+      textBuffer.clear();
+      final lines = _decodeEntities(raw)
+          .split('\n')
+          .map((line) => line.replaceAll(RegExp(r'[\t\r\u00a0 ]+'), ' ').trim())
+          .where((line) => line.isNotEmpty)
+          .toList();
+      final text = lines.join('\n').trim();
+      if (text.isNotEmpty) {
+        target.add(AcademicNoticeTextBlock(text));
+      }
+    }
+
+    int findBalancedEnd(String tagName, int fromIndex) {
+      final pair = RegExp(
+        '<(/?)$tagName\\b[^>]*>',
+        caseSensitive: false,
+      );
+      var depth = 1;
+      for (final m in pair.allMatches(html, fromIndex)) {
+        final isClosing = m.group(1) == '/';
+        final selfClosing = m.group(0)!.endsWith('/>');
+        if (isClosing) {
+          depth--;
+          if (depth == 0) return m.end;
+        } else if (!selfClosing) {
+          depth++;
+        }
+      }
+      return html.length;
+    }
+
+    while (cursor < html.length) {
+      final match = tagPattern.matchAsPrefix(html, cursor) ??
+          tagPattern.firstMatch(html.substring(cursor));
+      if (match == null) {
+        textBuffer.write(html.substring(cursor));
+        break;
+      }
+      final matchStart = match.input == html ? match.start : cursor + match.start;
+      final matchEnd = match.input == html ? match.end : cursor + match.end;
+      if (matchStart > cursor) {
+        textBuffer.write(html.substring(cursor, matchStart));
+      }
+
+      final isClosing = match.group(1) == '/';
+      final tag = match.group(2)!.toLowerCase();
+      final attrs = match.group(3) ?? '';
+
+      if (!isClosing && tag == 'br') {
+        textBuffer.write('\n');
+        cursor = matchEnd;
+        continue;
+      }
+
+      if (!isClosing && tag == 'img') {
+        flushTextBuffer();
+        _tryAddImage(attrs, baseUri, target);
+        cursor = matchEnd;
+        continue;
+      }
+
+      if (!isClosing && tag == 'table') {
+        flushTextBuffer();
+        final tableEnd = findBalancedEnd('table', matchEnd);
+        final innerEnd = tableEnd > matchEnd
+            ? _stripTrailingCloseTag(html, matchEnd, tableEnd, 'table')
+            : matchEnd;
+        _parseTableBlock(html.substring(matchEnd, innerEnd), baseUri, target);
+        cursor = tableEnd;
+        continue;
+      }
+
+      if (!isClosing && (tag == 'ul' || tag == 'ol')) {
+        flushTextBuffer();
+        final listEnd = findBalancedEnd(tag, matchEnd);
+        final innerEnd = listEnd > matchEnd
+            ? _stripTrailingCloseTag(html, matchEnd, listEnd, tag)
+            : matchEnd;
+        _parseListBlock(
+          html.substring(matchEnd, innerEnd),
+          ordered: tag == 'ol',
+          baseUri: baseUri,
+          target: target,
+        );
+        cursor = listEnd;
+        continue;
+      }
+
+      if (_blockTags.contains(tag)) {
+        flushTextBuffer();
+      }
+      cursor = matchEnd;
+    }
+
+    flushTextBuffer();
+  }
+
+  static int _stripTrailingCloseTag(
+    String html,
+    int start,
+    int end,
+    String tagName,
+  ) {
+    final slice = html.substring(start, end);
+    final closeIdx = slice.toLowerCase().lastIndexOf('</$tagName');
+    return closeIdx < 0 ? end : start + closeIdx;
+  }
+
+  static void _tryAddImage(
+    String attrs,
+    Uri baseUri,
+    List<AcademicNoticeBlock> target,
+  ) {
+    final src = _extractAttr(attrs, 'src') ?? _extractAttr(attrs, 'orisrc');
+    if (src == null || src.trim().isEmpty) return;
+    final resolved = baseUri.resolve(_decodeEntities(src.trim()));
+    if (resolved.scheme == 'https' || resolved.scheme == 'http') {
+      target.add(
+        AcademicNoticeImageBlock(
+          url: resolved.toString(),
+          alt: _decodeEntities(_extractAttr(attrs, 'alt') ?? '').trim(),
+        ),
+      );
+    }
+  }
+
+  static void _parseTableBlock(
+    String tableHtml,
+    Uri baseUri,
+    List<AcademicNoticeBlock> target,
+  ) {
+    final rows = <String>[];
+    final rowPattern = RegExp(r'<tr\b[^>]*>([\s\S]*?)</tr>', caseSensitive: false);
+    final cellPattern = RegExp(
+      r'<t[hd]\b[^>]*>([\s\S]*?)</t[hd]>',
+      caseSensitive: false,
+    );
+    final imgPattern = RegExp(r'<img\b([^>]*)>', caseSensitive: false);
+
+    final rowMatches = rowPattern.allMatches(tableHtml).toList();
+    if (rowMatches.isEmpty) {
+      _appendInlineBlocks(tableHtml, baseUri, target);
+      return;
+    }
+
+    for (final rowMatch in rowMatches) {
+      final rowInner = rowMatch.group(1) ?? '';
+      final cells = <String>[];
+      for (final cellMatch in cellPattern.allMatches(rowInner)) {
+        final cellHtml = cellMatch.group(1) ?? '';
+        for (final img in imgPattern.allMatches(cellHtml)) {
+          _tryAddImage(img.group(1) ?? '', baseUri, target);
+        }
+        final cellText = _cleanInline(
+          _stripTags(
+            cellHtml.replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), ' '),
+          ),
+        );
+        if (cellText.isNotEmpty) {
+          cells.add(cellText);
+        }
+      }
+      if (cells.isNotEmpty) {
+        rows.add(cells.join(' | '));
+      }
+    }
+
+    if (rows.isNotEmpty) {
+      target.add(AcademicNoticeTextBlock(rows.join('\n')));
+    }
+  }
+
+  static void _parseListBlock(
+    String listHtml, {
+    required bool ordered,
+    required Uri baseUri,
+    required List<AcademicNoticeBlock> target,
+  }) {
+    final liPattern = RegExp(r'<li\b[^>]*>([\s\S]*?)</li>', caseSensitive: false);
+    final imgPattern = RegExp(r'<img\b([^>]*)>', caseSensitive: false);
+    final lines = <String>[];
+    var index = 0;
+
+    final matches = liPattern.allMatches(listHtml).toList();
+    if (matches.isEmpty) {
+      _appendInlineBlocks(listHtml, baseUri, target);
+      return;
+    }
+
+    for (final match in matches) {
+      final itemHtml = match.group(1) ?? '';
+      final text = _cleanInline(
+        _stripTags(
+          itemHtml.replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), ' '),
+        ),
+      );
+      if (text.isNotEmpty) {
+        index++;
+        final prefix = ordered ? '$index. ' : '• ';
+        lines.add('$prefix$text');
+      }
+      final images = imgPattern.allMatches(itemHtml).toList();
+      if (images.isNotEmpty) {
+        if (lines.isNotEmpty) {
+          target.add(AcademicNoticeTextBlock(lines.join('\n')));
+          lines.clear();
+        }
+        for (final img in images) {
+          _tryAddImage(img.group(1) ?? '', baseUri, target);
+        }
+      }
+    }
+    if (lines.isNotEmpty) {
+      target.add(AcademicNoticeTextBlock(lines.join('\n')));
+    }
   }
 
   static String _extractBodyContainer(String html) {
@@ -333,7 +593,11 @@ class AcademicNoticeApi {
           lower.contains('downloadattachurl') ||
           RegExp(r'\.(pdf|docx?|xlsx?|pptx?|zip|rar)(\?|$)').hasMatch(lower);
       if (!isFile) continue;
-      final resolved = baseUri.resolve(href).toString();
+      final resolvedUri = baseUri.resolve(href);
+      if (resolvedUri.scheme != 'https' && resolvedUri.scheme != 'http') {
+        continue;
+      }
+      final resolved = resolvedUri.toString();
       if (!seen.add(resolved)) continue;
       final name = _cleanInline(_stripTags(match.group(3) ?? ''));
       result.add(
@@ -384,12 +648,18 @@ class AcademicNoticeApi {
         .replaceAll('&ndash;', '–');
     out = out.replaceAllMapped(RegExp(r'&#x([0-9a-fA-F]+);'), (m) {
       final code = int.tryParse(m.group(1)!, radix: 16);
-      return code == null ? m.group(0)! : String.fromCharCode(code);
+      return _isValidUnicodeScalar(code) ? String.fromCharCode(code!) : m.group(0)!;
     });
     out = out.replaceAllMapped(RegExp(r'&#(\d+);'), (m) {
       final code = int.tryParse(m.group(1)!);
-      return code == null ? m.group(0)! : String.fromCharCode(code);
+      return _isValidUnicodeScalar(code) ? String.fromCharCode(code!) : m.group(0)!;
     });
     return out;
   }
+
+  static bool _isValidUnicodeScalar(int? code) =>
+      code != null &&
+      code >= 0 &&
+      code <= 0x10FFFF &&
+      (code < 0xD800 || code > 0xDFFF);
 }

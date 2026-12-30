@@ -130,9 +130,9 @@ class _CampusMapScreenState extends State<CampusMapScreen>
     _zoomAnimation = Matrix4Tween(
       begin: Matrix4.copy(_transformController.value),
       end: target,
-    ).animate(
-      CurvedAnimation(parent: _zoomController, curve: Curves.easeOutCubic),
-    );
+    )
+        .chain(CurveTween(curve: Curves.easeOutCubic))
+        .animate(_zoomController);
     _zoomController.forward(from: 0);
   }
 
@@ -727,6 +727,7 @@ class _CampusSchematicMapPainter extends CustomPainter {
       canvas,
       Offset(center.dx - painter.width / 2, center.dy - painter.height / 2),
     );
+    painter.dispose();
   }
 
   @override

@@ -81,9 +81,9 @@ class _SchoolCalendarScreenState extends State<SchoolCalendarScreen>
     _zoomAnimation = Matrix4Tween(
       begin: Matrix4.copy(_transformController.value),
       end: target,
-    ).animate(
-      CurvedAnimation(parent: _zoomController, curve: Curves.easeOutCubic),
-    );
+    )
+        .chain(CurveTween(curve: Curves.easeOutCubic))
+        .animate(_zoomController);
     _zoomController.forward(from: 0);
   }
 

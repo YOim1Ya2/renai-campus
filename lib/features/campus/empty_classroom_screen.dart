@@ -39,6 +39,7 @@ class _PreviewClassroom {
 
 const _buildings = <String>['全部', '1教', '2教', '3教', '4教', '5教', '6教'];
 const _periods = ClassroomPeriod.filterLabels;
+const _tomorrowPeriods = <String>['1-2节', '3-4节', '5-6节', '7-8节', '晚间'];
 const _weekdayLabels = <String>['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
 
 const _previewClassrooms = <_PreviewClassroom>[
@@ -238,14 +239,24 @@ class _EmptyClassroomScreenState extends State<EmptyClassroomScreen> {
   int _dayOffset = 0; // 0 = 今天, 1 = 明天
   String _selectedBuilding = '全部';
   String _selectedPeriod = '现在空闲';
+  int? _manualWeek; // Manual override when user picks a week or outside term
 
   int _requestSeq = 0;
   bool _loading = false;
   bool _needsLogin = false;
   String? _error;
+  String? _infoNotice;
   EmptyClassroomResult? _liveResult;
 
   bool get _isLive => widget.state != null;
+
+  List<String> get _availablePeriods =>
+      _dayOffset == 0 ? _periods : _tomorrowPeriods;
+
+  int _maxSelectableWeek(AppState state) {
+    final maxW = state.schedule?.maxWeek ?? 20;
+    return maxW < 20 ? 20 : maxW.clamp(20, 30);
+  }
 
   @override
   void initState() {
@@ -266,6 +277,7 @@ class _EmptyClassroomScreenState extends State<EmptyClassroomScreen> {
           _loading = false;
           _needsLogin = true;
           _error = null;
+          _infoNotice = null;
           _liveResult = null;
         });
       }
@@ -273,26 +285,66 @@ class _EmptyClassroomScreenState extends State<EmptyClassroomScreen> {
     }
 
     final now = state.now();
-    final targetDate = DateTime(now.year, now.month, now.day + _dayOffset);
-    final week = state.weekFor(targetDate);
-    final weekday = targetDate.weekday;
-    final term = state.selectedSemester ?? state.defaultSemester;
-    final building = ClassroomBuilding.fromLabel(_selectedBuilding);
-    final resolved = resolveClassroomPeriod(
-      ClassroomPeriod.fromLabel(_selectedPeriod),
+    var effectiveDayOffset = _dayOffset;
+    var effectivePeriodLabel = _selectedPeriod;
+    String? notice;
+
+    if (effectiveDayOffset == 1 && effectivePeriodLabel == '现在空闲') {
+      effectivePeriodLabel = '1-2节';
+      _selectedPeriod = '1-2节';
+    }
+
+    var resolved = resolveClassroomPeriod(
+      ClassroomPeriod.fromLabel(effectivePeriodLabel),
       slots: state.slots,
       at: now,
     );
+    if (effectiveDayOffset == 0 &&
+        effectivePeriodLabel == '现在空闲' &&
+        resolved.afterLastSlot) {
+      effectiveDayOffset = 1;
+      effectivePeriodLabel = '1-2节';
+      _dayOffset = 1;
+      _selectedPeriod = '1-2节';
+      resolved = resolveClassroomPeriod(
+        ClassroomPeriod.p12,
+        slots: state.slots,
+        at: now,
+      );
+      notice = '今日课程已结束，已为你切换至明日 1-2 节';
+    }
+
+    final targetDate = DateTime(
+      now.year,
+      now.month,
+      now.day + effectiveDayOffset,
+    );
+    final rawWeek = state.weekFor(targetDate);
+    final maxWeek = _maxSelectableWeek(state);
+    final int week;
+    if (_manualWeek != null) {
+      week = _manualWeek!.clamp(1, maxWeek);
+    } else if (rawWeek < 1 || rawWeek > 30) {
+      week = 1;
+      notice ??= '当前非教学周，已默认查询第 1 周，可点击周次切换';
+    } else {
+      week = rawWeek;
+    }
+    final weekday = targetDate.weekday;
+    final term = state.selectedSemester ?? state.defaultSemester;
 
     if (mounted) {
       setState(() {
         _loading = true;
         _needsLogin = false;
         _error = null;
+        _infoNotice = notice;
       });
     }
 
     try {
+      // Query all teaching buildings (buildingCode: '') once per (week, day,
+      // period) so switching buildings filters locally without redundant calls.
       final items = await state.runPortalQuery((api) {
         final roomApi =
             widget.apiBuilder?.call(api.session) ??
@@ -303,7 +355,7 @@ class _EmptyClassroomScreenState extends State<EmptyClassroomScreen> {
             week: week,
             weekday: weekday,
             sections: resolved.sections,
-            buildingCode: building.code,
+            buildingCode: '',
           ),
         );
       });
@@ -312,6 +364,7 @@ class _EmptyClassroomScreenState extends State<EmptyClassroomScreen> {
         _loading = false;
         _needsLogin = false;
         _error = null;
+        _infoNotice = notice;
         _liveResult = EmptyClassroomResult(
           items: items,
           week: week,
@@ -352,19 +405,85 @@ class _EmptyClassroomScreenState extends State<EmptyClassroomScreen> {
     }
   }
 
+  Future<void> _pickWeek() async {
+    final state = widget.state;
+    if (state == null) return;
+    final maxWeek = _maxSelectableWeek(state);
+    final now = state.now();
+    final targetDate = DateTime(now.year, now.month, now.day + _dayOffset);
+    final autoWeek = state.weekFor(targetDate);
+    final currentWeek = (_manualWeek ?? autoWeek).clamp(1, maxWeek);
+
+    final picked = await showModalBottomSheet<int>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) {
+        final colors = Theme.of(sheetContext).colorScheme;
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  '选择查询周次',
+                  style: Theme.of(sheetContext).textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (var w = 1; w <= maxWeek; w++)
+                      ChoiceChip(
+                        key: ValueKey('empty-room-week-$w'),
+                        label: Text('第$w周'),
+                        selected: w == currentWeek,
+                        selectedColor: colors.primaryContainer,
+                        onSelected: (_) => Navigator.pop(sheetContext, w),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+    if (!mounted || picked == null) return;
+    setState(() => _manualWeek = picked);
+    await _loadLive();
+  }
+
   void _onFilterChanged({int? dayOffset, String? building, String? period}) {
+    final onlyBuildingChanged =
+        dayOffset == null && period == null && building != null;
     setState(() {
-      if (dayOffset != null) _dayOffset = dayOffset;
+      if (dayOffset != null) {
+        _dayOffset = dayOffset;
+        if (_dayOffset == 1 && _selectedPeriod == '现在空闲') {
+          _selectedPeriod = '1-2节';
+        }
+      }
       if (building != null) _selectedBuilding = building;
       if (period != null) _selectedPeriod = period;
     });
     if (_isLive) {
+      // If we already have the full-campus live result for this (week, day,
+      // period), switching teaching building filters locally without a network
+      // round-trip.
+      if (onlyBuildingChanged && _liveResult != null && _error == null) {
+        return;
+      }
       _loadLive();
     }
   }
 
-  Map<String, Map<int, List<String>>> _filteredPreviewGroups() {
-    final grouped = <String, Map<int, List<String>>>{};
+  Map<String, Map<int, List<EmptyClassroomItem>>> _filteredPreviewGroups() {
+    final grouped = <String, Map<int, List<EmptyClassroomItem>>>{};
     for (final room in _previewClassrooms) {
       if (_selectedBuilding != '全部' && room.building != _selectedBuilding) {
         continue;
@@ -372,27 +491,68 @@ class _EmptyClassroomScreenState extends State<EmptyClassroomScreen> {
       if (!room.isFree(dayOffset: _dayOffset, period: _selectedPeriod)) {
         continue;
       }
+      final b = ClassroomBuilding.fromLabel(room.building);
       grouped
-          .putIfAbsent(room.building, () => <int, List<String>>{})
-          .putIfAbsent(room.floor, () => <String>[])
-          .add(room.roomNumber);
+          .putIfAbsent(room.building, () => <int, List<EmptyClassroomItem>>{})
+          .putIfAbsent(room.floor, () => <EmptyClassroomItem>[])
+          .add(
+            EmptyClassroomItem(
+              id: '${b.code}-${room.roomNumber}',
+              code: room.roomNumber,
+              rawName: '${room.building}${room.roomNumber}',
+              buildingCode: b.code,
+              buildingLabel: room.building,
+              floor: room.floor,
+              roomNumber: room.roomNumber,
+            ),
+          );
     }
     return grouped;
   }
 
-  Map<String, Map<int, List<String>>> _filteredLiveGroups() {
+  Map<String, Map<int, List<EmptyClassroomItem>>> _filteredLiveGroups() {
     final result = _liveResult;
     if (result == null) return const {};
     final grouped = result.groupByBuildingAndFloor();
-    return {
-      for (final entry in grouped.entries)
-        entry.key: {
-          for (final floorEntry in entry.value.entries)
-            floorEntry.key: floorEntry.value
-                .map((room) => room.roomNumber)
-                .toList(growable: false),
-        },
-    };
+    if (_selectedBuilding == '全部') return grouped;
+    final selected = grouped[_selectedBuilding];
+    if (selected == null) return const {};
+    return {_selectedBuilding: selected};
+  }
+
+  void _showRoomDetail(EmptyClassroomItem room) {
+    final seatsText = room.seats != null && room.seats! > 0
+        ? '${room.seats} 座'
+        : '座位数未知';
+    final categoryText = room.category.trim().isNotEmpty
+        ? room.category.trim()
+        : '教学教室';
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                '${room.buildingName.isNotEmpty ? room.buildingName : room.buildingLabel} ${room.roomNumber}',
+                style: Theme.of(sheetContext).textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                '${room.floor} 楼 · $seatsText · $categoryText',
+                style: Theme.of(sheetContext).textTheme.bodyMedium,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   String _headerSummary() {
@@ -445,19 +605,38 @@ class _EmptyClassroomScreenState extends State<EmptyClassroomScreen> {
       padding: EdgeInsets.fromLTRB(20, 10, 20, bottomInset + 24),
       children: [
         Padding(
-          padding: const EdgeInsets.only(bottom: 12),
+          padding: const EdgeInsets.only(bottom: 10),
           child: Row(
             children: [
               Expanded(
-                child: Text(
-                  _headerSummary(),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w500,
-                    color: secondary,
-                    fontFeatures: const [FontFeature.tabularFigures()],
+                child: GestureDetector(
+                  key: const ValueKey('empty-room-week-picker'),
+                  onTap: _isLive ? _pickWeek : null,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          _headerSummary(),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w500,
+                            color: secondary,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ),
+                      if (_isLive && !_needsLogin) ...[
+                        const SizedBox(width: 3),
+                        Icon(
+                          CupertinoIcons.chevron_down,
+                          size: 12,
+                          color: muted,
+                        ),
+                      ],
+                    ],
                   ),
                 ),
               ),
@@ -476,6 +655,62 @@ class _EmptyClassroomScreenState extends State<EmptyClassroomScreen> {
             ],
           ),
         ),
+        if (_isLive && _loading && groups.isNotEmpty)
+          const Padding(
+            padding: EdgeInsets.only(bottom: 10),
+            child: ClipRRect(
+              borderRadius: BorderRadius.all(Radius.circular(2)),
+              child: LinearProgressIndicator(
+                key: ValueKey('empty-room-top-loading'),
+                minHeight: 2.5,
+              ),
+            ),
+          ),
+        if (_isLive && _infoNotice != null && !_needsLogin)
+          NoticeBanner(
+            margin: const EdgeInsets.only(bottom: 10),
+            text: _infoNotice!,
+          ),
+        if (_isLive && _error != null && groups.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: WarmGroupedCard(
+              key: const ValueKey('empty-room-top-error'),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      CupertinoIcons.exclamationmark_circle,
+                      size: 16,
+                      color: colors.error,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        _error!,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          fontSize: 12.5,
+                          color: colors.error,
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: _loadLive,
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size(44, 32),
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                      ),
+                      child: const Text('重试'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
         if (_isLive && _needsLogin)
           _StatusCard(
             key: const ValueKey('empty-room-login-state'),
@@ -597,6 +832,7 @@ class _EmptyClassroomScreenState extends State<EmptyClassroomScreen> {
                       muted: muted,
                       pillBg: pillBg,
                       pillBorder: pillBorder,
+                      onRoomTap: _isLive ? _showRoomDetail : null,
                     ),
                   ],
                 ],
@@ -604,18 +840,6 @@ class _EmptyClassroomScreenState extends State<EmptyClassroomScreen> {
             ),
             const SizedBox(height: 18),
           ],
-        if (_isLive && _error != null && groups.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 6),
-            child: Text(
-              _error!,
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodySmall?.copyWith(
-                fontSize: 12,
-                color: colors.error,
-              ),
-            ),
-          ),
         Padding(
           padding: const EdgeInsets.only(top: 6),
           child: Text(
@@ -670,7 +894,7 @@ class _EmptyClassroomScreenState extends State<EmptyClassroomScreen> {
             ),
             const SizedBox(height: 8),
             _CapsuleFilterBar(
-              items: _periods,
+              items: _availablePeriods,
               selected: _selectedPeriod,
               keyPrefix: 'empty-room-period',
               onSelected: (value) => _onFilterChanged(period: value),
@@ -887,14 +1111,16 @@ class _FloorRoomRow extends StatelessWidget {
     required this.muted,
     required this.pillBg,
     required this.pillBorder,
+    this.onRoomTap,
   });
 
   final int floor;
-  final List<String> rooms;
+  final List<EmptyClassroomItem> rooms;
   final Color ink;
   final Color muted;
   final Color pillBg;
   final Color pillBorder;
+  final ValueChanged<EmptyClassroomItem>? onRoomTap;
 
   @override
   Widget build(BuildContext context) {
@@ -924,26 +1150,53 @@ class _FloorRoomRow extends StatelessWidget {
               runSpacing: 8,
               children: [
                 for (final room in rooms)
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 11,
-                      vertical: 5,
-                    ),
-                    decoration: BoxDecoration(
-                      color: pillBg,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: pillBorder, width: 0.6),
-                    ),
-                    child: Text(
-                      room,
-                      maxLines: 1,
-                      softWrap: false,
-                      style: TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w600,
-                        height: 1.15,
-                        color: ink,
-                        fontFeatures: const [FontFeature.tabularFigures()],
+                  GestureDetector(
+                    onTap: onRoomTap == null ? null : () => onRoomTap!(room),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 11,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: pillBg,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: pillBorder, width: 0.6),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            room.roomNumber,
+                            maxLines: 1,
+                            softWrap: false,
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                              height: 1.15,
+                              color: ink,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                          if (room.seats != null && room.seats! > 0) ...[
+                            const SizedBox(width: 4),
+                            Text(
+                              '${room.seats}座',
+                              maxLines: 1,
+                              softWrap: false,
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w500,
+                                height: 1.15,
+                                color: muted,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
                     ),
                   ),

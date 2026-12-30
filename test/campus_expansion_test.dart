@@ -241,6 +241,7 @@ void main() {
       expect(find.text('加载更多'), findsOneWidget);
       await tap(tester, find.byKey(const ValueKey('campus-notice-1021-6809')));
       expect(find.byType(AcademicNoticeDetailScreen), findsOneWidget);
+      expect(find.byType(SelectionArea), findsOneWidget);
       expect(find.text('快讯正文'), findsOneWidget);
       expect(find.text('近日，我校4门课程入选。'), findsOneWidget);
       expect(
@@ -258,6 +259,53 @@ void main() {
         Uri.parse('https://www.tjrac.edu.cn/jwc/info/1021/6809.htm'),
       ]);
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'AcademicNoticesScreen surfaces load-more errors when list is non-empty and rejects non-http external links',
+    (tester) async {
+      final launched = <Uri>[];
+      final api = AcademicNoticeApi(
+        client: MockClient((request) async {
+          if (request.url.path.endsWith('/xykx.htm')) {
+            return http.Response(
+              '''
+              <ul>
+                <li>
+                  <a href="info/1021/6809.htm" title="测试公告">测试公告</a>
+                  2026-12-29
+                </li>
+              </ul>
+              <span class="p_next p_fun"><a href="xykx/1.htm">下页</a></span>
+              ''',
+              200,
+              headers: {'content-type': 'text/html; charset=utf-8'},
+            );
+          }
+          return http.Response('fail', 503);
+        }),
+      );
+      addTearDown(api.close);
+
+      await renderApp(tester, AcademicNoticesScreen(api: api));
+      await tester.pumpAndSettle();
+
+      expect(find.text('测试公告'), findsOneWidget);
+      await tap(tester, find.byKey(const ValueKey('notices-load-more')));
+      expect(find.byKey(const ValueKey('notices-inline-error')), findsOneWidget);
+
+      final ctx = tester.element(find.byType(AcademicNoticesScreen));
+      final blocked = await openCampusExternalUrl(
+        ctx,
+        'javascript:alert(1)',
+        launcher: (uri) async {
+          launched.add(uri);
+          return true;
+        },
+      );
+      expect(blocked, isFalse);
+      expect(launched, isEmpty);
     },
   );
 

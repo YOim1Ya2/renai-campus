@@ -38,6 +38,7 @@ class _AcademicNoticesScreenState extends State<AcademicNoticesScreen> {
   List<AcademicNoticeSummary> _items = const [];
   String? _nextPageUrl;
   int? _totalCount;
+  int _requestSeq = 0;
   bool _loading = true;
   bool _loadingMore = false;
   String? _error;
@@ -57,15 +58,17 @@ class _AcademicNoticesScreenState extends State<AcademicNoticesScreen> {
   }
 
   Future<void> _loadFirstPage() async {
+    final seq = ++_requestSeq;
     if (mounted) {
       setState(() {
         _loading = _items.isEmpty;
+        _loadingMore = false;
         _error = null;
       });
     }
     try {
       final page = await _api.fetchList();
-      if (!mounted) return;
+      if (!mounted || seq != _requestSeq) return;
       setState(() {
         _items = page.items;
         _nextPageUrl = page.nextPageUrl;
@@ -74,13 +77,13 @@ class _AcademicNoticesScreenState extends State<AcademicNoticesScreen> {
         _error = null;
       });
     } on AcademicNoticeException catch (error) {
-      if (!mounted) return;
+      if (!mounted || seq != _requestSeq) return;
       setState(() {
         _loading = false;
         _error = error.message;
       });
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || seq != _requestSeq) return;
       setState(() {
         _loading = false;
         _error = '加载校园快讯失败，请稍后重试';
@@ -91,10 +94,14 @@ class _AcademicNoticesScreenState extends State<AcademicNoticesScreen> {
   Future<void> _loadMore() async {
     final nextUrl = _nextPageUrl;
     if (nextUrl == null || _loadingMore) return;
-    setState(() => _loadingMore = true);
+    final seq = _requestSeq;
+    setState(() {
+      _loadingMore = true;
+      _error = null;
+    });
     try {
       final page = await _api.fetchList(pageUrl: nextUrl);
-      if (!mounted) return;
+      if (!mounted || seq != _requestSeq) return;
       final existing = {for (final item in _items) item.detailUrl};
       final merged = [
         ..._items,
@@ -106,16 +113,20 @@ class _AcademicNoticesScreenState extends State<AcademicNoticesScreen> {
         _nextPageUrl = page.nextPageUrl;
         _totalCount = page.totalCount ?? _totalCount;
         _loadingMore = false;
+        _error = null;
       });
     } on AcademicNoticeException catch (error) {
-      if (!mounted) return;
+      if (!mounted || seq != _requestSeq) return;
       setState(() {
         _loadingMore = false;
         _error = error.message;
       });
     } catch (_) {
-      if (!mounted) return;
-      setState(() => _loadingMore = false);
+      if (!mounted || seq != _requestSeq) return;
+      setState(() {
+        _loadingMore = false;
+        _error = '加载更多失败，请稍后重试';
+      });
     }
   }
 
@@ -262,6 +273,47 @@ class _AcademicNoticesScreenState extends State<AcademicNoticesScreen> {
                       ),
                     )
                   else ...[
+                    if (_error != null) ...[
+                      WarmGroupedCard(
+                        key: const ValueKey('notices-inline-error'),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 10,
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                CupertinoIcons.exclamationmark_circle,
+                                size: 16,
+                                color: colors.error,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  _error!,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    fontSize: 12.5,
+                                    color: colors.error,
+                                  ),
+                                ),
+                              ),
+                              TextButton(
+                                onPressed: _loadFirstPage,
+                                style: TextButton.styleFrom(
+                                  minimumSize: const Size(44, 32),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                  ),
+                                ),
+                                child: const Text('重试'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
                     WarmGroupedCard(
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
@@ -558,10 +610,11 @@ class _AcademicNoticeDetailScreenState
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                WarmGroupedCard(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(18, 18, 18, 20),
-                    child: Column(
+                SelectionArea(
+                  child: WarmGroupedCard(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(18, 18, 18, 20),
+                      child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Text(
@@ -678,6 +731,7 @@ class _AcademicNoticeDetailScreenState
                       ],
                     ),
                   ),
+                ),
                 ),
                 if (detail != null && detail.attachments.isNotEmpty) ...[
                   const SizedBox(height: 14),
