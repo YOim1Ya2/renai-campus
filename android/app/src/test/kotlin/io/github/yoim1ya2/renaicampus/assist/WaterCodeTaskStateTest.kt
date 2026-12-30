@@ -34,7 +34,7 @@ class WaterCodeTaskStateTest {
     fun armRecordsDeadlineAndFreshTaskIsRunning() {
         val task = state.arm("cn.com.yunma.school.app", false, taskId = "task-1")
         assertEquals(1_000L, task.armedAtMs)
-        assertEquals(19_000L, task.deadlineAtMs)
+        assertEquals(1_000L + WaterCodeTaskState.DEFAULT_TIMEOUT_MS, task.deadlineAtMs)
         assertTrue(state.isActive())
         assertEquals("task-1", state.activeTaskId())
         assertEquals(
@@ -131,8 +131,8 @@ class WaterCodeTaskStateTest {
             WaterCodeTaskState.Submission.SUBMITTED,
             state.recordSubmission(taskId, WaterCodeTaskState.Action.ACQUIRE_CODE),
         )
-        clock.advance(17_900L)
-        assertEquals(19_000L, clock.now)
+        clock.advance(WaterCodeTaskState.DEFAULT_TIMEOUT_MS - 100L)
+        assertEquals(1_000L + WaterCodeTaskState.DEFAULT_TIMEOUT_MS, clock.now)
         val result = state.expireIfDue()
         assertNotNull(result)
         assertEquals(WaterCodeTaskState.Status.ACQUIRE_UNCONFIRMED, result?.status)
@@ -179,10 +179,10 @@ class WaterCodeTaskStateTest {
         clock.advance(8_000L)
         assertEquals("running", state.query(taskId)["status"])
         assertNull(state.expireIfDue())
-        clock.advance(9_899L)
+        clock.advance(WaterCodeTaskState.DEFAULT_TIMEOUT_MS - 8_101L)
         assertNull(state.expireIfDue())
         clock.advance(1L)
-        assertEquals(19_000L, clock.now)
+        assertEquals(1_000L + WaterCodeTaskState.DEFAULT_TIMEOUT_MS, clock.now)
         // 到截止点但独立超时回调尚未投递时，查询入口也必须复核截止时间并给出 timeout。
         assertEquals("timeout", state.query(taskId)["status"])
         assertFalse(state.isActive())
@@ -314,10 +314,16 @@ class WaterCodeTaskStateTest {
     }
 
     @Test
-    fun adSkipOnlyInsideFirstNineSecondsAndOnlyOnce() {
+    fun adSkipOnlyInsideWindowAndRespectsMaxAttempts() {
         val taskId = launched(autoTapAcquire = false)
-        clock.advance(8_900L) // armedAt=1000, now=10000 = armedAt + 9000
-        assertEquals(10_000L, clock.now)
+        // launched() advanced clock by 100ms, so firstForeground = 1100.
+        clock.advance(1_000L)
+        assertEquals(
+            WaterCodeTaskState.Submission.SUBMITTED,
+            state.recordSubmission(taskId, WaterCodeTaskState.Action.CLOSE_AD),
+        )
+        assertTrue(state.completePending(taskId, WaterCodeTaskState.Action.CLOSE_AD))
+        clock.advance(650L)
         assertEquals(
             WaterCodeTaskState.Submission.SUBMITTED,
             state.recordSubmission(taskId, WaterCodeTaskState.Action.CLOSE_AD),
@@ -334,7 +340,8 @@ class WaterCodeTaskStateTest {
         clock.advance(100L)
         assertTrue(second.markLaunched(secondTask.taskId))
         assertTrue(second.markEnteredTarget(secondTask.taskId))
-        clock.advance(8_901L)
+        // Window is strictly now < firstForeground + AD_SKIP_WINDOW_MS.
+        clock.advance(WaterCodeTaskState.AD_SKIP_WINDOW_MS)
         assertEquals(
             WaterCodeTaskState.Submission.NOT_ALLOWED,
             second.recordSubmission(secondTask.taskId, WaterCodeTaskState.Action.CLOSE_AD),
@@ -364,11 +371,24 @@ class WaterCodeTaskStateTest {
     fun expiryAtDeadlineUsesTimeoutResultNotSilentSuccess() {
         val taskId = launched(autoTapAcquire = false)
         assertTrue(state.confirmStep(taskId, WaterCodeTaskState.Step.CODE_PAGE))
-        clock.advance(17_900L)
+        clock.advance(WaterCodeTaskState.DEFAULT_TIMEOUT_MS - 100L)
         val result = state.completeSuccess(taskId, WaterCodeTaskState.Outcome.PAGE_REACHED)
         assertEquals(WaterCodeTaskState.Status.TIMEOUT, result?.status)
         assertEquals(WaterCodeTaskState.Step.CODE_PAGE, result?.step)
         assertFalse(state.isActive())
+    }
+
+    @Test
+    fun linkCaptureExpiryDuringReturnPreservesPendingClipboardRead() {
+        val capture = WaterLinkCaptureState { clock.now }
+        val snap = capture.start("cn.com.yunma.school.app")
+        assertTrue(capture.markEnteredTarget(snap.sessionId))
+        assertTrue(capture.markReturningToApp(snap.sessionId))
+        clock.advance(WaterLinkCaptureState.TOTAL_TIMEOUT_MS + 1_000L)
+        // 已经复制完链接正在切回阶段，跨过总时限时不得把 pendingClipboardRead 判失败丢弃。
+        assertFalse(capture.expireIfDue())
+        assertTrue(capture.hasPendingClipboardRead())
+        assertEquals(WaterLinkCaptureState.Phase.IDLE, capture.currentPhase())
     }
 
     @Test

@@ -28,6 +28,7 @@ import io.github.yoim1ya2.renaicampus.widget.TodayScheduleWidgetProvider
 class MainActivity : FlutterActivity() {
     private var water: WaterCodeModuleBridge? = null
     private var classReminderBridge: ClassReminderBridge? = null
+    private var assistBridge: AssistModuleBridge? = null
     private var nativeChannel: MethodChannel? = null
     private var pendingRoute: String? = null
     private val channelName = "newclass/native"
@@ -90,11 +91,13 @@ class MainActivity : FlutterActivity() {
             }
         }
         // 用水码/全局开屏跳过助手：独立通道，不接管上面的 Cookie、付款码和快递契约。
-        val assistBridge = AssistModuleBridge(applicationContext)
+        assistBridge?.dispose()
+        val bridge = AssistModuleBridge(applicationContext)
+        assistBridge = bridge
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             AssistModuleBridge.CHANNEL,
-        ).setMethodCallHandler { call, result -> assistBridge.onMethodCall(call, result) }
+        ).setMethodCallHandler { call, result -> bridge.onMethodCall(call, result) }
         // 教务凭据本机加密存储：独立通道，严格隔离于 Cookie 抓取与既有通道契约。
         val jwxtCredentialBridge = JwxtCredentialBridge(applicationContext)
         MethodChannel(
@@ -150,6 +153,8 @@ class MainActivity : FlutterActivity() {
         nativeChannel = null
         classReminderBridge?.dispose()
         classReminderBridge = null
+        assistBridge?.dispose()
+        assistBridge = null
         water?.dispose()
         water = null
         super.cleanUpFlutterEngine(flutterEngine)

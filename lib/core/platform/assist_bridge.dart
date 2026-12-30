@@ -14,7 +14,12 @@ extension AssistReadiness on AssistStatus {
   bool get isReady => accessibilityEnabled && serviceConnected;
 }
 
-typedef AssistApp = ({String packageName, String appName, bool isWhitelisted});
+typedef AssistApp = ({
+  String packageName,
+  String appName,
+  bool isWhitelisted,
+  bool isForcedProtected,
+});
 typedef WaterLaunch = ({String status, String? taskId});
 typedef WaterLinkCaptureStart = ({String status, String? phase});
 typedef WaterLinkCaptureResult = ({
@@ -103,7 +108,12 @@ class AssistBridge {
           'appName': String name,
           'isWhitelisted': bool checked,
         })
-          (packageName: package, appName: name, isWhitelisted: checked)
+          (
+            packageName: package,
+            appName: name,
+            isWhitelisted: checked,
+            isForcedProtected: row['isForcedProtected'] == true,
+          )
         else
           throw const AssistException(),
     ]);

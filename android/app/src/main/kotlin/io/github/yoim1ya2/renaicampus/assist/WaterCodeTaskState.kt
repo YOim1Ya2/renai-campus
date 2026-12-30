@@ -711,6 +711,13 @@ class WaterLinkCaptureState(private val clock: () -> Long) {
     fun expireIfDue(): Boolean {
         if (!isActive()) return false
         if (clock() < deadlineAtMs) return false
+        // 已复制完链接正在切回本应用时，不再按超时丢弃 pendingClipboardRead。
+        if (phase == Phase.RETURNING_TO_APP) {
+            phase = Phase.IDLE
+            targetPackage = ""
+            lastStatus = "returning_complete"
+            return false
+        }
         val failedAt = phase
         phase = Phase.IDLE
         targetPackage = ""

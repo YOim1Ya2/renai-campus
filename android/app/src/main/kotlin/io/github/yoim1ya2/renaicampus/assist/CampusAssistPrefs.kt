@@ -46,6 +46,8 @@ class CampusAssistPrefs private constructor(context: Context) {
     private val prefs: SharedPreferences =
         appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val lock = Any()
+    private var cachedHomePackage: String? = null
+    private var cachedHomeResolvedAtMs: Long = 0L
 
     // ---- 全局开屏跳过 ----
 
@@ -138,6 +140,10 @@ class CampusAssistPrefs private constructor(context: Context) {
     }
 
     private fun resolveDefaultHomePackage(): String? {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (cachedHomeResolvedAtMs > 0L && now - cachedHomeResolvedAtMs < 60_000L) {
+            return cachedHomePackage
+        }
         val pm = appContext.packageManager
         // 仅使用公开 API：按默认 HOME 过滤器解析当前首选桌面；若结果是 Resolver/Chooser 则丢弃。
         val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
@@ -148,10 +154,14 @@ class CampusAssistPrefs private constructor(context: Context) {
         }
         val packageName = resolved?.activityInfo?.packageName
         val className = resolved?.activityInfo?.name
-        if (packageName != null && isRealHomePackage(packageName, className)) {
-            return packageName
+        val result = if (packageName != null && isRealHomePackage(packageName, className)) {
+            packageName
+        } else {
+            null
         }
-        return null
+        cachedHomePackage = result
+        cachedHomeResolvedAtMs = now
+        return result
     }
 
     private fun isRealHomePackage(packageName: String, className: String?): Boolean {

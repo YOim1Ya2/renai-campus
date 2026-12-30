@@ -198,6 +198,7 @@ class AssistModuleBridge(context: Context) {
             return emptyList()
         }
         val whitelist = prefs.effectiveWhitelist()
+        val forced = prefs.forcedProtectedPackages()
         val appsByPackage = LinkedHashMap<String, String>()
         for (info in resolved) {
             val activity = info.activityInfo ?: continue
@@ -212,7 +213,7 @@ class AssistModuleBridge(context: Context) {
             appsByPackage[packageName] = label.ifEmpty { packageName }
         }
         val entries = appsByPackage.map { (packageName, appName) ->
-            AppListEntry(packageName, appName, whitelist.contains(packageName))
+            AppListEntry(packageName, appName, whitelist.contains(packageName), forced.contains(packageName))
         }
         val collator = Collator.getInstance(Locale.getDefault())
         val sorted = entries.sortedWith(Comparator { a, b ->
@@ -228,6 +229,7 @@ class AssistModuleBridge(context: Context) {
                 "packageName" to entry.packageName,
                 "appName" to entry.appName,
                 "isWhitelisted" to entry.whitelisted,
+                "isForcedProtected" to entry.forcedProtected,
             )
         }
     }
@@ -236,6 +238,7 @@ class AssistModuleBridge(context: Context) {
         val packageName: String,
         val appName: String,
         val whitelisted: Boolean,
+        val forcedProtected: Boolean,
     )
 
     private fun handleSetWhitelistPackages(call: MethodCall, result: MethodChannel.Result) {
@@ -261,6 +264,7 @@ class AssistModuleBridge(context: Context) {
             cleaned.add(packageName)
         }
         // 空集合是合法的用户选择；强制保护项由 CampusAssistPrefs 在有效名单中始终追加，不写入用户集合。
+        cleaned.removeAll(prefs.forcedProtectedPackages())
         val saved = prefs.setUserWhitelist(cleaned)
         if (saved) {
             CampusAssistAccessibilityService.connectedService()?.onWhitelistChanged()
@@ -577,7 +581,29 @@ class AssistModuleBridge(context: Context) {
                 return@runOnMain
             }
 
-            result.success(classifyAndStoreClipboardLink(raw))
+            val outcome = classifyAndStoreClipboardLink(raw)
+            if (outcome["saved"] == true) {
+                clearClipboardSafe()
+            }
+            result.success(outcome)
+        }
+    }
+
+    fun dispose() {
+        mainHandler.removeCallbacksAndMessages(null)
+        worker.shutdownNow()
+    }
+
+    private fun clearClipboardSafe() {
+        try {
+            val cm = appContext.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                cm.clearPrimaryClip()
+            } else {
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("", ""))
+            }
+        } catch (_: Exception) {
+            // 部分 ROM 后台或权限受限时忽略清理失败。
         }
     }
 

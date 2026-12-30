@@ -682,6 +682,14 @@ class CampusAssistAccessibilityService : AccessibilityService() {
             return
         }
         val now = SystemClock.elapsedRealtime()
+        // 无水码任务且无抓链任务时，内容变化事件仅在全局开屏跳过窗口处于开启期才处理，避免后台常驻 IPC 耗电。
+        if (state.activeSnapshot() == null && !linkCapture.isActive() &&
+            type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+        ) {
+            if (!globalWindowActive || now >= globalWindowEndMs) {
+                return
+            }
+        }
         if (isDeviceLocked()) {
             val active = state.activeSnapshot()
             if (active != null) finishTask(active.taskId, WaterCodeTaskState.Status.CANCELLED, "keyguard")
@@ -1388,10 +1396,9 @@ class CampusAssistAccessibilityService : AccessibilityService() {
                         return
                     }
 
-                    // 无开屏跳过节点且在找入口阶段：仅在已识别首页结构时做敏感页检查，避免开屏文案误判。
+                    // 无开屏跳过节点且在找入口阶段：直接检查登录/支付/验证等敏感页（不依赖首页结构已识别）。
                     if (active.phase == WaterLinkCaptureState.Phase.FINDING_WATER_ENTRY) {
-                        val homeInfo = analyzeHomeStructure(top)
-                        if (homeInfo.structureRecognized && detectSensitivePage(top, true) != null) {
+                        if (detectSensitivePage(top, true) != null) {
                             linkCapture.fail("sensitive_page", active.sessionId)
                             logCapture("end status=sensitive_page at=${active.phase.apiName}")
                             clearCaptureRuntime()
@@ -1909,7 +1916,19 @@ class CampusAssistAccessibilityService : AccessibilityService() {
                 return@Runnable
             }
 
-            // 第二段：若 450ms 后前台仍未切回，自动执行 GLOBAL_ACTION_BACK（间隔 280ms，最多 4 次）。
+            // 若用户已手动切离易校园（例如回到桌面或切入其他 App），停止向其他界面发送 BACK。
+            if (fgPkg != null && fgPkg != CampusAssistPrefs.TARGET_PACKAGE &&
+                fgPkg != applicationContext.packageName
+            ) {
+                logCapture("return_stop_other_fg pkg=$fgPkg")
+                linkCapture.finishReturnComplete(captureSessionId)
+                logCapture("phase RETURNING_TO_APP -> IDLE")
+                clearCaptureRuntime()
+                globalSuppressedSessionId = sessionId
+                return@Runnable
+            }
+
+            // 第二段：若 450ms 后前台仍停留在易校园，自动执行 GLOBAL_ACTION_BACK（间隔 280ms，最多 4 次）。
             val now = SystemClock.elapsedRealtime()
             var nextDelay = WaterLinkCaptureState.RETURN_VERIFY_POLL_MS
             if (elapsed >= WaterLinkCaptureState.RETURN_BACK_TRIGGER_DELAY_MS &&
@@ -2201,12 +2220,12 @@ class CampusAssistAccessibilityService : AccessibilityService() {
             if (rootPackage != task.targetPackage) return
             if (!task.enteredTargetApp) return
 
-            rootHandedOver = true
             val scan = buildServiceScan(root, rootPackage)
             if (scan == null) {
                 interruptAdObservation()
                 return
             }
+            rootHandedOver = true
             serviceScan = scan
             val top = scan.topOperable
             if (top == null) {
@@ -2552,7 +2571,8 @@ class CampusAssistAccessibilityService : AccessibilityService() {
             return
         }
         // 优先 dispatchGesture 点击文字节点安全可见中心，派发失败时由 submitTaskAction 在同一次校验内回退 ACTION_CLICK。
-        val submitted = submitTaskAction(
+        // 不在手势刚入队时就提前宣告 ACQUIRED；由后续轮询观察到 acquireSuccessVisible 再确认完成。
+        submitTaskAction(
             task = current,
             action = WaterCodeTaskState.Action.ACQUIRE_CODE,
             targetIndex = targetIndex,
@@ -2560,10 +2580,6 @@ class CampusAssistAccessibilityService : AccessibilityService() {
             preferGesture = CampusAssistRuleSet.TARGET_WEBVIEW_GESTURE_VERIFIED,
             allowGestureFallback = true,
         )
-        if (submitted && state.activeTaskId() == current.taskId) {
-            // 点击已成功提交给系统：立刻标记取码完成并结束本次任务。
-            finishTaskSuccess(current.taskId, WaterCodeTaskState.Outcome.ACQUIRED)
-        }
     }
 
     private fun retryReady(
@@ -2983,14 +2999,15 @@ class CampusAssistAccessibilityService : AccessibilityService() {
                 if (isRealAppPackage(rootPackage)) switchForeground(rootPackage, now)
                 return
             }
-            rootHandedOver = true
             val scan = buildServiceScan(root, packageName)
                 ?: buildFallbackRootScan(root, packageName)
                 ?: return
+            rootHandedOver = true
             serviceScan = scan
-            val top = scan.topOperable ?: scan.windows.firstOrNull() ?: return
+            // 存在顶层遮挡窗口（权限弹窗/系统对话框）时 topOperable 为 null，不得回退穿透点击。
+            val top = scan.topOperable ?: return
             val page = analyzePage(top, null, scan.regularImePresent)
-            if (page.sensitive != null || page.inputActive) return
+            if (page.sensitive != null || page.inputActive || page.tutorial || page.media) return
 
             val dm = resources.displayMetrics
             val screenW = dm.widthPixels
@@ -3279,24 +3296,27 @@ class CampusAssistAccessibilityService : AccessibilityService() {
         var screenW = 0
         var screenH = 0
         var leftPackage = false
+        var verifiedScanOk = false
         try {
             val rootPackage = root.packageName?.toString()
             if (rootPackage != null && rootPackage != pending.packageName) {
                 leftPackage = true
+                globalPendingSkip = null
                 if (isRealAppPackage(rootPackage)) switchForeground(rootPackage, now)
                 return
             }
-            rootHandedOver = true
             val scan = buildServiceScan(root, pending.packageName)
                 ?: buildFallbackRootScan(root, pending.packageName)
                 ?: return
+            rootHandedOver = true
             serviceScan = scan
-            val top = scan.topOperable ?: scan.windows.firstOrNull() ?: return
+            val top = scan.topOperable ?: return
             windowBoundsForFallback = Rect(top.windowBounds)
             val dm = resources.displayMetrics
             screenW = dm.widthPixels
             screenH = dm.heightPixels
             stillPresent = findMatchingPendingSkipNode(top, pending, screenW, screenH)
+            verifiedScanOk = true
         } catch (_: Exception) {
             return
         } finally {
@@ -3305,6 +3325,9 @@ class CampusAssistAccessibilityService : AccessibilityService() {
                 s.release()
             } else if (!rootHandedOver) {
                 recycleNodeSafe(root)
+            }
+            if (!verifiedScanOk && !leftPackage && globalPendingSkip === pending) {
+                globalPendingSkip = null
             }
         }
         if (leftPackage) return
@@ -3657,14 +3680,12 @@ class CampusAssistAccessibilityService : AccessibilityService() {
             null
         }
         if (rawList.isNullOrEmpty()) {
-            recycleNodeSafe(root)
             return null
         }
         val rootWindowId = try {
             root.windowId
         } catch (_: Exception) {
             for (w in rawList) recycleWindowSafe(w)
-            recycleNodeSafe(root)
             return null
         }
         val geometry = ArrayList<WindowGeometry>()
@@ -3734,7 +3755,6 @@ class CampusAssistAccessibilityService : AccessibilityService() {
         var regularIme = false
         if (rootGeom == null) {
             for (w in rawById.values) recycleWindowSafe(w)
-            recycleNodeSafe(root)
             return null
         }
         try {
@@ -3776,9 +3796,11 @@ class CampusAssistAccessibilityService : AccessibilityService() {
                 if (isActiveRootWindow) rootAttached = true
             }
 
-            // 顶层可操作窗口 = 同显示屏可见非 IME 窗口中层级最高且唯一的那个；必须属于前台同包可扫描窗口。
+            // 顶层可操作窗口 = 同显示屏可见非系统栏/非无障碍浮层/非 IME 窗口中层级最高且唯一的那个。
             val visibleNonIme = geometry.filter {
                 it.displayId == rootGeom.displayId && it.visible && !it.isInputMethod() &&
+                    it.type != AccessibilityWindowInfo.TYPE_SYSTEM &&
+                    it.type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY &&
                     it.bounds.width() > 0 && it.bounds.height() > 0
             }
             if (visibleNonIme.isNotEmpty()) {
@@ -3880,6 +3902,7 @@ class CampusAssistAccessibilityService : AccessibilityService() {
             },
             bounds = rect,
         )
+        val currentIndex = out.size
         out.add(item)
         if (depth >= MAX_SCAN_DEPTH) return
         val childCount = try {
@@ -3895,7 +3918,7 @@ class CampusAssistAccessibilityService : AccessibilityService() {
             } catch (_: Exception) {
                 null
             } ?: continue
-            collectNodes(child, out.lastIndex, depth + 1, out)
+            collectNodes(child, currentIndex, depth + 1, out)
         }
     }
 
@@ -3910,20 +3933,19 @@ class CampusAssistAccessibilityService : AccessibilityService() {
         for (g in scan.allWindows) {
             if (g.id == scan.windowId) continue
             if (!g.visible || g.displayId != scan.displayId) continue
+            if (g.type == AccessibilityWindowInfo.TYPE_SYSTEM ||
+                g.type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY
+            ) {
+                continue
+            }
             if (g.bounds.width() <= 0 || g.bounds.height() <= 0) continue
             if (g.layer < scan.layer) continue
-            if (g.layer == scan.layer) {
-                // 同层其他可见窗口：前后关系不明，暂停点击。
-                return null
+            val inter = Rect()
+            if (!inter.setIntersect(g.bounds, safe) || inter.width() <= 0 || inter.height() <= 0) {
+                continue
             }
-            if (g.isInputMethod()) {
-                // 浮动键盘/分屏键盘：只要遮挡目标或其安全区域就禁止点击，不论高度。
-                val inter = Rect()
-                if (inter.setIntersect(g.bounds, safe) && inter.width() > 0 && inter.height() > 0) return null
-            } else {
-                // 更高层存在非输入法窗口（模态/系统/其他包）：不得穿透。
-                return null
-            }
+            // 同层或更高层可见非系统窗口与目标区域相交（模态/输入法/其他包）：禁止穿透点击。
+            return null
         }
         // 同一窗口内的弹层：按树的后序绘制近似，任一后绘可见节点覆盖目标安全区域即视为遮挡。
         for (j in index + 1 until scan.nodes.size) {
@@ -3990,7 +4012,15 @@ class CampusAssistAccessibilityService : AccessibilityService() {
         forSession: Long,
     ): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return false
-        if (!initialized || gestureInFlightToken != 0L) return false
+        if (!initialized) return false
+        if (gestureInFlightToken != 0L) {
+            val elapsed = SystemClock.elapsedRealtime() - gestureInFlightSinceMs
+            if (gestureInFlightSinceMs > 0L && elapsed >= 5_000L) {
+                clearGestureInFlight()
+            } else {
+                return false
+            }
+        }
         if (forSession != sessionId) return false
         if (safeBounds.width() <= 0 || safeBounds.height() <= 0) return false
         val path = Path()

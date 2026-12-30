@@ -667,13 +667,15 @@ class _AppsState extends State<_AppList> {
                             key: ValueKey(app.packageName),
                             title: Text(app.appName),
                             subtitle: Text(
-                              app.packageName,
+                              app.isForcedProtected
+                                  ? '${app.packageName} · 系统保护（不可取消）'
+                                  : app.packageName,
                               style: theme.textTheme.bodySmall?.copyWith(
                                 color: muted,
                               ),
                             ),
-                            value: _checked(app.packageName),
-                            onChanged: widget.enabled
+                            value: app.isForcedProtected || _checked(app.packageName),
+                            onChanged: widget.enabled && !app.isForcedProtected
                                 ? (value) => _change(app.packageName, value!)
                                 : null,
                           ),
