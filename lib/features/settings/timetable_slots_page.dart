@@ -48,14 +48,47 @@ class TimetableSlotsPage extends StatelessWidget {
     if (end == null) return;
     String fmt(TimeOfDay t) =>
         '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
-    if (fmt(start).compareTo(fmt(end)) >= 0) {
+    final startStr = fmt(start);
+    final endStr = fmt(end);
+    if (startStr.compareTo(endStr) >= 0) {
       if (context.mounted) {
         ScaffoldMessenger.of(context)
             .showSnackBar(const SnackBar(content: Text('结束时间必须晚于开始时间')));
       }
       return;
     }
-    final saved = await state.updateSlot(section, fmt(start), fmt(end));
+    final ordered = [...state.slots]
+      ..sort((a, b) => a.sections.first.compareTo(b.sections.first));
+    final idx = ordered.indexWhere((s) => s.sections.first == section);
+    if (idx > 0) {
+      final prev = ordered[idx - 1];
+      final prevParts = prev.timeRange.split('-');
+      final prevEnd = (prevParts.length > 1 ? prevParts[1] : prevParts.first)
+          .trim();
+      if (prevEnd.isNotEmpty && startStr.compareTo(prevEnd) < 0) {
+        if (context.mounted) {
+          showMessage(
+            context,
+            '第 $section 节开始时间不能早于第 ${prev.sections.first} 节结束时间（$prevEnd）',
+          );
+        }
+        return;
+      }
+    }
+    if (idx >= 0 && idx + 1 < ordered.length) {
+      final next = ordered[idx + 1];
+      final nextStart = next.timeRange.split('-').first.trim();
+      if (nextStart.isNotEmpty && endStr.compareTo(nextStart) > 0) {
+        if (context.mounted) {
+          showMessage(
+            context,
+            '第 $section 节结束时间不能晚于第 ${next.sections.first} 节开始时间（$nextStart）',
+          );
+        }
+        return;
+      }
+    }
+    final saved = await state.updateSlot(section, startStr, endStr);
     if (!saved && context.mounted) showMessage(context, '作息未保存，请重试');
   }
 

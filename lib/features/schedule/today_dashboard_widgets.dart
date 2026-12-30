@@ -292,28 +292,40 @@ class _ExamBannerData {
     required this.timeLabel,
     required this.roomLabel,
     required this.countdownDays,
+    this.ongoing = false,
   });
 
   final String title;
   final String timeLabel;
   final String? roomLabel;
   final int? countdownDays;
+  final bool ongoing;
 }
 
 _ExamBannerData? _resolveExamBanner(AppState state, DateTime now) {
   ExamRecord? upcoming;
   DateTime? nearestStart;
+  bool upcomingOngoing = false;
   ExamRecord? pending;
 
   for (final exam in state.exams) {
     final start = examStart(exam.time);
     if (start == null) {
       pending ??= exam;
-    } else if (start.isAfter(now)) {
-      if (nearestStart == null || start.isBefore(nearestStart)) {
-        nearestStart = start;
-        upcoming = exam;
-      }
+      continue;
+    }
+    final end = examEnd(exam.time);
+    if (isExamEnded(start, end, now)) continue;
+    final ongoing = isExamOngoing(start, end, now);
+    final better = upcoming == null ||
+        (ongoing && !upcomingOngoing) ||
+        (ongoing == upcomingOngoing &&
+            nearestStart != null &&
+            start.isBefore(nearestStart));
+    if (better) {
+      nearestStart = start;
+      upcoming = exam;
+      upcomingOngoing = ongoing;
     }
   }
 
@@ -329,22 +341,23 @@ _ExamBannerData? _resolveExamBanner(AppState state, DateTime now) {
     final dateTime =
         '${_twoDigits(nearestStart.month)}-${_twoDigits(nearestStart.day)} '
         '${_twoDigits(nearestStart.hour)}:${_twoDigits(nearestStart.minute)}';
-    final room = upcoming.room.trim();
+    final location = upcoming.displayLocation;
     return _ExamBannerData(
       title: titleFor(upcoming),
       timeLabel: dateTime,
-      roomLabel: room.isEmpty ? null : room,
+      roomLabel: location.isEmpty ? null : location,
       countdownDays: days,
+      ongoing: upcomingOngoing,
     );
   }
 
   final record = pending!;
   final rawTime = record.time.trim();
-  final room = record.room.trim();
+  final location = record.displayLocation;
   return _ExamBannerData(
     title: titleFor(record),
     timeLabel: rawTime.isNotEmpty ? rawTime : '时间待公布',
-    roomLabel: room.isEmpty ? null : room,
+    roomLabel: location.isEmpty ? null : location,
     countdownDays: null,
   );
 }
@@ -364,14 +377,26 @@ class _ExamBannerCard extends StatelessWidget {
     final ink = warm ? WarmPaper.ink : colors.onSurface;
     final muted = warm ? WarmPaper.inkMuted : colors.onSurfaceVariant;
     final countdownDays = banner.countdownDays;
-    final urgent = countdownDays != null && countdownDays <= 3;
+    final urgent = banner.ongoing || (countdownDays != null && countdownDays <= 3);
     final countdownColor = urgent
         ? (dark ? const Color(0xFFFDBA74) : WarmPaper.exam)
         : ink;
     final unitColor = urgent ? countdownColor : muted;
 
     final Widget countdown;
-    if (countdownDays == null) {
+    if (banner.ongoing) {
+      countdown = Text(
+        '进行中',
+        maxLines: 1,
+        softWrap: false,
+        style: theme.textTheme.titleMedium?.copyWith(
+          fontSize: 15,
+          fontWeight: FontWeight.w700,
+          height: 1.15,
+          color: countdownColor,
+        ),
+      );
+    } else if (countdownDays == null) {
       countdown = Text(
         '待公布',
         maxLines: 1,
@@ -692,7 +717,7 @@ String _formatCourseWeeks(Course course) {
   return '第 ${ranges.join('、')} 周';
 }
 
-class _TodayScheduleCard extends StatelessWidget {
+class _TodayScheduleCard extends StatefulWidget {
   const _TodayScheduleCard({
     required this.state,
     required this.now,
@@ -703,11 +728,39 @@ class _TodayScheduleCard extends StatelessWidget {
   final DateTime now;
   final VoidCallback onOpenTimetable;
 
+  @override
+  State<_TodayScheduleCard> createState() => _TodayScheduleCardState();
+}
+
+class _TodayScheduleCardState extends State<_TodayScheduleCard> {
+  bool _showFinishedToday = false;
+  DateTime? _lastDate;
+
+  AppState get state => widget.state;
+  DateTime get now => widget.now;
+
+  @override
+  void didUpdateWidget(_TodayScheduleCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final today = DateTime(now.year, now.month, now.day);
+    if (_lastDate != null && _lastDate != today && _showFinishedToday) {
+      _showFinishedToday = false;
+    }
+    _lastDate = today;
+  }
+
+  String _firstSlotStartTime() {
+    final range = ScheduleSlot.rangeFor(state.slots, const [1]);
+    final first = range.split('-').first.trim();
+    return first.isNotEmpty ? first : '08:00';
+  }
+
   Widget _buildGroupHeader(
     BuildContext context, {
     required String heading,
     required int? count,
-    required bool showEarlyEight,
+    required String? earlyClassTime,
+    required bool canToggleFinishedToday,
     required Color muted,
     required bool dark,
   }) {
@@ -719,6 +772,36 @@ class _TodayScheduleCard extends StatelessWidget {
       color: muted,
     );
     final earlyColor = dark ? const Color(0xFFFDBA74) : WarmPaper.exam;
+    final toggleButton = canToggleFinishedToday
+        ? Semantics(
+            button: true,
+            label: _showFinishedToday ? '查看明日课程' : '回看今日课程',
+            child: PaperPressable(
+              key: const ValueKey('today-toggle-finished'),
+              weight: PressWeight.light,
+              haptic: false,
+              borderRadius: BorderRadius.circular(14),
+              onTap: () {
+                PaperHaptics.tick();
+                setState(() => _showFinishedToday = !_showFinishedToday);
+              },
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                child: Text(
+                  _showFinishedToday ? '看明日' : '回看今日',
+                  maxLines: 1,
+                  style: labelStyle.copyWith(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: dark
+                        ? const Color(0xFFD6D3CB)
+                        : WarmPaper.inkSecondary,
+                  ),
+                ),
+              ),
+            ),
+          )
+        : null;
     final button = Tooltip(
       message: '周课表',
       child: Semantics(
@@ -732,7 +815,7 @@ class _TodayScheduleCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(22),
           onTap: () {
             PaperHaptics.tap();
-            onOpenTimetable();
+            widget.onOpenTimetable();
           },
           child: SizedBox(
             width: 44,
@@ -766,12 +849,12 @@ class _TodayScheduleCard extends StatelessWidget {
                     style: labelStyle,
                   ),
                 ),
-                if (showEarlyEight) ...[
+                if (earlyClassTime != null) ...[
                   const SizedBox(width: 8),
                   Icon(CupertinoIcons.alarm, size: 12, color: earlyColor),
                   const SizedBox(width: 3),
                   Text(
-                    '08:00',
+                    earlyClassTime,
                     maxLines: 1,
                     style: labelStyle.copyWith(
                       color: earlyColor,
@@ -793,6 +876,7 @@ class _TodayScheduleCard extends StatelessWidget {
             ),
           ),
         ),
+        if (toggleButton != null) toggleButton,
         button,
       ],
     );
@@ -800,6 +884,7 @@ class _TodayScheduleCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    _lastDate ??= DateTime(now.year, now.month, now.day);
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final dark = colors.brightness == Brightness.dark;
@@ -822,7 +907,11 @@ class _TodayScheduleCard extends StatelessWidget {
     final remainingCount = todayItems
         .where((item) => item.status != _LessonStatus.ended)
         .length;
-    final showTodayTimeline = todayLessons != null && remainingCount > 0;
+    final allTodayEnded =
+        todayLessons != null && todayLessons.isNotEmpty && remainingCount == 0;
+    final showTodayTimeline =
+        todayLessons != null &&
+        (remainingCount > 0 || (allTodayEnded && _showFinishedToday));
 
     final tomorrow = DateTime(now.year, now.month, now.day + 1);
     final tomorrowLessons = state.lessonsOn(tomorrow) ?? const <Course>[];
@@ -832,18 +921,26 @@ class _TodayScheduleCard extends StatelessWidget {
 
     final String heading;
     int? groupCount;
-    var showEarlyEight = false;
+    String? earlyClassTime;
 
     if (todayLessons == null) {
       heading = '今日课程';
     } else if (showTodayTimeline) {
-      heading = '今日课程';
+      heading = allTodayEnded ? '今日课程（已结束）' : '今日课程';
       groupCount = todayItems.length;
     } else {
       heading = '明日课程 · 周${_weekdayChars[tomorrow.weekday - 1]}';
-      // 明日预告只保留分组标题与早八提示，不再重复显示门数。
-      showEarlyEight = tomorrowItems.isNotEmpty &&
-          tomorrowItems.first.startTime == '08:00';
+      // 明日预告只保留分组标题与早八/首节提示，跟随第 1 节作息时间而非硬编码 08:00。
+      if (tomorrowItems.isNotEmpty) {
+        final firstItem = tomorrowItems.first;
+        final firstSlotStart = _firstSlotStartTime();
+        final isFirstSlot =
+            firstItem.course.sections.contains(1) ||
+            firstItem.startTime == firstSlotStart;
+        if (isFirstSlot) {
+          earlyClassTime = firstItem.startTime ?? firstSlotStart;
+        }
+      }
     }
 
     Widget buildCourseList(List<_TimelineCourseItem> items) {
@@ -925,10 +1022,11 @@ class _TodayScheduleCard extends StatelessWidget {
           context,
           heading: heading,
           count: groupCount,
-          showEarlyEight: showEarlyEight,
+          earlyClassTime: earlyClassTime,
+          canToggleFinishedToday: allTodayEnded,
           muted: muted,
           dark: dark,
-              ),
+        ),
         const SizedBox(height: 8),
         WarmGroupedCard(
           key: const ValueKey('today-courses-card'),
@@ -1358,12 +1456,14 @@ class _CourseDetailFloatingCard extends StatelessWidget {
 
     final room = course.room.trim();
     final teacher = course.teacher.trim();
+    final flag = course.flag.trim();
     final note = course.note.trim();
     final infoRows = <(String, String)>[
       ('上课地点', room.isNotEmpty ? room : '未安排'),
       ('任课教师', teacher.isNotEmpty ? teacher : '未注明'),
       ('上课周次', _formatCourseWeeks(course)),
-      if (note.isNotEmpty) ('课程备注', note),
+      if (flag.isNotEmpty) ('课程备注', flag),
+      if (note.isNotEmpty) ('课程代码', note),
     ];
 
     final header = Padding(

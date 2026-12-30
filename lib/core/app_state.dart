@@ -67,7 +67,6 @@ class AppState extends ChangeNotifier {
   final TjracApi Function() _apiFactory;
   final DateTime Function() _clock;
   final WidgetPublisher _widgets;
-  int _preserveCredentialsDepth = 0;
 
   JwxtCredentialStore get credentialStore => _credentialStore;
 
@@ -148,6 +147,8 @@ class AppState extends ChangeNotifier {
 
   DateTime now() => _clock();
   bool get hasSession => _cookieHeader != null && _cookieHeader!.isNotEmpty;
+  bool get hasOfflineData =>
+      schedule != null || gradeMeta != null || examMeta != null;
   bool get isConfigured => true;
   int get currentWeek => weekFor(now());
   Semester get defaultSemester => Semester.fromDate(now());
@@ -430,13 +431,61 @@ class AppState extends ChangeNotifier {
     _timedExams = UpcomingExam.parse(items);
   }));
 
-  Future<void> refreshAll() async {
+  static bool _isFallbackNotice(CacheMeta? meta) =>
+      meta?.notice?.contains('当前学期暂未开放') == true;
+
+  Future<void> refreshAll({bool preserveSelectedTerms = false}) async {
     _busyCount++;
     if (_busyCount == 1) notifyListeners();
     try {
-      await refreshSchedule();
-      await refreshGrades();
-      await refreshExams();
+      final scheduleTerm =
+          preserveSelectedTerms && !_isFallbackNotice(scheduleMeta)
+          ? Semester.fromKey(scheduleMeta?.termKey)
+          : null;
+      final gradesAllTerms =
+          preserveSelectedTerms && gradeMeta?.allTerms == true;
+      final gradesTerm =
+          preserveSelectedTerms &&
+              !gradesAllTerms &&
+              !_isFallbackNotice(gradeMeta)
+          ? Semester.fromKey(gradeMeta?.termKey)
+          : null;
+      final examsTerm = preserveSelectedTerms && !_isFallbackNotice(examMeta)
+          ? Semester.fromKey(examMeta?.termKey)
+          : null;
+
+      Object? sessionError;
+      Object? firstError;
+      StackTrace? firstStack;
+
+      Future<void> runTask(Future<void> Function() task) async {
+        try {
+          await task();
+        } on ScheduleSessionExpiredException catch (e) {
+          sessionError ??= e;
+        } catch (e, st) {
+          firstError ??= e;
+          firstStack ??= st;
+        }
+      }
+
+      await Future.wait([
+        runTask(() => refreshSchedule(term: scheduleTerm)),
+        runTask(
+          () => refreshGrades(
+            requested: gradesTerm,
+            allTerms: gradesAllTerms,
+          ),
+        ),
+        runTask(() => refreshExams(term: examsTerm)),
+      ]);
+
+      if (sessionError != null) {
+        throw sessionError!;
+      }
+      if (firstError != null) {
+        Error.throwWithStackTrace(firstError!, firstStack!);
+      }
     } finally {
       _busyCount = _busyCount > 0 ? _busyCount - 1 : 0;
       notifyListeners();
@@ -454,32 +503,24 @@ class AppState extends ChangeNotifier {
     );
   }
 
-  /// Clears active portal cookies before entering the login screen.
+  /// Prepares state before entering the login screen without destroying an
+  /// existing session cookie prematurely (cancelling relogin keeps the current
+  /// session intact until new cookies are saved).
   ///
-  /// Session-expiry relogin keeps locally encrypted credentials for autofill,
-  /// whereas explicit account switching clears them immediately to avoid
-  /// cross-account autofill.
+  /// When [clearCredentials] is true (explicit account switching), locally
+  /// encrypted credentials are cleared immediately to avoid cross-account
+  /// autofill.
   Future<void> prepareForRelogin({bool clearCredentials = false}) async {
     if (clearCredentials) {
-      await clearSession();
       unawaited(_credentialStore.clearCredentials());
-      return;
-    }
-    _preserveCredentialsDepth++;
-    try {
-      await clearSession();
-    } finally {
-      _preserveCredentialsDepth--;
     }
   }
 
   Future<void> clearSession({bool clearCache = false}) async {
     await _secure.delete(key: cookieKey);
-    if (_preserveCredentialsDepth == 0) {
-      unawaited(
-        _credentialStore.clearCredentials(clearRememberFlag: clearCache),
-      );
-    }
+    unawaited(
+      _credentialStore.clearCredentials(clearRememberFlag: clearCache),
+    );
     _cookieHeader = null;
     sessionExpired = false;
     if (clearCache) {
@@ -492,12 +533,27 @@ class AppState extends ChangeNotifier {
       exams = const [];
       examMeta = null;
       _starts.clear();
+      slots = defaultTimetableSlots;
+      remindersEnabled = true;
+      reminderDays = 7;
+      palette = AppPalette.standard;
+      themeMode = AppThemeMode.system;
+      reduceGlass = false;
+      hapticStrength = HapticStrength.medium;
+      PaperHaptics.setStrength(hapticStrength);
       await prefs.remove(scheduleCacheKey);
       await prefs.remove(gradeCacheKey);
       _timedExams = const [];
       _closedExams.clear();
       await prefs.remove(examCacheKey);
       await prefs.remove(closedExamsKey);
+      await prefs.remove(reminderKey);
+      await prefs.remove(slotsKey);
+      await prefs.remove(paletteKey);
+      await prefs.remove(darkModeKey);
+      await prefs.remove(themeModeKey);
+      await prefs.remove(reduceGlassKey);
+      await prefs.remove(hapticStrengthKey);
       for (final key in prefs.getKeys().where((k) => k.startsWith(calibrationPrefix) || k.startsWith(editsPrefix)).toList()) {
         await prefs.remove(key);
       }

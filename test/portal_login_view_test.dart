@@ -42,7 +42,7 @@ class _State extends AppState {
   }
 
   @override
-  Future<void> refreshAll() async {
+  Future<void> refreshAll({bool preserveSelectedTerms = false}) async {
     refreshes++;
     if (refreshGate != null) {
       await refreshGate!.future;
@@ -742,8 +742,8 @@ void main() {
         find.byType(TjracLoginScreen, skipOffstage: false),
         findsOneWidget,
       );
-      expect(t.widget<LoginView>(find.byType(LoginView)).showBack, isFalse);
-      expect(state.signedIn, isFalse);
+      expect(t.widget<LoginView>(find.byType(LoginView)).showBack, isTrue);
+      expect(state.signedIn, isTrue);
       expect(state.sessionExpired, isFalse);
       expect(find.byKey(const ValueKey('portal-expired-banner')), findsNothing);
       await t.binding.handlePopRoute();
@@ -778,8 +778,8 @@ void main() {
         find.byType(TjracLoginScreen, skipOffstage: false),
         findsOneWidget,
       );
-      expect(t.widget<LoginView>(find.byType(LoginView)).showBack, isFalse);
-      expect(state.signedIn, isFalse);
+      expect(t.widget<LoginView>(find.byType(LoginView)).showBack, isTrue);
+      expect(state.signedIn, isTrue);
       expect(state.sessionExpired, isFalse);
       expect(
         find.byKey(const ValueKey('portal-expired-confirm-card')),

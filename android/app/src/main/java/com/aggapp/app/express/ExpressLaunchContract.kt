@@ -11,6 +11,7 @@ import com.aggapp.core.model.Platform
 object ExpressLaunchContract {
     const val CHANNEL = "renai_campus/express_module"
     const val OPEN_EXPRESS = "openExpress"
+    const val CLEAR_ALL_DATA = "clearAllData"
     const val EXTRA_TAB = "tab"
     const val EXTRA_PLATFORM = "platform"
     const val EXTRA_IS_DARK = "isDark"

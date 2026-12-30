@@ -4,6 +4,7 @@ import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show MethodChannel;
 
 import '../../core/app_state.dart';
 import '../../core/platform/assist_bridge.dart';
@@ -24,6 +25,8 @@ import '../../core/ui/warm_scroll_edge_fade.dart';
 import '../../core/ui/warm_segmented_control.dart';
 import '../../data/app_update_service.dart';
 import '../../theme/palette.dart';
+import '../water/water_code.dart';
+import '../water/water_code_cache.dart';
 import 'class_reminder_screen.dart';
 import 'desktop_widgets_screen.dart';
 import 'timetable_slots_page.dart';
@@ -35,11 +38,14 @@ class SettingsScreen extends StatelessWidget {
   final AppState state;
   final AppUpdateService? updateService;
 
+  static const _nativeChannel = MethodChannel('newclass/native');
+  static const _expressChannel = MethodChannel('renai_campus/express_module');
+
   Future<void> _clearEverything(BuildContext context) async {
     final confirmed = await showWarmPaperConfirmDialog(
       context: context,
       title: '退出并清除全部数据？',
-      message: '将清空登录账号、本地课表缓存、成绩记录与个性化外观设置，操作无法撤销。',
+      message: '将清空教务账号、本地课表与成绩缓存、个性化外观设置、用水码链接及已绑定的快递账号，操作无法撤销。',
       cancelLabel: '取消',
       confirmLabel: '确认清除',
       tone: WarmConfirmTone.destructive,
@@ -50,6 +56,20 @@ class SettingsScreen extends StatelessWidget {
     );
     if (confirmed) {
       await state.clearSession(clearCache: true);
+      WaterCodeSessionCache.instance.clearAndBumpGeneration();
+      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+        try {
+          await WaterCodeBridge.clearUrl();
+        } catch (_) {}
+        try {
+          await _expressChannel.invokeMethod<bool>('clearAllData');
+        } catch (_) {}
+      }
+      try {
+        await _nativeChannel.invokeMethod<void>('clearCookies', {
+          'url': 'http://jwgl.tjrac.edu.cn',
+        });
+      } catch (_) {}
     }
   }
 
@@ -810,8 +830,9 @@ class _SessionCard extends StatelessWidget {
                     key: const ValueKey('settings-login'),
                     weight: PressWeight.medium,
                     borderRadius: BorderRadius.circular(14),
-                    onTap: () =>
-                        openPortalLogin(context, state, showBack: false),
+                    onTap: state.busy
+                        ? null
+                        : () => openPortalLogin(context, state, showBack: true),
                     child: SizedBox(
                       height: 44,
                       child: DecoratedBox(
@@ -972,12 +993,14 @@ class _SessionCard extends StatelessWidget {
                       key: const ValueKey('settings-login'),
                       icon: CupertinoIcons.arrow_right_circle,
                       label: '重新登录',
-                      onTap: () => openPortalLogin(
-                        context,
-                        state,
-                        showBack: true,
-                        clearSavedCredentials: !state.sessionExpired,
-                      ),
+                      onTap: state.busy
+                          ? null
+                          : () => openPortalLogin(
+                              context,
+                              state,
+                              showBack: true,
+                              clearSavedCredentials: !state.sessionExpired,
+                            ),
                     ),
                     const SizedBox(width: 10),
                     actionPill(

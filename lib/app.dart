@@ -105,15 +105,19 @@ class _StartupPage extends StatefulWidget {
 }
 
 class _StartupPageState extends State<_StartupPage> {
-  // AppState.load has finished. Check once: in-app sign-in clears the old
-  // session before pushing its own route and must not replace the shell.
+  // AppState.load has finished. Check once: in-app sign-in must not replace the
+  // shell, and cached offline data stays accessible even without an active session.
   late final bool _isFirstLogin =
-      !widget.state.hasSession && !widget.state.sessionExpired;
+      !widget.state.hasSession &&
+      !widget.state.sessionExpired &&
+      !widget.state.hasOfflineData;
   late _StartupStage _stage =
-      (!widget.state.hasSession || widget.state.sessionExpired)
-      ? _StartupStage.login
-      : _StartupStage.home;
+      (widget.state.hasSession && !widget.state.sessionExpired) ||
+          widget.state.hasOfflineData
+      ? _StartupStage.home
+      : _StartupStage.login;
   bool _pendingOnboardingOverview = false;
+  bool _firstSyncHadError = false;
   Timer? _syncTimeoutTimer;
 
   @override
@@ -126,6 +130,7 @@ class _StartupPageState extends State<_StartupPage> {
     if (_stage != _StartupStage.login) return;
     if (_isFirstLogin) {
       _pendingOnboardingOverview = !widget.state.onboardingOverviewSeen;
+      _firstSyncHadError = false;
       setState(() => _stage = _StartupStage.syncing);
       _runFirstLoginSync();
       return;
@@ -139,7 +144,9 @@ class _StartupPageState extends State<_StartupPage> {
   void _runFirstLoginSync() {
     _syncTimeoutTimer?.cancel();
     _syncTimeoutTimer = Timer(widget.firstSyncTimeout, _finishFirstSync);
-    final syncFuture = widget.state.refreshAll().catchError((_) {});
+    final syncFuture = widget.state.refreshAll().catchError((Object _) {
+      _firstSyncHadError = true;
+    });
     unawaited(syncFuture.whenComplete(_finishFirstSync));
   }
 
@@ -147,8 +154,18 @@ class _StartupPageState extends State<_StartupPage> {
     if (!mounted || _stage != _StartupStage.syncing) return;
     _syncTimeoutTimer?.cancel();
     _syncTimeoutTimer = null;
-    PaperHaptics.confirm();
+    final hadError = _firstSyncHadError;
+    if (!hadError) {
+      PaperHaptics.confirm();
+    }
     setState(() => _stage = _StartupStage.home);
+    if (hadError) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          showMessage(context, '部分数据首次同步失败，可下拉刷新重试');
+        }
+      });
+    }
   }
 
   @override

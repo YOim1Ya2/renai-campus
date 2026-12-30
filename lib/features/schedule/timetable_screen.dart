@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
@@ -83,11 +84,16 @@ class _TimetableScreenState extends State<TimetableScreen> {
   int? _week;
   Semester? _weekTerm;
   DateTime? _browsedMonday;
+  Timer? _clockTimer;
+  late final AppLifecycleListener _lifecycle;
+
   AppState get state => widget.state;
   Semester get _term =>
       state.selectedSemester ??
       Semester.fromKey(state.schedule?.semester) ??
       state.defaultSemester;
+  bool get _isFallbackTerm =>
+      state.scheduleMeta?.notice?.contains('当前学期暂未开放') == true;
   int get _maxWeek => state.schedule?.maxWeek ?? 20;
   int get _weekShown =>
       (_weekTerm == _term &&
@@ -95,6 +101,39 @@ class _TimetableScreenState extends State<TimetableScreen> {
               ? _week ?? state.currentWeek
               : state.currentWeek)
           .clamp(1, _maxWeek);
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(
+      onResume: _onClockTick,
+      onPause: () => _clockTimer?.cancel(),
+    );
+    _scheduleClockTick();
+  }
+
+  void _scheduleClockTick() {
+    _clockTimer?.cancel();
+    final now = state.now();
+    final delay = Duration(
+      seconds: 60 - now.second,
+      milliseconds: -now.millisecond,
+    );
+    _clockTimer = Timer(delay, _onClockTick);
+  }
+
+  void _onClockTick() {
+    if (!mounted) return;
+    setState(() {});
+    _scheduleClockTick();
+  }
+
+  @override
+  void dispose() {
+    _clockTimer?.cancel();
+    _lifecycle.dispose();
+    super.dispose();
+  }
 
   void _selectWeek(int week) {
     if (week < 1 || week > _maxWeek) return;
@@ -118,7 +157,8 @@ class _TimetableScreenState extends State<TimetableScreen> {
   }
 
   void _returnToCurrent() {
-    if (_term != state.defaultSemester || state.schedule == null) {
+    if ((_term != state.defaultSemester && !_isFallbackTerm) ||
+        state.schedule == null) {
       _refresh(resetWeek: true);
     } else {
       _selectWeek(state.currentWeek.clamp(1, _maxWeek));
@@ -658,7 +698,10 @@ class _TimetableScreenState extends State<TimetableScreen> {
     final term = _term;
     final week = _weekShown;
     final maxWeek = _maxWeek;
-    final away = term != state.defaultSemester || week != state.currentWeek;
+    final currentClamped = state.currentWeek.clamp(1, maxWeek);
+    final away =
+        (term != state.defaultSemester && !_isFallbackTerm) ||
+        week != currentClamped;
     final bottom = math.max(
       100.0,
       MediaQuery.viewPaddingOf(context).bottom + 8,
@@ -813,7 +856,10 @@ class _TimetableScreenState extends State<TimetableScreen> {
                             width: buttonWidth,
                             enabled: !state.busy,
                             onTap: () => _refresh(
-                              term: term == state.defaultSemester ? null : term,
+                              term: (term == state.defaultSemester ||
+                                      _isFallbackTerm)
+                                  ? null
+                                  : term,
                             ),
                             child: SizedBox.square(
                               dimension: 18,
@@ -930,7 +976,9 @@ class _TimetableScreenState extends State<TimetableScreen> {
                   topOffset: 8,
                   busy: state.busy,
                   onRefresh: () => _refresh(
-                    term: term == state.defaultSemester ? null : term,
+                    term: (term == state.defaultSemester || _isFallbackTerm)
+                        ? null
+                        : term,
                   ),
                   child: ListView(
                     physics: const TautBouncingScrollPhysics.pullToRefresh(),
@@ -979,7 +1027,10 @@ class _TimetableScreenState extends State<TimetableScreen> {
                             slotHeight: slotHeight,
                             textScale: textScale,
                             onRefresh: () => _refresh(
-                              term: term == state.defaultSemester ? null : term,
+                              term: (term == state.defaultSemester ||
+                                      _isFallbackTerm)
+                                  ? null
+                                  : term,
                             ),
                             onBlock: (block) => _showBlock(block, pageWeek),
                             onAddAt: (day, section) => _addCourse(

@@ -1341,12 +1341,12 @@ void main() {
       await t.tapAt(const Offset(195, 760));
       await t.pumpAndSettle();
 
-      // Account logout immediately clears snapshot and advances generation.
+      // Academic portal session changes must not wipe the independent water-code cache.
       final genBeforeLogout = cache.generation;
       state.simulateLogout();
       await t.pump();
-      expect(cache.snapshot, isNull);
-      expect(cache.generation, greaterThan(genBeforeLogout));
+      expect(cache.snapshot?.state.code, _digits(0));
+      expect(cache.generation, genBeforeLogout);
       expect(t.takeException(), isNull);
     },
   );

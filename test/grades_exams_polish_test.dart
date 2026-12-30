@@ -2,6 +2,7 @@ import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:renai_campus/core/app_state.dart';
+import 'package:renai_campus/core/exam_reminders.dart';
 import 'package:renai_campus/core/semester.dart';
 import 'package:renai_campus/core/ui/dot_matrix_loader.dart';
 import 'package:renai_campus/core/ui/portal_widgets.dart';
@@ -169,7 +170,7 @@ void main() {
         final lightColors = AppTheme.light(palette.name).colorScheme;
         final darkColors = AppTheme.dark(palette.name).colorScheme;
 
-        for (final score in ['95', '90', '优秀', '优', 'A', 'A+']) {
+        for (final score in ['95', '90', '优秀', '优', 'A', 'A+', 'A-']) {
           expect(
             gradeScoreColor(score, dark: false, colors: lightColors),
             const Color(0xFF15803D),
@@ -525,5 +526,127 @@ void main() {
         },
       );
     }
+  });
+
+  group('EDU-1 & EDU-2 regressions', () {
+    test('examStart and examEnd support Chinese meridiem and ongoing status', () {
+      final start = examStart('2026-06-15 下午 2:00-4:00');
+      final end = examEnd('2026-06-15 下午 2:00-4:00');
+      expect(start, DateTime(2026, 6, 15, 14, 0));
+      expect(end, DateTime(2026, 6, 15, 16, 0));
+      expect(
+        isExamOngoing(start!, end, DateTime(2026, 6, 15, 14, 30)),
+        isTrue,
+      );
+      expect(
+        isExamEnded(start, end, DateTime(2026, 6, 15, 14, 30)),
+        isFalse,
+      );
+      expect(
+        isExamEnded(start, end, DateTime(2026, 6, 15, 16, 0)),
+        isTrue,
+      );
+    });
+
+    test('GradeSummaryStats deduplicates retakes and excludes failing credits', () {
+      final stats = GradeSummaryStats.fromGrades([
+        const GradeRecord(
+          courseCode: 'M101',
+          courseName: '高等数学',
+          credit: '4.0',
+          score: '52',
+          gpa: '0.0',
+          nature: '必修',
+          examType: '正常考试',
+          teacher: '李教授',
+        ),
+        const GradeRecord(
+          courseCode: 'M101',
+          courseName: '高等数学',
+          credit: '4.0',
+          score: '78',
+          gpa: '2.8',
+          nature: '必修',
+          examType: '补考',
+          teacher: '李教授',
+        ),
+        const GradeRecord(
+          courseCode: 'E101',
+          courseName: '大学英语',
+          credit: '3.0',
+          score: '不及格',
+          gpa: '0.0',
+          nature: '必修',
+          examType: '正常考试',
+          teacher: '王老师',
+        ),
+      ]);
+      expect(stats.count, 2);
+      expect(stats.creditText, '4.0');
+    });
+
+    testWidgets('ExamScreen keeps ongoing exam active and shows real seat number zwh', (tester) async {
+      now = DateTime(2026, 6, 15, 14, 30);
+      const term = Semester(2025, 12);
+      state.examMeta = CacheMeta(
+        termKey: term.key,
+        termLabel: term.label,
+        allTerms: false,
+        notice: null,
+        fetchedAt: now,
+      );
+      state.exams = [
+        ExamRecord.fromPortal({
+          'ksmc': '期末考试',
+          'kcmc': '计算机网络',
+          'kssj': '2026-06-15 下午 14:00-16:00',
+          'cdmc': '第一教学楼101',
+          'cdjc': '1-101',
+          'zwh': '18',
+        }),
+      ];
+      await pumpPage(tester, ExamScreen(state: state));
+      expect(find.text('即将考试'), findsOneWidget);
+      expect(find.text('已结束'), findsNothing);
+      expect(find.text('进行中'), findsOneWidget);
+      expect(find.text('第一教学楼101 · 1-101 · 18号座'), findsOneWidget);
+    });
+
+    testWidgets('GradesScreen groups all-terms records by academic year and semester', (tester) async {
+      state.gradeMeta = CacheMeta(
+        termKey: '',
+        termLabel: allTermsLabel,
+        allTerms: true,
+        notice: null,
+        fetchedAt: now,
+      );
+      state.grades = [
+        GradeRecord.fromPortal({
+          'kch': 'C1',
+          'kcmc': '旧学期课程',
+          'xf': '2.0',
+          'cj': '88',
+          'jd': '3.8',
+          'xnmmc': '2024-2025',
+          'xqmmc': '1',
+        }),
+        GradeRecord.fromPortal({
+          'kch': 'C2',
+          'kcmc': '新学期课程',
+          'xf': '3.0',
+          'cj': '93',
+          'jd': '4.3',
+          'xnmmc': '2025-2026',
+          'xqmmc': '2',
+        }),
+      ];
+      await pumpPage(tester, GradesScreen(state: state));
+      expect(find.text('2025-2026 学年 · 第 2 学期'), findsOneWidget);
+      expect(find.text('2024-2025 学年 · 第 1 学期'), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text('新学期课程')).dy,
+        lessThan(tester.getTopLeft(find.text('旧学期课程')).dy),
+      );
+    });
   });
 }

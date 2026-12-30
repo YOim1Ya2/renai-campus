@@ -64,15 +64,12 @@ class _HomeShellState extends State<HomeShell> {
   Timer? _updateCheckTimer;
   late final AppLifecycleListener _lifecycle;
   bool _onboardingTriggered = false;
-  late bool _hadSession;
 
   AppState get state => widget.state;
 
   @override
   void initState() {
     super.initState();
-    _hadSession = state.hasSession;
-    state.addListener(_onState);
     _lifecycle = AppLifecycleListener(
       onResume: () {
         _scheduleMidnight();
@@ -168,15 +165,7 @@ class _HomeShellState extends State<HomeShell> {
     _updateCheckTimer?.cancel();
     _lifecycle.dispose();
     _index.dispose();
-    state.removeListener(_onState);
     super.dispose();
-  }
-
-  void _onState() {
-    if (state.hasSession != _hadSession) {
-      _hadSession = state.hasSession;
-      WaterCodeSessionCache.instance.clearAndBumpGeneration();
-    }
   }
 
   void _selectTab(int index) => _index.value = index;

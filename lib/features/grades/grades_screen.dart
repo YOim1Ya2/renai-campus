@@ -33,17 +33,66 @@ class GradeSummaryStats {
   String get creditText =>
       totalCredit == null ? '—' : totalCredit!.toStringAsFixed(1);
 
+  static bool isFailingScore(String rawScore) {
+    final s = rawScore.trim();
+    if (s.isEmpty || s == '—' || s == '缓考') return false;
+    final numeric = double.tryParse(s);
+    if (numeric != null) return numeric < 60;
+    final upper = s.toUpperCase();
+    return upper == 'F' ||
+        s.contains('不及格') ||
+        s.contains('不通过') ||
+        s.contains('不合格') ||
+        s.contains('缺考') ||
+        s.contains('作弊');
+  }
+
+  static double _gradeRank(GradeRecord g) {
+    final passingBonus = isFailingScore(g.score) ? 0.0 : 1000.0;
+    final gpa = double.tryParse(g.gpa.trim());
+    if (gpa != null) return passingBonus + 100.0 + gpa;
+    final score = double.tryParse(g.score.trim());
+    if (score != null) return passingBonus + score;
+    return passingBonus;
+  }
+
+  static List<GradeRecord> _dedupeByCourse(List<GradeRecord> grades) {
+    final order = <String>[];
+    final best = <String, GradeRecord>{};
+    for (var i = 0; i < grades.length; i++) {
+      final g = grades[i];
+      final code = g.courseCode.trim();
+      final name = g.courseName.trim();
+      final key = code.isNotEmpty && name.isNotEmpty
+          ? 'course:$code::$name'
+          : (code.isNotEmpty
+                ? 'code:$code'
+                : (name.isNotEmpty ? 'name:$name' : 'idx:$i'));
+      final existing = best[key];
+      if (existing == null) {
+        order.add(key);
+        best[key] = g;
+      } else if (_gradeRank(g) >= _gradeRank(existing)) {
+        best[key] = g;
+      }
+    }
+    return [for (final k in order) best[k]!];
+  }
+
   factory GradeSummaryStats.fromGrades(List<GradeRecord> grades) {
+    final effective = _dedupeByCourse(grades);
     var weightedSum = 0.0;
     var weightedCredit = 0.0;
-    var creditSum = 0.0;
+    var earnedCreditSum = 0.0;
     var hasCredit = false;
 
-    for (final g in grades) {
+    for (final g in effective) {
       final credit = double.tryParse(g.credit.trim());
       if (credit != null && credit >= 0) {
-        creditSum += credit;
         hasCredit = true;
+        if (!isFailingScore(g.score)) {
+          earnedCreditSum += credit;
+        }
       }
       if (credit != null && credit > 0) {
         final gpa = double.tryParse(g.gpa.trim());
@@ -56,8 +105,8 @@ class GradeSummaryStats {
 
     return GradeSummaryStats(
       weightedGpa: weightedCredit > 0 ? weightedSum / weightedCredit : null,
-      totalCredit: hasCredit ? creditSum : null,
-      count: grades.length,
+      totalCredit: hasCredit ? earnedCreditSum : null,
+      count: effective.length,
     );
   }
 }
@@ -100,7 +149,11 @@ Color gradeScoreColor(
       s.contains('作弊')) {
     return dark ? const Color(0xFFFFB4AB) : const Color(0xFFA52E2A);
   }
-  if (upper == 'A+' || upper == 'A' || s == '优秀' || s == '优') {
+  if (upper == 'A+' ||
+      upper == 'A' ||
+      upper == 'A-' ||
+      s == '优秀' ||
+      s == '优') {
     return dark ? const Color(0xFF86EFAC) : const Color(0xFF15803D);
   }
   if (upper == 'B' ||
@@ -296,6 +349,14 @@ class GradesScreen extends StatelessWidget {
                                 detail: '该学期可能尚未公布成绩，或还未参加考试',
                               ),
                             )
+                          else if (isAllTerms &&
+                              state.grades.any((g) => g.hasTermInfo))
+                            ..._buildGroupedByTerm(
+                              context,
+                              state.grades,
+                              dark: dark,
+                              warm: warm,
+                            )
                           else
                             WarmGroupedCard(
                               key: const ValueKey('grades-grouped-card'),
@@ -332,6 +393,54 @@ class GradesScreen extends StatelessWidget {
         );
       },
     );
+  }
+
+  List<Widget> _buildGroupedByTerm(
+    BuildContext context,
+    List<GradeRecord> grades, {
+    required bool dark,
+    required bool warm,
+  }) {
+    final grouped = <String, ({int sortKey, List<GradeRecord> items})>{};
+    for (final g in grades) {
+      final label = g.termLabel.isNotEmpty ? g.termLabel : '其他学期';
+      final entry = grouped.putIfAbsent(
+        label,
+        () => (sortKey: g.termSortKey, items: <GradeRecord>[]),
+      );
+      entry.items.add(g);
+    }
+    final sections = grouped.entries.toList()
+      ..sort((a, b) => b.value.sortKey.compareTo(a.value.sortKey));
+
+    return [
+      for (var s = 0; s < sections.length; s++) ...[
+        if (s > 0) const SizedBox(height: 18),
+        Padding(
+          padding: const EdgeInsets.only(left: 4, bottom: 8),
+          child: Text(
+            sections[s].key,
+            style: warmSectionTitleStyle(context),
+          ),
+        ),
+        WarmGroupedCard(
+          key: s == 0 ? const ValueKey('grades-grouped-card') : null,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (var i = 0; i < sections[s].value.items.length; i++) ...[
+                if (i > 0) const WarmCardDivider(indent: 16, endIndent: 16),
+                _GradeRow(
+                  record: sections[s].value.items[i],
+                  dark: dark,
+                  warm: warm,
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    ];
   }
 }
 

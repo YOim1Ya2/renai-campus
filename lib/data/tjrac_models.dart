@@ -11,6 +11,8 @@ class GradeRecord {
     required this.nature,
     required this.examType,
     required this.teacher,
+    this.academicYear = '',
+    this.semesterName = '',
   });
 
   final String courseCode;
@@ -21,6 +23,40 @@ class GradeRecord {
   final String nature;
   final String examType;
   final String teacher;
+  final String academicYear;
+  final String semesterName;
+
+  bool get hasTermInfo =>
+      academicYear.trim().isNotEmpty || semesterName.trim().isNotEmpty;
+
+  String get termLabel {
+    final year = academicYear.trim();
+    final sem = semesterName.trim();
+    if (year.isEmpty && sem.isEmpty) return '';
+    final formattedSem = switch (sem) {
+      '1' || '3' => '第 1 学期',
+      '2' || '12' => '第 2 学期',
+      '3学期' => '第 3 学期',
+      _ => sem.isEmpty ? '' : (sem.contains('学期') ? sem : '第 $sem 学期'),
+    };
+    if (year.isEmpty) return formattedSem;
+    if (formattedSem.isEmpty) return '$year 学年';
+    return '$year 学年 · $formattedSem';
+  }
+
+  /// Descending-friendly sort key: higher academic year and semester sort first.
+  int get termSortKey {
+    final yearMatch = RegExp(r'(\d{4})').firstMatch(academicYear);
+    final year = yearMatch == null ? 0 : (int.tryParse(yearMatch.group(1)!) ?? 0);
+    final sem = semesterName.trim();
+    final semRank = switch (sem) {
+      '1' || '3' || '第一学期' || '第1学期' || '秋' => 1,
+      '2' || '12' || '第二学期' || '第2学期' || '春' => 2,
+      '16' || '第三学期' || '第3学期' || '夏' => 3,
+      _ => int.tryParse(RegExp(r'\d+').firstMatch(sem)?.group(0) ?? '') ?? 0,
+    };
+    return year * 10 + semRank;
+  }
 
   factory GradeRecord.fromPortal(Map<String, dynamic> json) {
     String text(String key) {
@@ -40,6 +76,8 @@ class GradeRecord {
       nature: text('kcxzmc'),
       examType: text('ksxz'),
       teacher: text('jsxm'),
+      academicYear: text('xnmmc').isNotEmpty ? text('xnmmc') : text('xnm'),
+      semesterName: text('xqmmc').isNotEmpty ? text('xqmmc') : text('xqm'),
     );
   }
 
@@ -52,6 +90,8 @@ class GradeRecord {
     nature: '${json['kcxzmc'] ?? json['nature'] ?? ''}',
     examType: '${json['ksxz'] ?? json['examType'] ?? ''}',
     teacher: '${json['jsxm'] ?? json['teacher'] ?? ''}',
+    academicYear: '${json['xnmmc'] ?? json['academicYear'] ?? ''}',
+    semesterName: '${json['xqmmc'] ?? json['semesterName'] ?? ''}',
   );
 
   Map<String, dynamic> toJson() => {
@@ -63,6 +103,8 @@ class GradeRecord {
     'kcxzmc': nature,
     'ksxz': examType,
     'jsxm': teacher,
+    if (academicYear.isNotEmpty) 'xnmmc': academicYear,
+    if (semesterName.isNotEmpty) 'xqmmc': semesterName,
   };
 }
 
@@ -73,6 +115,7 @@ class ExamRecord {
     required this.courseName,
     required this.room,
     required this.seat,
+    this.seatNo = '',
   });
 
   final String name;
@@ -80,6 +123,25 @@ class ExamRecord {
   final String courseName;
   final String room;
   final String seat;
+  final String seatNo;
+
+  String get formattedSeatNo {
+    final s = seatNo.trim();
+    if (s.isEmpty) return '';
+    return s.contains('座') ? s : '$s号座';
+  }
+
+  String get displayLocation {
+    final r = room.trim();
+    final s = seat.trim();
+    final z = formattedSeatNo;
+    final parts = <String>[
+      if (r.isNotEmpty) r,
+      if (s.isNotEmpty && s != r) s,
+      if (z.isNotEmpty && z != s && z != r) z,
+    ];
+    return parts.join(' · ');
+  }
 
   factory ExamRecord.fromPortal(Map<String, dynamic> json) {
     String text(String key) => json[key] == null ? '' : '${json[key]}'.trim();
@@ -89,6 +151,7 @@ class ExamRecord {
       courseName: text('kcmc'),
       room: text('cdmc'),
       seat: text('cdjc'),
+      seatNo: text('zwh'),
     );
   }
 
@@ -98,6 +161,7 @@ class ExamRecord {
     courseName: '${json['kcmc'] ?? json['courseName'] ?? ''}',
     room: '${json['cdmc'] ?? json['room'] ?? ''}',
     seat: '${json['cdjc'] ?? json['seat'] ?? ''}',
+    seatNo: '${json['zwh'] ?? json['seatNo'] ?? ''}',
   );
 
   Map<String, dynamic> toJson() => {
@@ -106,6 +170,7 @@ class ExamRecord {
     'kcmc': courseName,
     'cdmc': room,
     'cdjc': seat,
+    if (seatNo.isNotEmpty) 'zwh': seatNo,
   };
 }
 

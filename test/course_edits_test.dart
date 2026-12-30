@@ -356,11 +356,11 @@ void main() {
       await sync([row]);
       await open(t);
       await tap(t, key('timetable-add-course'));
-      await tap(t, find.text('下一步'));
+      await tap(t, find.text('保存'));
       expect(find.text('请输入课程名'), findsOneWidget);
       await t.enterText(key('field-课程名'), '自习');
       await tap(t, find.byTooltip('颜色 2'));
-      await tap(t, find.text('下一步'));
+      await tap(t, find.text('保存'));
       expect(find.textContaining('时间冲突'), findsOneWidget);
       expect(find.textContaining(term.label).last, findsOneWidget);
       await tap(t, find.text('仍然保存'));
@@ -391,7 +391,7 @@ void main() {
       await tap(t, find.text('编辑'));
       await tap(t, find.text('全部适用周'));
       await t.enterText(key('field-地点'), '实验室');
-      await tap(t, find.text('下一步'));
+      await tap(t, find.text('保存'));
       final result = state.schedule!.courses.single;
       expect(result.room, '实验室');
       expect(result.weeks, [1, 3, 6]);
@@ -423,7 +423,7 @@ void main() {
       await tap(t, find.text('编辑'));
       await tap(t, find.text('全部适用周'));
       await t.enterText(key('field-指定周次（可选，如 1,3,6）'), '1,5');
-      await tap(t, find.text('下一步'));
+      await tap(t, find.text('保存'));
       expect(find.textContaining('将移除 1 次'), findsOneWidget);
       await tap(t, find.text('取消'));
       expect(state.schedule!.coursesFor(week: 7), hasLength(1));
@@ -497,7 +497,7 @@ void main() {
       await t.enterText(key('field-课程名'), next);
       await tap(t, key('select-星期'));
       await tap(t, find.text(day).hitTestable().last);
-      await tap(t, find.text('下一步'));
+      await tap(t, find.text('保存'));
     }
 
     await move('数学', '调课甲', '星期二');
@@ -600,7 +600,7 @@ void main() {
       await t.enterText(key('field-课程名'), '音乐鉴赏');
       await tap(t, key('select-星期'));
       await tap(t, find.text('星期四').hitTestable().last);
-      await tap(t, find.text('下一步'));
+      await tap(t, find.text('保存'));
       expect(find.text('确认'), findsNothing);
       expect(state.schedule!.courses.any((c) => c.name == '音乐鉴赏'), isTrue);
       await tap(t, find.text('撤销'));
@@ -611,7 +611,7 @@ void main() {
       await tap(t, find.text('编辑'));
       await tap(t, find.text('全部适用周'));
       await t.enterText(key('field-地点'), '新教室');
-      await tap(t, find.text('下一步'));
+      await tap(t, find.text('保存'));
       expect(find.text('确认'), findsNothing);
       expect(state.schedule!.courses.single.room, '新教室');
       await tap(t, find.text('撤销'));

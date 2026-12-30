@@ -106,7 +106,7 @@ void showMessage(BuildContext context, String message) {
 Future<bool> openPortalLogin(
   BuildContext context,
   AppState state, {
-  bool showBack = false,
+  bool showBack = true,
   bool clearSavedCredentials = false,
 }) async {
   final navigator = Navigator.of(context);
@@ -127,8 +127,16 @@ Future<bool> openPortalLogin(
 Future<void> refreshAfterLogin(BuildContext context, AppState state) async {
   showMessage(context, '已获取教务会话，正在刷新课表、成绩和考试…');
   try {
-    await state.refreshAll();
-  } on ScheduleException {
+    await state.refreshAll(preserveSelectedTerms: true);
+  } on ScheduleSessionExpiredException {
     // Cache stays usable; passive expiry surfaces as the non-blocking hint.
-  } catch (_) {}
+  } on ScheduleException catch (error) {
+    if (context.mounted) {
+      showMessage(context, '部分数据刷新失败：${error.message}');
+    }
+  } catch (_) {
+    if (context.mounted) {
+      showMessage(context, '部分数据刷新失败，可下拉重试');
+    }
+  }
 }

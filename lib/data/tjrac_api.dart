@@ -49,7 +49,13 @@ class TjracApi {
     final location = response.headers['location'] ?? '';
     final body = utf8.decode(response.bodyBytes, allowMalformed: true).trim();
     final contentType = response.headers['content-type'] ?? '';
-    if (status == 901 || status == 302 || status == 301 || status == 303 || status == 307 || status == 308 || status == 401 || status == 403) {
+    if (status == 901 ||
+        status == 302 ||
+        status == 301 ||
+        status == 303 ||
+        status == 307 ||
+        status == 308 ||
+        status == 401) {
       throw const ScheduleSessionExpiredException();
     }
     if (location.contains('login_slogin') ||
@@ -57,6 +63,9 @@ class TjracApi {
         body.startsWith('<') ||
         _looksLikeSessionExpiredText(body)) {
       throw const ScheduleSessionExpiredException();
+    }
+    if (status == 403) {
+      throw const ScheduleException('教务访问受限（HTTP 403），请稍后再试');
     }
     if (status < 200 || status >= 300) {
       throw ScheduleException('教务服务暂时不可用（HTTP $status）');

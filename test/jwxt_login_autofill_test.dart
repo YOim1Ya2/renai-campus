@@ -429,16 +429,18 @@ void main() {
       await state.saveSessionCookies('JSESSIONID=a; route=b');
       expect(store.password, 'demo-saved-password');
 
-      // Session-expiry relogin clears session cookie without wiping stored password.
+      // Session-expiry relogin keeps existing session until new login succeeds
+      // and keeps stored password for autofill.
       await state.prepareForRelogin(clearCredentials: false);
-      expect(state.hasSession, isFalse);
+      expect(state.hasSession, isTrue);
       expect(store.clearCalls, 0);
       expect(store.password, 'demo-saved-password');
 
-      // Explicit account switch clears stored password immediately.
+      // Explicit account switch clears stored password immediately while still
+      // keeping the current session intact if the user cancels relogin.
       await state.saveSessionCookies('JSESSIONID=a; route=b');
       await state.prepareForRelogin(clearCredentials: true);
-      expect(state.hasSession, isFalse);
+      expect(state.hasSession, isTrue);
       expect(store.clearCalls, greaterThanOrEqualTo(1));
       expect(store.password, isNull);
 
@@ -556,7 +558,7 @@ void main() {
           find.byType(TjracLoginScreen, skipOffstage: false),
           findsOneWidget,
         );
-        expect(liveState.hasSession, isFalse);
+        expect(liveState.hasSession, isTrue);
         expect(store.clearCalls, 0);
         expect(store.password, 'demo-saved-password');
 

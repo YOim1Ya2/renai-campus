@@ -7,12 +7,14 @@ class _CourseEditor extends StatefulWidget {
     required this.max,
     required this.slots,
     required this.single,
+    this.submitLabel = '保存',
   });
   final Course initial;
   final String label;
   final int max;
   final List<int> slots;
   final bool single;
+  final String submitLabel;
 
   @override
   State<_CourseEditor> createState() => _CourseEditorState();
@@ -29,11 +31,9 @@ class _CourseEditorState extends State<_CourseEditor> {
   late int first = initial.weeks.firstOrNull ?? 1,
       last = initial.weeks.lastOrNull ?? widget.max;
   late int? color = initial.colorValue;
-  late String explicit =
-      initial.weeks.isNotEmpty && initial.weeks.length != last - first + 1
-      ? initial.weeks.join(',')
-      : '';
-  WeekFilter filter = WeekFilter.all;
+  late WeekFilter filter;
+  late String explicit;
+  late final TextEditingController _explicitController;
   String? error;
   final _scrollController = ScrollController();
   final _nameFocus = FocusNode();
@@ -41,9 +41,53 @@ class _CourseEditorState extends State<_CourseEditor> {
   final _teacherFocus = FocusNode();
   final _explicitFocus = FocusNode();
 
+  static ({WeekFilter filter, String explicit}) _inferInitialWeeks(
+    List<int> weeks,
+    int first,
+    int last,
+  ) {
+    if (weeks.isEmpty || weeks.length == last - first + 1) {
+      return (filter: WeekFilter.all, explicit: '');
+    }
+    final sorted = [...weeks]..sort();
+    if (sorted.length >= 2) {
+      final allOdd = sorted.every((w) => w.isOdd);
+      final allEven = sorted.every((w) => w.isEven);
+      if (allOdd) {
+        final expected = [
+          for (var w = first; w <= last; w++)
+            if (w.isOdd) w,
+        ];
+        if (expected.length == sorted.length) {
+          return (filter: WeekFilter.odd, explicit: '');
+        }
+      } else if (allEven) {
+        final expected = [
+          for (var w = first; w <= last; w++)
+            if (w.isEven) w,
+        ];
+        if (expected.length == sorted.length) {
+          return (filter: WeekFilter.even, explicit: '');
+        }
+      }
+    }
+    return (filter: WeekFilter.all, explicit: sorted.join(','));
+  }
+
+  void _clearExplicitIfRangeChanged() {
+    if (explicit.isNotEmpty) {
+      explicit = '';
+      _explicitController.clear();
+    }
+  }
+
   @override
   void initState() {
     super.initState();
+    final inferred = _inferInitialWeeks(initial.weeks, first, last);
+    filter = inferred.filter;
+    explicit = inferred.explicit;
+    _explicitController = TextEditingController(text: explicit);
     _explicitFocus.addListener(_onExplicitFocusChanged);
   }
 
@@ -73,6 +117,7 @@ class _CourseEditorState extends State<_CourseEditor> {
   @override
   void dispose() {
     _explicitFocus.removeListener(_onExplicitFocusChanged);
+    _explicitController.dispose();
     _nameFocus.dispose();
     _roomFocus.dispose();
     _teacherFocus.dispose();
@@ -257,28 +302,50 @@ class _CourseEditorState extends State<_CourseEditor> {
                         widget.single ? '上课周' : '起始周',
                         first,
                         weeks,
-                        (v) => first = v,
+                        (v) {
+                          first = v;
+                          _clearExplicitIfRangeChanged();
+                        },
                       ),
                       if (!widget.single) ...[
                         gap,
-                        _pick('结束周', last, weeks, (v) => last = v),
+                        _pick('结束周', last, weeks, (v) {
+                          last = v;
+                          _clearExplicitIfRangeChanged();
+                        }),
                         gap,
                         _pick(
                           '单双周',
                           filter.index,
                           [0, 1, 2],
-                          (v) => filter = WeekFilter.values[v],
+                          (v) {
+                            filter = WeekFilter.values[v];
+                            _clearExplicitIfRangeChanged();
+                          },
                           format: (v) => ['全部', '单周', '双周'][v],
                         ),
                       ],
                     ],
                   ),
                   if (!widget.single)
-                    _field(
-                      '指定周次（可选，如 1,3,6）',
-                      explicit,
-                      (v) => explicit = v,
-                      focusNode: _explicitFocus,
+                    Padding(
+                      padding: const EdgeInsets.only(top: 10),
+                      child: TextFormField(
+                        key: const ValueKey('field-指定周次（可选，如 1,3,6）'),
+                        controller: _explicitController,
+                        focusNode: _explicitFocus,
+                        scrollPadding: const EdgeInsets.only(bottom: 12),
+                        onChanged: (v) => explicit = v,
+                        decoration: InputDecoration(
+                          labelText: '指定周次（可选，如 1,3,6）',
+                          filled: true,
+                          fillColor: _TtColors.of(context).paper,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide: BorderSide.none,
+                          ),
+                        ),
+                      ),
                     ),
                   const SizedBox(height: 14),
                   Text(
@@ -312,7 +379,10 @@ class _CourseEditorState extends State<_CourseEditor> {
                   if (error != null)
                     Text(error!, style: const TextStyle(color: Colors.red)),
                   const SizedBox(height: 12),
-                  FilledButton(onPressed: _submit, child: const Text('下一步')),
+                  FilledButton(
+                    onPressed: _submit,
+                    child: Text(widget.submitLabel),
+                  ),
                   // Permanent bottom spacer so lower fields can be scrolled above
                   // the IME without triggering a focus-change setState rebuild.
                   const SizedBox(height: 280),

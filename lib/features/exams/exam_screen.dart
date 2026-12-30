@@ -20,11 +20,15 @@ class _ExamEntry {
   const _ExamEntry({
     required this.record,
     required this.start,
+    required this.end,
+    required this.ongoing,
     required this.originalIndex,
   });
 
   final ExamRecord record;
   final DateTime? start;
+  final DateTime? end;
+  final bool ongoing;
   final int originalIndex;
 }
 
@@ -76,8 +80,16 @@ class ExamScreen extends StatelessWidget {
     for (var i = 0; i < source.length; i++) {
       final record = source[i];
       final start = examStart(record.time);
-      final entry = _ExamEntry(record: record, start: start, originalIndex: i);
-      if (start != null && !start.isAfter(now)) {
+      final end = examEnd(record.time);
+      final ongoing = start != null && isExamOngoing(start, end, now);
+      final entry = _ExamEntry(
+        record: record,
+        start: start,
+        end: end,
+        ongoing: ongoing,
+        originalIndex: i,
+      );
+      if (start != null && isExamEnded(start, end, now)) {
         ended.add(entry);
       } else {
         upcoming.add(entry);
@@ -85,6 +97,7 @@ class ExamScreen extends StatelessWidget {
     }
 
     upcoming.sort((a, b) {
+      if (a.ongoing != b.ongoing) return a.ongoing ? -1 : 1;
       if (a.start != null && b.start != null) {
         final order = a.start!.compareTo(b.start!);
         return order != 0 ? order : a.originalIndex.compareTo(b.originalIndex);
@@ -354,19 +367,12 @@ class _ExamCard extends StatelessWidget {
     final showSubtitle = batchName.isNotEmpty && batchName != title;
 
     final days = start != null ? examDays(start, now) : null;
-    final urgent = !ended && days != null && days <= 7;
-    final distant = !ended && days != null && days > 7;
+    final urgent = !ended && (entry.ongoing || (days != null && days <= 7));
+    final distant = !ended && !entry.ongoing && days != null && days > 7;
 
     final timeText = e.time.trim().isEmpty ? '待安排' : e.time.trim();
-    final room = e.room.trim();
-    final seat = e.seat.trim();
-    final locationParts = [
-      if (room.isNotEmpty) room,
-      if (seat.isNotEmpty) seat,
-    ];
-    final locationText = locationParts.isEmpty
-        ? '待安排'
-        : locationParts.join(' · ');
+    final location = e.displayLocation;
+    final locationText = location.isEmpty ? '待安排' : location;
 
     final inkColor = warm ? WarmPaper.ink : colors.onSurface;
     final secondaryColor = warm
@@ -423,6 +429,7 @@ class _ExamCard extends StatelessWidget {
                 _ExamCountdownText(
                   start: start,
                   now: now,
+                  ongoing: entry.ongoing,
                   ended: ended,
                   dark: dark,
                   warm: warm,
@@ -494,6 +501,7 @@ class _ExamCountdownText extends StatelessWidget {
   const _ExamCountdownText({
     required this.start,
     required this.now,
+    required this.ongoing,
     required this.ended,
     required this.dark,
     required this.warm,
@@ -501,6 +509,7 @@ class _ExamCountdownText extends StatelessWidget {
 
   final DateTime? start;
   final DateTime now;
+  final bool ongoing;
   final bool ended;
   final bool dark;
   final bool warm;
@@ -516,6 +525,20 @@ class _ExamCountdownText extends StatelessWidget {
       return _plain('待安排', inactive);
     }
     if (ended) return _plain('已结束', inactive);
+    if (ongoing) {
+      final fg = dark ? const Color(0xFFFDBA74) : const Color(0xFFC2410C);
+      return Text(
+        '进行中',
+        maxLines: 1,
+        softWrap: false,
+        style: TextStyle(
+          fontSize: 15,
+          fontWeight: FontWeight.w700,
+          height: 1.15,
+          color: fg,
+        ),
+      );
+    }
 
     final days = examDays(start!, now);
     final urgent = days <= 7;

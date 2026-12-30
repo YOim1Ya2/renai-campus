@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import '../../core/app_state.dart';
 import '../../core/exam_reminders.dart';
 import '../../core/models/course.dart';
+import '../../core/models/schedule_data.dart';
 import '../../core/platform/assist_bridge.dart';
 import '../../core/ui/actions.dart';
 import '../../core/ui/paper_haptics.dart';

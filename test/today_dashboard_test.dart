@@ -799,7 +799,7 @@ void main() {
   ) async {
     final records = [
       exam('稍后考试', '2026-12-25 10:00-12:00'),
-      exam('过期考试', '2026-12-22 08:00-10:00'),
+      exam('过期考试', '2026-12-21 08:00-10:00'),
       exam('无效日期', '2026-11-53 08:00'),
       exam('专业英语', '2026年12月23日（星期三）09：00-11：00'),
       exam('时间未知', '待安排'),
@@ -822,6 +822,11 @@ void main() {
     expect(find.text('今天'), findsOneWidget);
 
     now = DateTime(2026, 12, 23, 9);
+    await tester.pump(const Duration(minutes: 1));
+    expect(find.text('进行中'), findsOneWidget);
+    expect(find.text('专业英语'), findsOneWidget);
+
+    now = DateTime(2026, 12, 23, 11);
     await tester.pump(const Duration(minutes: 1));
     expect(find.text('2 天后'), findsOneWidget);
     expect(find.text('稍后考试'), findsOneWidget);
@@ -1291,5 +1296,41 @@ void main() {
     await tester.pumpAndSettle();
     expect(dashboard.refreshLog, ['schedule', 'exams']);
     expect(find.text('今日课表与考试已刷新'), findsOneWidget);
+  });
+
+  testWidgets('finished today courses can be toggled back for review and early hint follows custom slot 1', (tester) async {
+    now = DateTime(2026, 12, 22, 18, 0);
+    await state.updateSlot(1, '08:15', '09:00');
+    schedule(
+      courses: [
+        const Course(
+          name: '今日物理',
+          day: 2,
+          sections: [1, 2],
+          weeks: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20],
+          room: 'A101',
+        ),
+        const Course(
+          name: '明日早课',
+          day: 3,
+          sections: [1, 2],
+          weeks: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20],
+          room: 'B202',
+        ),
+      ],
+    );
+    await render(tester);
+    expect(find.text('明日课程 · 周三'), findsOneWidget);
+    expect(find.text('08:15'), findsWidgets);
+    expect(find.byKey(const ValueKey('today-toggle-finished')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('today-toggle-finished')));
+    await tester.pumpAndSettle();
+    expect(find.text('今日课程（已结束）'), findsOneWidget);
+    expect(find.text('今日物理'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('today-toggle-finished')));
+    await tester.pumpAndSettle();
+    expect(find.text('明日课程 · 周三'), findsOneWidget);
   });
 }

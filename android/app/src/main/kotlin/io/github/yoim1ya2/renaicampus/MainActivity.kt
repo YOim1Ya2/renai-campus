@@ -13,6 +13,7 @@ import android.provider.Settings
 import android.util.Log
 import android.webkit.CookieManager
 import com.aggapp.app.MsqBootstrap
+import com.aggapp.app.di.AppGraph
 import com.aggapp.app.express.ExpressLaunchContract
 import com.aggapp.app.ui.ExpressHostActivity
 import io.flutter.embedding.android.FlutterActivity
@@ -87,6 +88,7 @@ class MainActivity : FlutterActivity() {
                     platform = call.argument<String>(ExpressLaunchContract.EXTRA_PLATFORM),
                     isDark = call.argument<Boolean>(ExpressLaunchContract.EXTRA_IS_DARK),
                 )
+                ExpressLaunchContract.CLEAR_ALL_DATA -> result.clearExpressData()
                 else -> result.notImplemented()
             }
         }
@@ -243,6 +245,27 @@ class MainActivity : FlutterActivity() {
             success(false)
         } catch (_: SecurityException) {
             success(false)
+        } catch (_: Exception) {
+            success(false)
+        }
+    }
+
+    private fun MethodChannel.Result.clearExpressData() {
+        try {
+            MsqBootstrap.install(applicationContext)
+            AppGraph.sessionRepo.clearAll()
+            WebSessionCleaner.clearCookiesForUrls(
+                CookieManager.getInstance(),
+                listOf(
+                    "https://login.m.taobao.com",
+                    "https://h5api.m.taobao.com",
+                    "https://mobile.yangkeduo.com",
+                    "https://sf-express.com",
+                    "https://www.cainiao.com",
+                ),
+            ) {
+                success(true)
+            }
         } catch (_: Exception) {
             success(false)
         }

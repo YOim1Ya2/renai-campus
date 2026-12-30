@@ -404,6 +404,7 @@ class _WeekPagerState extends State<_WeekPager> {
   // Only the requested week drives the toolbar. Intermediate pages during
   // a long jump must never overwrite the target of a subsequent tap.
   void _settle() {
+    if (!_pages.hasClients) return;
     final page = widget.week - 1;
     if (_reduced) {
       _pages.jumpToPage(page);
@@ -418,7 +419,7 @@ class _WeekPagerState extends State<_WeekPager> {
 
   void _updateDrag(DragUpdateDetails event) {
     _drag += event.delta.dx;
-    if (_reduced) return;
+    if (_reduced || !_pages.hasClients) return;
     final position = _pages.position;
     _pages.jumpTo(
       (_start - _drag).clamp(
@@ -429,7 +430,13 @@ class _WeekPagerState extends State<_WeekPager> {
   }
 
   void _finishSwipe(DragEndDetails event) {
+    if (!_pages.hasClients) return;
     if (_cancelled) {
+      _settle();
+      return;
+    }
+    final viewport = _pages.position.viewportDimension;
+    if (viewport <= 0) {
       _settle();
       return;
     }
@@ -439,7 +446,7 @@ class _WeekPagerState extends State<_WeekPager> {
         : _drag.abs() >= 40
         ? _drag
         : 0;
-    final origin = (_start / _pages.position.viewportDimension).round() + 1;
+    final origin = (_start / viewport).round() + 1;
     final target = (origin - direction.sign.toInt()).clamp(1, widget.count);
     if (target == widget.week) {
       _settle();
@@ -458,7 +465,7 @@ class _WeekPagerState extends State<_WeekPager> {
         behavior: HitTestBehavior.opaque,
         onHorizontalDragStart: (_) {
           _cancelled = false;
-          _start = _pages.offset;
+          _start = _pages.hasClients ? _pages.offset : 0;
           _drag = 0;
         },
         onHorizontalDragUpdate: _updateDrag,

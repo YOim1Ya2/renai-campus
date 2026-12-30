@@ -40,7 +40,9 @@ class EmptyClassroomApi {
     for (var page = 1; page <= maxPages; page++) {
       final json = await _postQuery(query, page: page);
       final rawItems = json['items'];
-      if (rawItems is! List) throw const ScheduleSessionExpiredException();
+      if (rawItems is! List) {
+        throw const ScheduleParseException('教务返回数据格式异常，请稍后重试');
+      }
 
       final pageMaps = rawItems
           .whereType<Map>()
@@ -121,28 +123,41 @@ class EmptyClassroomApi {
         status == 303 ||
         status == 307 ||
         status == 308 ||
-        status == 401 ||
-        status == 403) {
+        status == 401) {
       throw const ScheduleSessionExpiredException();
     }
     if (location.contains('login_slogin') ||
         contentType.toLowerCase().contains('text/html') ||
         body.startsWith('<') ||
-        body.contains('login_slogin')) {
+        body.contains('login_slogin') ||
+        body.contains('会话失效') ||
+        body.contains('登录超时') ||
+        body.contains('请重新登录')) {
       throw const ScheduleSessionExpiredException();
+    }
+    if (status == 403) {
+      throw const ScheduleException('教务访问受限（HTTP 403），请稍后再试');
     }
     if (status < 200 || status >= 300) {
       throw ScheduleException('教务服务暂时不可用（HTTP $status）');
     }
-    try {
-      final decoded = jsonDecode(body);
-      if (decoded is! Map) throw const FormatException();
-      final map = Map<String, dynamic>.from(decoded);
-      if (!map.containsKey('items')) throw const FormatException();
-      return map;
-    } catch (_) {
-      throw const ScheduleSessionExpiredException();
+    if (body.isEmpty) {
+      throw const ScheduleParseException('教务返回内容为空，请稍后重试');
     }
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(body);
+    } on FormatException {
+      throw const ScheduleParseException('教务返回数据格式异常，请稍后重试');
+    }
+    if (decoded is! Map) {
+      throw const ScheduleParseException('教务返回数据结构异常，请稍后重试');
+    }
+    final map = Map<String, dynamic>.from(decoded);
+    if (!map.containsKey('items')) {
+      throw const ScheduleParseException('教务返回数据缺少必要字段，请稍后重试');
+    }
+    return map;
   }
 
   void close() => session.clear();

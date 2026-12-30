@@ -31,7 +31,7 @@ class _TestAppState extends AppState {
   bool get hasSession => signedIn;
 
   @override
-  Future<void> refreshAll() async {
+  Future<void> refreshAll({bool preserveSelectedTerms = false}) async {
     refreshAllCalls++;
     busy = true;
     notifyListeners();
@@ -777,7 +777,9 @@ void main() {
         );
         expect(find.text('退出并清除全部数据？'), findsOneWidget);
         expect(
-          find.text('将清空登录账号、本地课表缓存、成绩记录与个性化外观设置，操作无法撤销。'),
+          find.text(
+            '将清空教务账号、本地课表与成绩缓存、个性化外观设置、用水码链接及已绑定的快递账号，操作无法撤销。',
+          ),
           findsOneWidget,
         );
         final cancel = find.byKey(

@@ -75,8 +75,13 @@ class _GradesOverviewBlock extends StatelessWidget {
     final muted = warm ? WarmPaper.inkMuted : colors.onSurfaceVariant;
     final grades = state.grades;
     final hasGrades = grades.isNotEmpty;
-    // GradeRecord 不含发布时间字段，按教务接口返回原序取前 2 条展示。
-    final preview = grades.take(2).toList(growable: false);
+    // 全部学期模式下若含学年学期信息，优先按最新学期排序后取前 2 条展示。
+    final orderedGrades =
+        state.gradeMeta?.allTerms == true && grades.any((g) => g.hasTermInfo)
+        ? (List<GradeRecord>.of(grades)
+            ..sort((a, b) => b.termSortKey.compareTo(a.termSortKey)))
+        : grades;
+    final preview = orderedGrades.take(2).toList(growable: false);
 
     return _CampusPressableBlock(
       key: const ValueKey('open-grades'),
@@ -179,11 +184,15 @@ class _CampusExamEntry {
   const _CampusExamEntry({
     required this.record,
     required this.start,
+    required this.end,
+    required this.ongoing,
     required this.originalIndex,
   });
 
   final ExamRecord record;
   final DateTime? start;
+  final DateTime? end;
+  final bool ongoing;
   final int originalIndex;
 }
 
@@ -194,12 +203,16 @@ _partitionCampusExams(List<ExamRecord> source, DateTime now) {
   for (var i = 0; i < source.length; i++) {
     final record = source[i];
     final start = examStart(record.time);
+    final end = examEnd(record.time);
+    final ongoing = start != null && isExamOngoing(start, end, now);
     final entry = _CampusExamEntry(
       record: record,
       start: start,
+      end: end,
+      ongoing: ongoing,
       originalIndex: i,
     );
-    if (start != null && !start.isAfter(now)) {
+    if (start != null && isExamEnded(start, end, now)) {
       ended.add(entry);
     } else {
       upcoming.add(entry);
@@ -207,6 +220,7 @@ _partitionCampusExams(List<ExamRecord> source, DateTime now) {
   }
 
   upcoming.sort((a, b) {
+    if (a.ongoing != b.ongoing) return a.ongoing ? -1 : 1;
     if (a.start != null && b.start != null) {
       final order = a.start!.compareTo(b.start!);
       return order != 0 ? order : a.originalIndex.compareTo(b.originalIndex);
@@ -251,7 +265,7 @@ class _ExamsOverviewBlock extends StatelessWidget {
           : (next.record.name.trim().isNotEmpty
                 ? next.record.name.trim()
                 : '近期考试');
-      final room = next.record.room.trim();
+      final location = next.record.displayLocation;
       final rawTime = next.record.time.trim();
       final String timeLabel;
       final int? countdownDays;
@@ -268,8 +282,9 @@ class _ExamsOverviewBlock extends StatelessWidget {
       previewContent = _CampusExamPreview(
         title: title,
         timeLabel: timeLabel,
-        roomLabel: room.isEmpty ? null : room,
+        roomLabel: location.isEmpty ? null : location,
         countdownDays: countdownDays,
+        ongoing: next.ongoing,
       );
     } else if (ended.isNotEmpty) {
       previewContent = Text(
@@ -348,12 +363,14 @@ class _CampusExamPreview extends StatelessWidget {
     required this.timeLabel,
     required this.roomLabel,
     required this.countdownDays,
+    this.ongoing = false,
   });
 
   final String title;
   final String timeLabel;
   final String? roomLabel;
   final int? countdownDays;
+  final bool ongoing;
 
   @override
   Widget build(BuildContext context) {
@@ -364,14 +381,26 @@ class _CampusExamPreview extends StatelessWidget {
     final ink = warm ? WarmPaper.ink : colors.onSurface;
     final muted = warm ? WarmPaper.inkMuted : colors.onSurfaceVariant;
     final days = countdownDays;
-    final urgent = days != null && days <= 3;
+    final urgent = ongoing || (days != null && days <= 3);
     final countdownColor = urgent
         ? (dark ? const Color(0xFFFDBA74) : WarmPaper.exam)
         : ink;
     final unitColor = urgent ? countdownColor : muted;
 
     final Widget countdown;
-    if (days == null) {
+    if (ongoing) {
+      countdown = Text(
+        '进行中',
+        maxLines: 1,
+        softWrap: false,
+        style: theme.textTheme.titleMedium?.copyWith(
+          fontSize: 15,
+          fontWeight: FontWeight.w700,
+          height: 1.15,
+          color: countdownColor,
+        ),
+      );
+    } else if (days == null) {
       countdown = Text(
         '待公布',
         maxLines: 1,

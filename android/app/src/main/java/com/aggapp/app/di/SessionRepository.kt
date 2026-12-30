@@ -139,4 +139,13 @@ class SessionRepository (private val store: CredentialStore) {
         invalidateLoginState(platform)
         lastVerifyAt = 0L // 登出后同样立即重查，"未登录"状态即时上屏
     }
+
+    fun clearAll() {
+        for (p in Platform.entries) {
+            store.clear(p.name)
+        }
+        _credentials.value = emptyMap()
+        _loginStates.value = emptyMap()
+        lastVerifyAt = 0L
+    }
 }

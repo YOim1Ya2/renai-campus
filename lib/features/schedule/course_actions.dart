@@ -31,14 +31,16 @@ extension _CourseActions on _TimetableScreenState {
     Course initial,
     String title, {
     bool single = false,
+    String submitLabel = '保存',
   }) => _sheet<Course>(
     context,
     (_) => _CourseEditor(
       initial: initial,
       label: title,
-      max: _maxWeek,
+      max: math.max(_maxWeek, 25),
       slots: state.slots.expand((s) => s.sections).toSet().toList(),
       single: single,
+      submitLabel: submitLabel,
     ),
     lockFrameOnKeyboard: true,
     scrollable: false,

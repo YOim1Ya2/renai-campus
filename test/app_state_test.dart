@@ -5,10 +5,18 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:renai_campus/app.dart';
 import 'package:renai_campus/core/app_state.dart';
+import 'package:renai_campus/core/semester.dart';
+import 'package:renai_campus/core/ui/paper_haptics.dart';
 import 'package:renai_campus/core/widgets/widget_data.dart';
 import 'package:renai_campus/data/cookie_session.dart';
+import 'package:renai_campus/data/empty_classroom_api.dart';
+import 'package:renai_campus/data/empty_classroom_models.dart';
 import 'package:renai_campus/data/tjrac_api.dart';
+import 'package:renai_campus/data/tjrac_models.dart';
+import 'package:renai_campus/features/shell/home_shell.dart';
+import 'package:renai_campus/theme/palette.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _TrackingApi extends TjracApi {
@@ -170,5 +178,209 @@ void main() {
     expect(state.sessionExpired, isFalse);
     expect(state.busy, isFalse);
     expect(closed, 1);
+  });
+
+  test('HTTP 403 and 200 missing-items JSON are not misclassified as session expiry', () async {
+    const jsonHeaders = {'content-type': 'application/json; charset=utf-8'};
+    final api403 = TjracApi(
+      session: CookieSession(
+        client: MockClient((_) async => http.Response('forbidden', 403)),
+      ),
+    );
+    api403.loadCookies('JSESSIONID=a; route=b');
+    await expectLater(
+      api403.fetchGrades(const Semester(2025, 12)),
+      throwsA(
+        isA<ScheduleException>().having(
+          (e) => e,
+          'not expired',
+          isNot(isA<ScheduleSessionExpiredException>()),
+        ),
+      ),
+    );
+    api403.close();
+
+    final empty403Session = CookieSession(
+      client: MockClient((_) async => http.Response('forbidden', 403)),
+    )..loadCookieHeader('JSESSIONID=a; route=b');
+    final emptyApi403 = EmptyClassroomApi(session: empty403Session);
+    const query = EmptyClassroomQuery(
+      term: Semester(2025, 12),
+      week: 1,
+      weekday: 1,
+      sections: [1, 2],
+    );
+    await expectLater(
+      emptyApi403.fetchFreeRooms(query),
+      throwsA(
+        isA<ScheduleException>().having(
+          (e) => e,
+          'not expired',
+          isNot(isA<ScheduleSessionExpiredException>()),
+        ),
+      ),
+    );
+    emptyApi403.close();
+
+    final emptyBadJsonSession = CookieSession(
+      client: MockClient(
+        (_) async => http.Response(
+          jsonEncode({'message': '系统维护'}),
+          200,
+          headers: jsonHeaders,
+        ),
+      ),
+    )..loadCookieHeader('JSESSIONID=a; route=b');
+    final emptyApiBadJson = EmptyClassroomApi(session: emptyBadJsonSession);
+    await expectLater(
+      emptyApiBadJson.fetchFreeRooms(query),
+      throwsA(isA<ScheduleParseException>()),
+    );
+    emptyApiBadJson.close();
+  });
+
+  test('refreshAll runs tasks independently and preserveSelectedTerms keeps user term', () async {
+    SharedPreferences.setMockInitialValues({});
+    FlutterSecureStorage.setMockInitialValues({
+      AppState.cookieKey: 'JSESSIONID=test-only; route=unit-route',
+    });
+    final prefs = await SharedPreferences.getInstance();
+    const jsonHeaders = {'content-type': 'application/json; charset=utf-8'};
+    final requestedTerms = <String, String>{};
+
+    final state = AppState(
+      prefs,
+      secure: const FlutterSecureStorage(),
+      apiFactory: () => TjracApi(
+        session: CookieSession(
+          client: MockClient((request) async {
+            final body = Uri.splitQueryString(request.body);
+            if (request.url.path.contains('xskbcx_cxXsgrkb')) {
+              requestedTerms['schedule'] = '${body['xnm']}-${body['xqm']}';
+              return http.Response(
+                jsonEncode({
+                  'kbList': [
+                    {
+                      'kcmc': '高等数学',
+                      'xm': '李老师',
+                      'cdmc': 'A101',
+                      'xqj': '1',
+                      'jcs': '1-2节',
+                      'zcd': '1-16周',
+                      'kch': 'M1',
+                      'kcbj': '',
+                    },
+                  ],
+                  'sjkList': [],
+                }),
+                200,
+                headers: jsonHeaders,
+              );
+            }
+            if (request.url.path.contains('cjcx_cxXsgrcj')) {
+              requestedTerms['grades'] = '${body['xnm']}-${body['xqm']}';
+              return http.Response('server error', 502);
+            }
+            requestedTerms['exams'] = '${body['xnm']}-${body['xqm']}';
+            return http.Response(
+              jsonEncode({
+                'items': [
+                  {
+                    'ksmc': '期末',
+                    'kcmc': '高等数学',
+                    'kssj': '2026-12-25 09:00-11:00',
+                    'cdmc': '东楼201',
+                    'zwh': '18',
+                  },
+                ],
+                'totalCount': 1,
+              }),
+              200,
+              headers: jsonHeaders,
+            );
+          }),
+        ),
+      ),
+      clock: () => DateTime(2026, 12, 21, 12, 0),
+      widgets: const WidgetPublisher(enabled: false),
+    );
+    await state.load();
+    state.examMeta = CacheMeta(
+      termKey: const Semester(2024, 12).key,
+      termLabel: const Semester(2024, 12).label,
+      allTerms: false,
+      notice: null,
+      fetchedAt: DateTime(2026, 12, 20),
+    );
+
+    await expectLater(
+      state.refreshAll(preserveSelectedTerms: true),
+      throwsA(isA<ScheduleException>()),
+    );
+    // Grades failed, yet schedule and exams still succeeded independently.
+    expect(state.schedule?.courses, hasLength(1));
+    expect(state.exams, hasLength(1));
+    expect(state.exams.single.seatNo, '18');
+    expect(requestedTerms['exams'], '2024-12');
+    expect(state.busy, isFalse);
+  });
+
+  test('clearSession(clearCache: true) resets appearance, slots, and reminder preferences', () async {
+    SharedPreferences.setMockInitialValues({});
+    FlutterSecureStorage.setMockInitialValues({
+      AppState.cookieKey: 'JSESSIONID=test-only; route=unit-route',
+    });
+    final prefs = await SharedPreferences.getInstance();
+    final state = AppState(
+      prefs,
+      secure: const FlutterSecureStorage(),
+      widgets: const WidgetPublisher(enabled: false),
+    );
+    await state.load();
+    await state.setPalette(AppPalette.sky);
+    await state.setThemeMode(AppThemeMode.dark);
+    await state.setReduceGlass(true);
+    await state.setHapticStrength(HapticStrength.off);
+    await state.configureReminder(false, 1);
+    await state.updateSlot(1, '08:15', '09:00');
+
+    await state.clearSession(clearCache: true);
+
+    expect(state.palette, AppPalette.standard);
+    expect(state.themeMode, AppThemeMode.system);
+    expect(state.reduceGlass, isFalse);
+    expect(state.hapticStrength, HapticStrength.medium);
+    expect(state.remindersEnabled, isTrue);
+    expect(state.reminderDays, 7);
+    expect(state.slots.first.timeRange, '08:00-08:45');
+  });
+
+  testWidgets('cold start with offline cache enters HomeShell even without active session', (t) async {
+    SharedPreferences.setMockInitialValues({
+      gradeCacheKey: encodeGradeCache(
+        const [],
+        CacheMeta(
+          termKey: const Semester(2025, 12).key,
+          termLabel: const Semester(2025, 12).label,
+          allTerms: false,
+          notice: null,
+          fetchedAt: DateTime(2026, 12, 20),
+        ),
+      ),
+    });
+    FlutterSecureStorage.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final state = AppState(
+      prefs,
+      secure: const FlutterSecureStorage(),
+      widgets: const WidgetPublisher(enabled: false),
+    );
+    await state.load();
+    expect(state.hasSession, isFalse);
+    expect(state.hasOfflineData, isTrue);
+
+    await t.pumpWidget(RenaiApp(state: state));
+    await t.pump();
+    expect(find.byType(HomeShell), findsOneWidget);
   });
 }
