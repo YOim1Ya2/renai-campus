@@ -125,7 +125,7 @@ void main() {
         expect(find.text('桌面已添加 2 个'), findsOneWidget);
         expect(find.text('添加引导'), findsOneWidget);
         expect(find.text('方法一：长按桌面手动添加（推荐）'), findsOneWidget);
-        expect(find.text('方法二：开启「桌面快捷方式」权限'), findsOneWidget);
+        expect(find.text('方法二：开启快捷方式权限'), findsOneWidget);
         expect(find.text('使用与更新说明'), findsOneWidget);
         expect(t.takeException(), isNull);
       }
