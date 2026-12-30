@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'palette.dart';
-import 'warm_fade_page_transitions.dart';
+import 'warm_page_transitions.dart';
 
 abstract final class AppTheme {
   static final _pageTransitions = _transitions(false);
@@ -10,8 +10,8 @@ abstract final class AppTheme {
   static PageTransitionsTheme _transitions(bool disabled) =>
       PageTransitionsTheme(
     builders: {
-      for (final platform in TargetPlatform.values)
-            platform: WarmFadePageTransitionsBuilder(
+          for (final platform in TargetPlatform.values)
+            platform: WarmSlidePageTransitionsBuilder(
               disableAnimations: disabled,
             ),
     },
