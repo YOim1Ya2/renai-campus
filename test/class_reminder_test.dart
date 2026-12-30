@@ -248,7 +248,9 @@ void main() {
 
         expect(find.text('上课提醒'), findsOneWidget);
         expect(find.text('提醒配置'), findsOneWidget);
-        expect(find.text('测试与保活自检'), findsOneWidget);
+        expect(find.text('测试与权限'), findsOneWidget);
+        expect(find.text('后台保活'), findsOneWidget);
+        expect(find.text('纯原生本地定时 · 顶部横幅直达课表'), findsNothing);
         expect(t.takeException(), isNull);
       }
 
@@ -259,11 +261,14 @@ void main() {
       expect(fakeService.updateCalls, 1);
       expect(fakeService.status.enabled, isTrue);
 
-      // Change lead time to 10 minutes -> updates preview immediately.
+      // Change lead time to 10 minutes -> updates preview ticket immediately.
       await t.tap(find.byKey(const ValueKey('lead-minute-10')));
       await t.pumpAndSettle();
       expect(fakeService.status.leadMinutes, 10);
-      expect(find.textContaining('今天 07:50 提醒 · 高等数学'), findsOneWidget);
+      expect(find.text('今天 07:50 提醒'), findsOneWidget);
+      expect(find.text('高等数学'), findsOneWidget);
+      expect(find.text('教学楼 A201 · 08:00-09:35'), findsOneWidget);
+      expect(find.text('提前 10 分钟'), findsOneWidget);
 
       // Change alert mode to silent.
       await t.tap(find.byKey(const ValueKey('alert-mode-silent')));
@@ -278,6 +283,10 @@ void main() {
       await t.pumpAndSettle();
       expect(fakeService.testCalls, 1);
       expect(find.text('测试通知已发送，请留意屏幕顶部横幅'), findsOneWidget);
+
+      // Dismiss the toast snackbar so it does not cover the bottom row on compact single-screen layout.
+      ScaffoldMessenger.of(t.element(testBtn)).clearSnackBars();
+      await t.pumpAndSettle();
 
       // Tap battery optimization row.
       final batteryBtn = find.byKey(

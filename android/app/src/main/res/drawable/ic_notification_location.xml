@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M12,21C15.5,17.4 19,14.18 19,10.2C19,6.22 15.87,3 12,3C8.13,3 5,6.22 5,10.2C5,14.18 8.5,17.4 12,21Z"
+        android:strokeColor="@color/notification_reminder_accent_graphic"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="1.9" />
+    <path
+        android:fillColor="@color/notification_reminder_accent_graphic"
+        android:pathData="M12,10.2m-2.1,0a2.1,2.1 0,1 1,4.2 0a2.1,2.1 0,1 1,-4.2 0" />
+</vector>

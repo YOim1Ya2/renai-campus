@@ -12,6 +12,7 @@ import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.view.View
 import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
@@ -23,8 +24,9 @@ import io.github.yoim1ya2.renaicampus.R
 /**
  * Dispatches high-priority heads-up class reminder notifications using 3 stable
  * Android 8.0+ channels (`sound_vibrate`, `vibrate_only`, `silent`) and
- * `DecoratedCustomViewStyle` with transparent RemoteViews that blend natively
- * into system frosted-glass notification surfaces.
+ * `DecoratedCustomViewStyle` with transparent RemoteViews, unified Warm Paper
+ * Emerald accents, live countdown `Chronometer`, and automatic post-start
+ * expiration.
  */
 internal object ClassReminderNotifier {
     const val CHANNEL_SOUND_VIBRATE = "renai_class_reminder_sound_vibrate"
@@ -113,16 +115,18 @@ internal object ClassReminderNotifier {
         alertMode: String,
     ): Boolean {
         val effectiveLead = ClassReminderScheduler.sanitizeLeadMinutes(leadMinutes)
-        val courseName = event.course.name.trim()
-        val timeText = event.displayTimeRange.trim()
-        val room = event.course.room.trim()
         val notificationId = ClassReminderScheduler.notificationIdFor(event.dedupKey)
         return postNotification(
             context = context,
             notificationId = notificationId,
-            courseName = courseName,
-            timeText = timeText,
-            room = room,
+            courseName = event.course.name.trim(),
+            timeText = event.displayTimeRange.trim(),
+            room = event.course.room.trim(),
+            teacher = event.course.teacher.trim(),
+            section = event.course.section.trim(),
+            startSection = event.course.start,
+            endSection = event.course.end,
+            classStartMillis = event.classStartMillis,
             leadMinutes = effectiveLead,
             isTest = false,
             alertMode = alertMode,
@@ -135,12 +139,18 @@ internal object ClassReminderNotifier {
         alertMode: String,
     ): Boolean {
         val effectiveLead = ClassReminderScheduler.sanitizeLeadMinutes(leadMinutes)
+        val simulatedStartMillis = System.currentTimeMillis() + effectiveLead * 60_000L
         return postNotification(
             context = context,
             notificationId = ClassReminderScheduler.TEST_NOTIFICATION_ID,
             courseName = "高等数学",
             timeText = "08:00-09:35",
             room = "教学楼 A201",
+            teacher = "张明",
+            section = "1-2",
+            startSection = 1,
+            endSection = 2,
+            classStartMillis = simulatedStartMillis,
             leadMinutes = effectiveLead,
             isTest = true,
             alertMode = alertMode,
@@ -153,6 +163,11 @@ internal object ClassReminderNotifier {
         courseName: String,
         timeText: String,
         room: String,
+        teacher: String,
+        section: String,
+        startSection: Int,
+        endSection: Int,
+        classStartMillis: Long?,
         leadMinutes: Int,
         isTest: Boolean,
         alertMode: String,
@@ -165,15 +180,39 @@ internal object ClassReminderNotifier {
         val channelId = channelIdFor(normalizedMode)
         val pendingIntent = buildOpenSchedulePendingIntent(appContext, notificationId)
 
+        val nowWallMillis = System.currentTimeMillis()
+        val nowElapsedRealtime = SystemClock.elapsedRealtime()
+        val remainingMillis = ClassReminderStyleHelper.resolveRemainingMillis(
+            classStartMillis = classStartMillis,
+            nowWallMillis = nowWallMillis,
+            leadMinutes = leadMinutes,
+        )
+        val chronometerBase = ClassReminderStyleHelper.resolveChronometerBase(
+            remainingMillis = remainingMillis,
+            nowElapsedRealtime = nowElapsedRealtime,
+        )
+        val timeoutAfterMillis = ClassReminderStyleHelper.resolveTimeoutAfterMillis(remainingMillis)
+
         val safeCourseName = courseName.trim().ifEmpty { "课程提醒" }
         val fallbackTitle = ClassReminderStyleHelper.formatFallbackTitle(
             courseName = safeCourseName,
             leadMinutes = leadMinutes,
             isTest = isTest,
         )
-        val metaLine = ClassReminderStyleHelper.formatMetaLine(timeText, room)
+        val metaLine = ClassReminderStyleHelper.formatMetaLine(room = room, timeText = timeText)
+        val teacherLabel = ClassReminderStyleHelper.formatTeacherLabel(teacher)
+        val sectionLabel = ClassReminderStyleHelper.formatSectionLabel(
+            section = section,
+            start = startSection,
+            end = endSection,
+            displayTimeRange = timeText,
+        )
+        val fallbackBody = ClassReminderStyleHelper.formatFallbackBody(
+            room = room,
+            timeText = timeText,
+            teacher = teacher,
+        )
         val accentColor = ClassReminderStyleHelper.resolveAccentColor(
-            courseName = safeCourseName,
             isDark = ClassReminderStyleHelper.isSystemNightMode(appContext),
         )
 
@@ -181,31 +220,35 @@ internal object ClassReminderNotifier {
             .setSmallIcon(R.drawable.ic_stat_notice)
             .setColor(accentColor)
             .setContentTitle(fallbackTitle)
-            .setContentText(metaLine)
+            .setContentText(fallbackBody)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setAutoCancel(true)
+            .setTimeoutAfter(timeoutAfterMillis)
             .setContentIntent(pendingIntent)
             .addAction(0, "查看课表", pendingIntent)
-            .setWhen(System.currentTimeMillis())
+            .setWhen(nowWallMillis)
             .setShowWhen(true)
+
+        ClassReminderStyleHelper.resolveSubText(isTest)?.let { subText ->
+            builder.setSubText(subText)
+        }
 
         val customViews = try {
             buildCollapsedViews(
                 context = appContext,
                 courseName = safeCourseName,
                 metaLine = metaLine,
-                leadMinutes = leadMinutes,
-                isTest = isTest,
-                accentColor = accentColor,
+                chronometerBase = chronometerBase,
             ) to buildExpandedViews(
                 context = appContext,
                 courseName = safeCourseName,
                 metaLine = metaLine,
-                leadMinutes = leadMinutes,
-                isTest = isTest,
-                accentColor = accentColor,
+                hasRoom = room.isNotBlank(),
+                teacherLabel = teacherLabel,
+                sectionLabel = sectionLabel,
+                chronometerBase = chronometerBase,
             )
         } catch (_: Throwable) {
             null
@@ -217,7 +260,7 @@ internal object ClassReminderNotifier {
                 .setCustomContentView(customViews.first)
                 .setCustomBigContentView(customViews.second)
         } else {
-            builder.setStyle(NotificationCompat.BigTextStyle().bigText(metaLine))
+            builder.setStyle(NotificationCompat.BigTextStyle().bigText(fallbackBody))
         }
 
         when (normalizedMode) {
@@ -247,18 +290,17 @@ internal object ClassReminderNotifier {
         context: Context,
         courseName: String,
         metaLine: String,
-        leadMinutes: Int,
-        isTest: Boolean,
-        accentColor: Int,
+        chronometerBase: Long,
     ): RemoteViews {
         return RemoteViews(context.packageName, R.layout.notification_class_reminder_collapsed).apply {
-            setInt(R.id.notification_accent_bar, "setColorFilter", accentColor)
             setTextViewText(R.id.notification_course_name, courseName)
-            setTextViewText(
-                R.id.notification_lead_pill,
-                ClassReminderStyleHelper.formatCollapsedPill(leadMinutes, isTest),
+            setChronometer(
+                R.id.notification_lead_chronometer,
+                chronometerBase,
+                ClassReminderStyleHelper.COLLAPSED_COUNTDOWN_FORMAT,
+                true,
             )
-            setTextColor(R.id.notification_lead_pill, accentColor)
+            setChronometerCountDown(R.id.notification_lead_chronometer, true)
             if (metaLine.isNotEmpty()) {
                 setViewVisibility(R.id.notification_meta, View.VISIBLE)
                 setTextViewText(R.id.notification_meta, metaLine)
@@ -272,23 +314,41 @@ internal object ClassReminderNotifier {
         context: Context,
         courseName: String,
         metaLine: String,
-        leadMinutes: Int,
-        isTest: Boolean,
-        accentColor: Int,
+        hasRoom: Boolean,
+        teacherLabel: String,
+        sectionLabel: String,
+        chronometerBase: Long,
     ): RemoteViews {
         return RemoteViews(context.packageName, R.layout.notification_class_reminder_expanded).apply {
-            setInt(R.id.notification_accent_bar, "setColorFilter", accentColor)
-            setTextViewText(
-                R.id.notification_lead_label,
-                ClassReminderStyleHelper.formatExpandedLeadLabel(leadMinutes, isTest),
+            setChronometer(
+                R.id.notification_lead_chronometer,
+                chronometerBase,
+                ClassReminderStyleHelper.EXPANDED_COUNTDOWN_FORMAT,
+                true,
             )
-            setTextColor(R.id.notification_lead_label, accentColor)
+            setChronometerCountDown(R.id.notification_lead_chronometer, true)
+            if (sectionLabel.isNotEmpty()) {
+                setViewVisibility(R.id.notification_section_label, View.VISIBLE)
+                setTextViewText(R.id.notification_section_label, sectionLabel)
+            } else {
+                setViewVisibility(R.id.notification_section_label, View.GONE)
+            }
             setTextViewText(R.id.notification_course_name, courseName)
             if (metaLine.isNotEmpty()) {
-                setViewVisibility(R.id.notification_meta, View.VISIBLE)
+                setViewVisibility(R.id.notification_location_row, View.VISIBLE)
+                setImageViewResource(
+                    R.id.notification_location_icon,
+                    if (hasRoom) R.drawable.ic_notification_location else R.drawable.ic_notification_clock,
+                )
                 setTextViewText(R.id.notification_meta, metaLine)
             } else {
-                setViewVisibility(R.id.notification_meta, View.GONE)
+                setViewVisibility(R.id.notification_location_row, View.GONE)
+            }
+            if (teacherLabel.isNotEmpty()) {
+                setViewVisibility(R.id.notification_teacher_row, View.VISIBLE)
+                setTextViewText(R.id.notification_teacher, teacherLabel)
+            } else {
+                setViewVisibility(R.id.notification_teacher_row, View.GONE)
             }
         }
     }

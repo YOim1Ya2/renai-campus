@@ -4,26 +4,36 @@ import android.content.Context
 import android.content.res.Configuration
 
 /**
- * Pure Kotlin subject-color palette & text formatting helper for custom
- * class reminder notifications. Keeps the exact 8-color Flutter coursePalette
- * and UTF-16 hash without touching TodayScheduleWidgetProvider.
+ * Pure Kotlin visual token, countdown timing & text formatting helper for
+ * class reminder notifications.
+ *
+ * Uses the unified Warm Paper Emerald (A2) lesson palette aligned with
+ * Flutter's `WarmPaper.lesson` (`#15803D`) instead of random high-saturation
+ * course hash hues, while keeping body copy delegated to system notification
+ * text appearances for reliable light/dark frosted-glass contrast.
  */
 internal object ClassReminderStyleHelper {
-    private data class AccentPair(
-        val light: Int,
-        val dark: Int,
-    )
+    const val BRAND_ACCENT_LIGHT: Int = 0xFF157A4B.toInt()
+    const val BRAND_ACCENT_DARK: Int = 0xFF34D399.toInt()
 
-    // Exact 8-color table aligned with Flutter's lib/features/schedule/week_grid_layout.dart.
-    private val COURSE_PALETTE: List<AccentPair> = listOf(
-        AccentPair(light = 0xFF2563EB.toInt(), dark = 0xFF60A5FA.toInt()),
-        AccentPair(light = 0xFF15803D.toInt(), dark = 0xFF34D399.toInt()),
-        AccentPair(light = 0xFFB45309.toInt(), dark = 0xFFFBBF24.toInt()),
-        AccentPair(light = 0xFF7C3AED.toInt(), dark = 0xFFA78BFA.toInt()),
-        AccentPair(light = 0xFFE11D48.toInt(), dark = 0xFFFB7185.toInt()),
-        AccentPair(light = 0xFF0F766E.toInt(), dark = 0xFF2DD4BF.toInt()),
-        AccentPair(light = 0xFFC2410C.toInt(), dark = 0xFFFB923C.toInt()),
-        AccentPair(light = 0xFFA21CAF.toInt(), dark = 0xFFE879F9.toInt()),
+    const val TEST_SUB_TEXT: String = "测试预览"
+    const val COLLAPSED_COUNTDOWN_FORMAT: String = "%s 后"
+    const val EXPANDED_COUNTDOWN_FORMAT: String = "%s 后上课"
+
+    const val AUTO_EXPIRE_AFTER_START_MILLIS: Long = 5L * 60_000L
+    const val MIN_TIMEOUT_AFTER_MILLIS: Long = 60_000L
+
+    private val TEACHER_TITLE_SUFFIXES = listOf(
+        "老师",
+        "教授",
+        "讲师",
+        "博士",
+        "导师",
+        "教练",
+        "助教",
+        "主任",
+        "院长",
+        "工程师",
     )
 
     fun isSystemNightMode(context: Context): Boolean {
@@ -31,17 +41,35 @@ internal object ClassReminderStyleHelper {
             Configuration.UI_MODE_NIGHT_YES
     }
 
-    fun courseColorIndex(courseName: String): Int {
-        var hash = 0L
-        for (ch in courseName.trim()) {
-            hash = (hash * 31L + ch.code.toLong()) and 0x7fffffffL
-        }
-        return (hash % COURSE_PALETTE.size).toInt()
+    fun resolveAccentColor(isDark: Boolean): Int {
+        return if (isDark) BRAND_ACCENT_DARK else BRAND_ACCENT_LIGHT
     }
 
-    fun resolveAccentColor(courseName: String, isDark: Boolean): Int {
-        val pair = COURSE_PALETTE[courseColorIndex(courseName)]
-        return if (isDark) pair.dark else pair.light
+    fun resolveSubText(isTest: Boolean): String? {
+        return if (isTest) TEST_SUB_TEXT else null
+    }
+
+    fun resolveRemainingMillis(
+        classStartMillis: Long?,
+        nowWallMillis: Long,
+        leadMinutes: Int,
+    ): Long {
+        if (classStartMillis != null) {
+            return (classStartMillis - nowWallMillis).coerceAtLeast(0L)
+        }
+        return ClassReminderScheduler.sanitizeLeadMinutes(leadMinutes) * 60_000L
+    }
+
+    fun resolveChronometerBase(
+        remainingMillis: Long,
+        nowElapsedRealtime: Long,
+    ): Long {
+        return nowElapsedRealtime + remainingMillis.coerceAtLeast(0L)
+    }
+
+    fun resolveTimeoutAfterMillis(remainingMillis: Long): Long {
+        return (remainingMillis.coerceAtLeast(0L) + AUTO_EXPIRE_AFTER_START_MILLIS)
+            .coerceAtLeast(MIN_TIMEOUT_AFTER_MILLIS)
     }
 
     fun formatFallbackTitle(
@@ -58,23 +86,73 @@ internal object ClassReminderStyleHelper {
         }
     }
 
-    fun formatCollapsedPill(leadMinutes: Int, isTest: Boolean): String {
-        val minutes = ClassReminderScheduler.sanitizeLeadMinutes(leadMinutes)
-        return if (isTest) "测试 · ${minutes}分钟后" else "${minutes}分钟后"
-    }
-
-    fun formatExpandedLeadLabel(leadMinutes: Int, isTest: Boolean): String {
-        val minutes = ClassReminderScheduler.sanitizeLeadMinutes(leadMinutes)
-        return if (isTest) "测试 · $minutes 分钟后上课" else "$minutes 分钟后上课"
-    }
-
-    fun formatMetaLine(timeText: String, room: String): String {
-        val cleanTime = timeText.trim()
+    /**
+     * Places classroom location ahead of clock range so students walking to
+     * class can scan the room immediately.
+     */
+    fun formatMetaLine(room: String, timeText: String): String {
         val cleanRoom = room.trim()
+        val cleanTime = timeText.trim()
         return when {
-            cleanTime.isNotEmpty() && cleanRoom.isNotEmpty() -> "$cleanTime · $cleanRoom"
-            cleanTime.isNotEmpty() -> cleanTime
-            else -> cleanRoom
+            cleanRoom.isNotEmpty() && cleanTime.isNotEmpty() -> "$cleanRoom · $cleanTime"
+            cleanRoom.isNotEmpty() -> cleanRoom
+            else -> cleanTime
+        }
+    }
+
+    fun formatFallbackBody(
+        room: String,
+        timeText: String,
+        teacher: String,
+    ): String {
+        val meta = formatMetaLine(room = room, timeText = timeText)
+        val teacherLabel = formatTeacherLabel(teacher)
+        return when {
+            meta.isNotEmpty() && teacherLabel.isNotEmpty() -> "$meta · $teacherLabel"
+            meta.isNotEmpty() -> meta
+            else -> teacherLabel
+        }
+    }
+
+    /**
+     * Formats the section badge shown on the top-right of the expanded view.
+     * Returns empty when `displayTimeRange` already fell back to section text
+     * so the expanded card never duplicates the section label.
+     */
+    fun formatSectionLabel(
+        section: String,
+        start: Int,
+        end: Int,
+        displayTimeRange: String = "",
+    ): String {
+        if (displayTimeRange.contains("节")) return ""
+        if (start > 0 && end >= start) {
+            return if (start == end) {
+                "第 $start 节"
+            } else {
+                "第 $start-$end 节"
+            }
+        }
+        val clean = section.trim()
+        if (clean.isEmpty()) return ""
+        return when {
+            clean.startsWith("第") && clean.endsWith("节") -> clean
+            clean.endsWith("节") -> "第$clean"
+            else -> "第 $clean 节"
+        }
+    }
+
+    fun formatTeacherLabel(teacher: String): String {
+        val clean = teacher.trim()
+        if (clean.isEmpty()) return ""
+        val hasTitleSuffix = TEACHER_TITLE_SUFFIXES.any { clean.endsWith(it) }
+        val isMultipleOrSpaced = clean.any {
+            it == ',' || it == '，' || it == '、' || it == '/' || it == ';' || it == '；' || it.isWhitespace()
+        }
+        return if (hasTitleSuffix || isMultipleOrSpaced) {
+            clean
+        } else {
+            "$clean 老师"
         }
     }
 }
