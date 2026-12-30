@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/app_state.dart';
 import '../../core/platform/assist_bridge.dart';
+import '../../core/reminders/class_reminder_service.dart';
 import '../../core/ui/actions.dart';
 import '../../core/ui/app_update_dialog.dart';
 import '../../core/ui/assist_settings.dart';
@@ -23,6 +24,7 @@ import '../../core/ui/warm_scroll_edge_fade.dart';
 import '../../core/ui/warm_segmented_control.dart';
 import '../../data/app_update_service.dart';
 import '../../theme/palette.dart';
+import 'class_reminder_screen.dart';
 import 'desktop_widgets_screen.dart';
 import 'timetable_slots_page.dart';
 
@@ -210,6 +212,15 @@ class SettingsScreen extends StatelessWidget {
                       ),
                       if (isAndroid) ...[
                         const WarmCardDivider(indent: 52, endIndent: 16),
+                        _ClassReminderEntryRow(
+                          key: const ValueKey('settings-class-reminder'),
+                          state: state,
+                          rowTitleStyle: rowTitleStyle,
+                          muted: muted,
+                          dark: dark,
+                          warm: warm,
+                        ),
+                        const WarmCardDivider(indent: 52, endIndent: 16),
                         _DesktopWidgetsEntryRow(
                           key: const ValueKey('pin-schedule-widget'),
                           state: state,
@@ -392,6 +403,103 @@ class SettingsScreen extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(left: 4, bottom: 10),
       child: Text(title, style: warmSectionTitleStyle(context)),
+    );
+  }
+}
+
+class _ClassReminderEntryRow extends StatefulWidget {
+  const _ClassReminderEntryRow({
+    super.key,
+    required this.state,
+    required this.rowTitleStyle,
+    required this.muted,
+    required this.dark,
+    required this.warm,
+  });
+
+  final AppState state;
+  final TextStyle? rowTitleStyle;
+  final Color muted;
+  final bool dark;
+  final bool warm;
+
+  @override
+  State<_ClassReminderEntryRow> createState() => _ClassReminderEntryRowState();
+}
+
+class _ClassReminderEntryRowState extends State<_ClassReminderEntryRow>
+    with WidgetsBindingObserver {
+  static const _service = ClassReminderService();
+  ClassReminderStatus _status = const ClassReminderStatus.fallback();
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(_refreshStatus());
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_refreshStatus());
+    }
+  }
+
+  Future<void> _refreshStatus() async {
+    final next = await _service.getStatus();
+    if (mounted) {
+      setState(() => _status = next);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final statusLabel = _status.enabled
+        ? '提前 ${_status.leadMinutes} 分钟'
+        : '未开启';
+    return WarmGroupRow(
+      minHeight: 68,
+      leading: WarmIconBadge(
+        icon: CupertinoIcons.alarm,
+        background: Colors.transparent,
+        foreground: widget.dark
+            ? const Color(0xFF6FD4B0)
+            : (widget.warm ? WarmPaper.lesson : colors.primary),
+      ),
+      title: Text('上课提醒', style: widget.rowTitleStyle),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            statusLabel,
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w500,
+              color: widget.muted,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+          const SizedBox(width: 4),
+          const WarmChevron(),
+        ],
+      ),
+      onTap: () async {
+        await Navigator.push<void>(
+          context,
+          MaterialPageRoute<void>(
+            builder: (_) => ClassReminderScreen(state: widget.state),
+          ),
+        );
+        if (mounted) unawaited(_refreshStatus());
+      },
     );
   }
 }

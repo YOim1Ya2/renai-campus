@@ -6,6 +6,7 @@ import 'package:home_widget/home_widget.dart';
 
 import '../models/course.dart';
 import '../models/schedule_data.dart';
+import '../reminders/class_reminder_service.dart';
 
 enum WidgetPinResult { requested, unsupported, failed }
 
@@ -61,8 +62,12 @@ class ScheduleWidgetData {
 }
 
 class WidgetPublisher {
-  const WidgetPublisher({this.enabled = true});
+  const WidgetPublisher({
+    this.enabled = true,
+    this.classReminder = const ClassReminderService(),
+  });
   final bool enabled;
+  final ClassReminderService classReminder;
   static const scheduleKey = 'today_schedule_json';
   static const scheduleProvider =
       'io.github.yoim1ya2.renaicampus.widget.TodayScheduleWidgetProvider';
@@ -78,6 +83,7 @@ class WidgetPublisher {
         defaultTargetPlatform != TargetPlatform.android) {
       return;
     }
+    var saved = false;
     try {
       final data = ScheduleWidgetData.build(
         schedule: schedule,
@@ -85,12 +91,20 @@ class WidgetPublisher {
         now: now,
       );
       await HomeWidget.saveWidgetData<String>(scheduleKey, jsonEncode(data));
+      saved = true;
       await HomeWidget.updateWidget(qualifiedAndroidName: scheduleProvider);
     } catch (error) {
       if (kDebugMode) {
         debugPrint(
           'WidgetPublisher.publishSchedule skipped (${error.runtimeType})',
         );
+      }
+    }
+    if (saved) {
+      try {
+        await classReminder.reschedule();
+      } catch (_) {
+        // Class reminder sync must never disrupt widget or schedule flow.
       }
     }
   }

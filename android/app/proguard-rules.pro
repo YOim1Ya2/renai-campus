@@ -32,3 +32,7 @@
 
 # 桌面课表小组件：系统按 Manifest 实例化并通过 home_widget 反射定位 Provider 类。
 -keep class io.github.yoim1ya2.renaicampus.widget.TodayScheduleWidgetProvider { *; }
+
+# 上课提醒：系统按 Manifest 实例化广播接收器。
+-keep class io.github.yoim1ya2.renaicampus.reminder.ClassReminderReceiver { *; }
+-keep class io.github.yoim1ya2.renaicampus.reminder.ClassReminderBootReceiver { *; }

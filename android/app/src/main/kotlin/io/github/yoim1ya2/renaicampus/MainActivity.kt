@@ -20,11 +20,13 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import io.github.yoim1ya2.renaicampus.assist.AssistModuleBridge
 import io.github.yoim1ya2.renaicampus.auth.JwxtCredentialBridge
+import io.github.yoim1ya2.renaicampus.reminder.ClassReminderBridge
 import io.github.yoim1ya2.renaicampus.water.WaterCodeModuleBridge
 import io.github.yoim1ya2.renaicampus.widget.TodayScheduleWidgetProvider
 
 class MainActivity : FlutterActivity() {
     private var water: WaterCodeModuleBridge? = null
+    private var classReminderBridge: ClassReminderBridge? = null
     private var nativeChannel: MethodChannel? = null
     private var pendingRoute: String? = null
     private val channelName = "newclass/native"
@@ -98,6 +100,13 @@ class MainActivity : FlutterActivity() {
             flutterEngine.dartExecutor.binaryMessenger,
             JwxtCredentialBridge.CHANNEL,
         ).setMethodCallHandler { call, result -> jwxtCredentialBridge.onMethodCall(call, result) }
+        // 上课提醒：纯原生定时调度与高优先级横幅通知独立通道，不触碰 newclass/native 契约。
+        val reminderBridge = ClassReminderBridge(this)
+        classReminderBridge = reminderBridge
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            ClassReminderBridge.CHANNEL,
+        ).setMethodCallHandler { call, result -> reminderBridge.onMethodCall(call, result) }
         water = WaterCodeModuleBridge(
             this, flutterEngine.dartExecutor.binaryMessenger, flutterEngine.platformViewsController.registry,
         )
@@ -125,8 +134,21 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        if (classReminderBridge?.onRequestPermissionsResult(requestCode, permissions, grantResults) == true) {
+            return
+        }
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    }
+
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         nativeChannel = null
+        classReminderBridge?.dispose()
+        classReminderBridge = null
         water?.dispose()
         water = null
         super.cleanUpFlutterEngine(flutterEngine)
