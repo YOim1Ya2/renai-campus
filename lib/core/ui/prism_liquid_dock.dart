@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui show FilterQuality, FragmentProgram, ImageFilter, lerpDouble;
 
-import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/foundation.dart' show ValueListenable, visibleForTesting;
 import 'package:flutter/gestures.dart' show kPrimaryButton;
 import 'package:flutter/physics.dart' show SpringDescription, SpringSimulation, Tolerance;
 import 'package:flutter/scheduler.dart' show SchedulerBinding;
@@ -74,6 +74,9 @@ class PrismLiquidDock extends StatefulWidget {
   final ValueChanged<int> onChanged;
   final Brightness brightness;
 
+  @visibleForTesting
+  static ValueChanged<Rect>? debugOnShaderRectResolved;
+
   @override
   State<PrismLiquidDock> createState() => _PrismLiquidDockState();
 }
@@ -120,7 +123,9 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
     duration: _dockTapPulseDuration,
   )..addListener(_onTapPulseTick);
   Animation<double>? _tapPulseAnim;
-  late final _dockMotion = Listenable.merge([_dockScale, _dockDriftX]);
+  Animation<double>? _routeAnimation;
+  Animation<double>? _routeSecondaryAnimation;
+  late Listenable _dockMotion = Listenable.merge([_dockScale, _dockDriftX]);
   late final _motion = Listenable.merge([
     _position,
     _lens,
@@ -142,6 +147,7 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
   double _smoothedSpeed = 0.0;
   Timer? _dragIdleTimer;
   Rect? _lastDockRectPx;
+  double _lastDpr = 1.0;
   bool _rectSyncScheduled = false;
   bool get _held => _pointer != null;
   double get _currentDockScale =>
@@ -153,6 +159,8 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
       _cachedProgram != null &&
       !_disableAnimations &&
       !_reducedGlass;
+  bool get _trackDockRect =>
+      _useShader || PrismLiquidDock.debugOnShaderRectResolved != null;
 
   @override
   void initState() {
@@ -186,6 +194,8 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
     super.didChangeDependencies();
     _disableAnimations = MediaQuery.disableAnimationsOf(context);
     _reducedGlass = ReducedGlassScope.of(context);
+    _lastDpr = MediaQuery.devicePixelRatioOf(context);
+    _syncRouteAnimations(context);
     if (_disableAnimations) {
       _dragIdleTimer?.cancel();
       _dragIdleTimer = null;
@@ -278,9 +288,41 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
     if (widget.index != oldWidget.index) _onSelection();
   }
 
+  void _syncRouteAnimations(BuildContext context) {
+    final route = ModalRoute.of(context);
+    final nextPrimary = route?.animation;
+    final nextSecondary = route?.secondaryAnimation;
+    if (nextPrimary == _routeAnimation &&
+        nextSecondary == _routeSecondaryAnimation) {
+      return;
+    }
+    _routeAnimation?.removeStatusListener(_onRouteAnimationStatus);
+    _routeSecondaryAnimation?.removeStatusListener(_onRouteAnimationStatus);
+    _routeAnimation = nextPrimary;
+    _routeSecondaryAnimation = nextSecondary;
+    _routeAnimation?.addStatusListener(_onRouteAnimationStatus);
+    _routeSecondaryAnimation?.addStatusListener(_onRouteAnimationStatus);
+    _dockMotion = Listenable.merge([
+      _dockScale,
+      _dockDriftX,
+      ?_routeAnimation,
+      ?_routeSecondaryAnimation,
+    ]);
+  }
+
+  void _onRouteAnimationStatus(AnimationStatus status) {
+    if (!mounted) return;
+    if (status == AnimationStatus.completed ||
+        status == AnimationStatus.dismissed) {
+      _scheduleDockRectSync(_lastDpr);
+    }
+  }
+
   @override
   void dispose() {
     _dragIdleTimer?.cancel();
+    _routeAnimation?.removeStatusListener(_onRouteAnimationStatus);
+    _routeSecondaryAnimation?.removeStatusListener(_onRouteAnimationStatus);
     widget.selection?.removeListener(_onSelection);
     _tapPulse.removeListener(_onTapPulseTick);
     _tapPulse.dispose();
@@ -533,11 +575,11 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
   }
 
   void _scheduleDockRectSync(double dpr) {
-    if (_rectSyncScheduled || !_useShader) return;
+    if (_rectSyncScheduled || !_trackDockRect) return;
     _rectSyncScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _rectSyncScheduled = false;
-      if (!mounted || !_useShader) return;
+      if (!mounted || !_trackDockRect) return;
       final measured = _globalPhysicalRect(_dockKey, dpr);
       if (_rectDiffers(measured, _lastDockRectPx)) {
         setState(() => _lastDockRectPx = measured);
@@ -614,9 +656,8 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
     final viewPadding = MediaQuery.viewPaddingOf(context);
     MediaQuery.sizeOf(context);
     final dpr = MediaQuery.devicePixelRatioOf(context);
-    final baseDockRectPx = _useShader ? _globalPhysicalRect(_dockKey, dpr) : null;
-    if (_useShader) {
-      _lastDockRectPx = baseDockRectPx;
+    _lastDpr = dpr;
+    if (_trackDockRect) {
       _scheduleDockRectSync(dpr);
     }
 
@@ -675,12 +716,21 @@ class _PrismLiquidDockState extends State<PrismLiquidDock>
             builder: (context, child) {
               final dockScale = _currentDockScale;
               final driftX = _currentDockDriftX;
+              final liveBaseRectPx = _trackDockRect
+                  ? (_globalPhysicalRect(_dockKey, dpr) ?? _lastDockRectPx)
+                  : null;
+              if (_trackDockRect && liveBaseRectPx != null) {
+                _lastDockRectPx = liveBaseRectPx;
+              }
               final dockRectPx = _transformedPhysicalRect(
-                baseDockRectPx,
+                liveBaseRectPx,
                 dockScale,
                 driftX,
                 dpr,
               );
+              if (dockRectPx != null) {
+                PrismLiquidDock.debugOnShaderRectResolved?.call(dockRectPx);
+              }
               final dockFilter = _buildShaderFilter(
                 rectPx: dockRectPx,
                 mode: 0.0,

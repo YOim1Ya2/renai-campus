@@ -1,7 +1,8 @@
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:renai_campus/core/ui/prism_liquid_dock.dart';
 import 'package:renai_campus/core/ui/reduced_glass.dart';
+import 'package:renai_campus/theme/app_theme.dart';
 
 void main() {
   testWidgets(
@@ -428,6 +429,78 @@ void main() {
         expect(rect.bottom, closeTo(initialRect.bottom, 0.01));
         expect(rect.height, closeTo(initialRect.height, 0.01));
       }
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Prism dock shader rect tracks parallax route push and restores after pop',
+    (tester) async {
+      const icon = IconData(0x2600);
+      const activeIcon = IconData(0x2605);
+      Rect? lastResolvedRectPx;
+      PrismLiquidDock.debugOnShaderRectResolved = (rect) {
+        lastResolvedRectPx = rect;
+      };
+      addTearDown(() => PrismLiquidDock.debugOnShaderRectResolved = null);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: Center(
+                child: ElevatedButton(
+                  onPressed: () {
+                    Navigator.of(context).push<void>(
+                      MaterialPageRoute<void>(
+                        builder: (_) =>
+                            const Scaffold(body: Center(child: Text('detail'))),
+                      ),
+                    );
+                  },
+                  child: const Text('open'),
+                ),
+              ),
+              bottomNavigationBar: PrismLiquidDock(
+                index: 3,
+                items: const [
+                  (icon: icon, activeIcon: activeIcon, label: '今日'),
+                  (icon: icon, activeIcon: activeIcon, label: '课表'),
+                  (icon: icon, activeIcon: activeIcon, label: '校园'),
+                  (icon: icon, activeIcon: activeIcon, label: '设置'),
+                ],
+                onChanged: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final restingRect = lastResolvedRectPx;
+      expect(restingRect, isNotNull);
+
+      // Push a secondary route: underlying route shifts left by parallax.
+      await tester.tap(find.text('open'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 170));
+      expect(lastResolvedRectPx, isNotNull);
+      expect(lastResolvedRectPx!.left, lessThan(restingRect!.left - 20.0));
+
+      // Finish push, then pop back and settle.
+      await tester.pumpAndSettle();
+      expect(find.text('detail'), findsOneWidget);
+
+      Navigator.of(tester.element(find.text('detail'))).pop();
+      await tester.pumpAndSettle();
+
+      // Shader rect must return cleanly to the resting dock bounds (no stuck offset).
+      expect(lastResolvedRectPx, isNotNull);
+      expect(lastResolvedRectPx!.left, closeTo(restingRect.left, 0.5));
+      expect(lastResolvedRectPx!.top, closeTo(restingRect.top, 0.5));
+      expect(lastResolvedRectPx!.width, closeTo(restingRect.width, 0.5));
+      expect(lastResolvedRectPx!.height, closeTo(restingRect.height, 0.5));
       expect(tester.takeException(), isNull);
     },
   );
