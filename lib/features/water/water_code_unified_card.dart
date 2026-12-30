@@ -367,6 +367,8 @@ class _WaterCodeUnifiedCardState extends State<WaterCodeUnifiedCard>
   bool _showEndBreathing = false;
   bool _waitingCapture = false;
   bool _waitingAssistSettings = false;
+  bool _openedRawWebView = false;
+  bool _pendingManualRefresh = false;
 
   WarmMorphScope? _morphScope;
   bool _routeSettled = false;
@@ -395,7 +397,7 @@ class _WaterCodeUnifiedCardState extends State<WaterCodeUnifiedCard>
     _syncGeneration = _cache.generation;
 
     if (_mode == _WaterCardMode.code) {
-      final snap = _cache.snapshot;
+      final snap = _cache.hasUsableSnapshot ? _cache.snapshot : null;
       if (_adoptedWarmup) {
         // Reuse the in-flight cold-start warmup host & stream without spawning
         // a second AndroidView or duplicate startSession call.
@@ -528,6 +530,11 @@ class _WaterCodeUnifiedCardState extends State<WaterCodeUnifiedCard>
 
   void _onHostReady() {
     if (!mounted || _mode != _WaterCardMode.code) return;
+    if (_pendingManualRefresh) {
+      _pendingManualRefresh = false;
+      _load(refresh: true);
+      return;
+    }
     if (_queuedAction != null && !_nativeStartInFlight) {
       _startNativeSessionSilent(forAction: true);
       return;
@@ -548,6 +555,8 @@ class _WaterCodeUnifiedCardState extends State<WaterCodeUnifiedCard>
     if (!mounted || !_swrInFlight) return;
     _swrInFlight = false;
     _nativeStartInFlight = false;
+    // 主动停止底层会话，避免原生 15s 超时事件在 3 秒后打断用户后续操作或清空界面。
+    WaterCodeBridge.stopSession();
   }
 
   Future<void> _startNativeSessionSilent({required bool forAction}) async {
@@ -625,6 +634,12 @@ class _WaterCodeUnifiedCardState extends State<WaterCodeUnifiedCard>
     if (_waitingCapture) {
       _waitingCapture = false;
       _consumeCapturedLink();
+      return;
+    }
+    if (_openedRawWebView) {
+      _openedRawWebView = false;
+      _cache.clearAndBumpGeneration();
+      unawaited(_handleManualRefresh());
     }
   }
 
@@ -777,6 +792,12 @@ class _WaterCodeUnifiedCardState extends State<WaterCodeUnifiedCard>
     }
 
     // 3) Standard sync or active user action result.
+    // Ignore transient loading emissions while a user action (acquire/reacquire/end)
+    // is in flight (e.g. during on-demand token exchange or soft reset) so the
+    // 13s action timer and button state machine remain intact.
+    if (_pendingAction != null && state.status == WaterStatus.loading) {
+      return;
+    }
     _receive(state);
   }
 
@@ -868,11 +889,11 @@ class _WaterCodeUnifiedCardState extends State<WaterCodeUnifiedCard>
     _syncGeneration = _cache.bumpGeneration();
     final hostAlreadyReady =
         (_adoptedWarmup && _cache.isWarmupHostReady) || _controller.hostReady;
-    if (hostAlreadyReady && _nativeSessionReady) {
+    if (hostAlreadyReady) {
+      // 手动刷新/重试必须透传 refresh: true（manualRetry = true），以清除 WAF 熔断。
       await _load(refresh: true);
-    } else if (hostAlreadyReady) {
-      await _load(refresh: false);
     } else {
+      _pendingManualRefresh = true;
       _ensureSubscribed();
       _receive(const WaterCodeState(WaterStatus.loading));
       if (_routeSettled) {
@@ -1004,7 +1025,11 @@ class _WaterCodeUnifiedCardState extends State<WaterCodeUnifiedCard>
 
   Future<void> _raw() async {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    if (!await WaterCodeBridge.openRawWebView(isDark: isDark)) {
+    final opened = await WaterCodeBridge.openRawWebView(isDark: isDark);
+    if (!mounted) return;
+    if (opened) {
+      _openedRawWebView = true;
+    } else {
       _notify('暂时无法打开原网页');
     }
   }
@@ -1028,6 +1053,13 @@ class _WaterCodeUnifiedCardState extends State<WaterCodeUnifiedCard>
     _swrTimeoutTimer = null;
     _swrInFlight = false;
     _queuedAction = null;
+    _pendingManualRefresh = false;
+    if (_sessionStartedLocally || _nativeStartInFlight) {
+      WaterCodeBridge.stopSession();
+    }
+    _nativeStartInFlight = false;
+    _nativeSessionReady = false;
+    _sessionStartedLocally = false;
     _syncGeneration = _cache.bumpGeneration();
     setState(() {
       _pendingAction = null;
@@ -1090,6 +1122,10 @@ class _WaterCodeUnifiedCardState extends State<WaterCodeUnifiedCard>
     });
     _syncAmbientAnimations();
     _controller.placement.value = WarmMorphPlacement.centered;
+    if (_state.status == WaterStatus.loading ||
+        (!_nativeSessionReady && !_cache.isHot)) {
+      unawaited(_handleManualRefresh());
+    }
   }
 
   Widget _buildActions(BuildContext context) {

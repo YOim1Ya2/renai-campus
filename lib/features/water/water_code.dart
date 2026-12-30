@@ -55,6 +55,17 @@ String waterLinkStartErrorMessage(String status) => switch (status) {
   _ => '暂时无法启动一键取链',
 };
 
+bool isAllowedWaterHost(String host) {
+  final clean = host.trim().toLowerCase().replaceAll(RegExp(r'\.+$'), '');
+  if (clean.isEmpty) return false;
+  return clean == 'ykt.tjrac.edu.cn' ||
+      clean.endsWith('.tjrac.edu.cn') ||
+      clean == 'open.xiaofubao.com' ||
+      clean.endsWith('.xiaofubao.com') ||
+      clean.endsWith('.yunma.com.cn') ||
+      clean.endsWith('.17wanxiao.com');
+}
+
 bool isWaterUrl(String? raw) {
   final text = raw?.trim() ?? '';
   if (RegExp(r'[\s\\\x00-\x1f\x7f]').hasMatch(text)) return false;
@@ -62,7 +73,7 @@ bool isWaterUrl(String? raw) {
   return uri != null &&
       (uri.isScheme('https') || uri.isScheme('http')) &&
       uri.hasAuthority &&
-      uri.host.isNotEmpty;
+      isAllowedWaterHost(uri.host);
 }
 
 enum WaterStatus { loading, ready, active, ended, missingAuth, needManual, error }

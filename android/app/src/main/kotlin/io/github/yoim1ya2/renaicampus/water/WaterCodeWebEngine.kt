@@ -73,9 +73,12 @@ internal class WaterCodeWebEngine(
 
     private var entry = Attempts()
     private var action = Attempts()
+    private var confirmAction = Attempts()
     private var diagnostics = WaterDiagnostics()
     private var cancelTouch: (() -> Unit)? = null
     private var prefix = ""
+    private var reacquireBaselinePrefix = ""
+    private var reacquireBaselineSuffix = ""
     private var last: Map<String, Any?>? = null
     private var paused = false
     private var polling = false
@@ -184,17 +187,11 @@ internal class WaterCodeWebEngine(
         diagnostics = WaterDiagnostics()
 
         val cached = if (isAuthExchangeEntry) prefs.getUsableCachedEntryUrl(nowMs) else null
-        val needsExchange = isAuthExchangeEntry && cached == null
+        reacquireBaselinePrefix = ""
+        reacquireBaselineSuffix = ""
 
         if (manualRetry) {
-            if (needsExchange && !prefs.canExchangeNow(nowMs)) {
-                usingAuthExchange = false
-                cacheHit = false
-                diagnostics.location(url)
-                updateDiagnosticsMeta(errorCode = "exchange_cooldown", nowMs = nowMs)
-                finish("need_manual", message = cooldownMessage(nowMs))
-                return true
-            }
+            // 用户手动点击重试时优先清除 WAF 熔断并允许立即重换票，避免 10 分钟/90 秒死锁
             prefs.clearWafCircuit()
             sessionBlocked = false
         }
@@ -217,7 +214,7 @@ internal class WaterCodeWebEngine(
                 cacheHit = true
                 cached
             } else {
-                if (!prefs.canExchangeNow(nowMs)) {
+                if (!manualRetry && !prefs.canExchangeNow(nowMs)) {
                     usingAuthExchange = false
                     cacheHit = false
                     diagnostics.location(url)
@@ -298,6 +295,7 @@ internal class WaterCodeWebEngine(
         prefix = ""
         entry = Attempts()
         action = Attempts()
+        confirmAction = Attempts()
         acquireMissingBtnSince = 0L
         goal = "initial"
         diagnostics.location(targetUrl)
@@ -402,6 +400,9 @@ internal class WaterCodeWebEngine(
                 updateDiagnosticsMeta(errorCode = "exchange_in_flight", nowMs = nowMs)
                 return
             }
+            if (pendingUserAction == null && goal in setOf("acquire", "reacquire", "end")) {
+                pendingUserAction = goal
+            }
             exchangeRetriesUsed++
             prefs.recordExchangeAttempt(nowMs)
             usingAuthExchange = true
@@ -434,6 +435,8 @@ internal class WaterCodeWebEngine(
         polling = false
         paused = false
         prefix = ""
+        reacquireBaselinePrefix = ""
+        reacquireBaselineSuffix = ""
         acquireAllowedAt = 0L
         acquireSoftResetUsed = false
         acquireMissingBtnSince = 0L
@@ -465,6 +468,7 @@ internal class WaterCodeWebEngine(
         goal = command
         entry = Attempts()
         action = Attempts()
+        confirmAction = Attempts()
         acquireMissingBtnSince = 0L
         if (command == "acquire" && acquireAllowedAt > 0L) {
             action.delayUntil(acquireAllowedAt)
@@ -491,7 +495,10 @@ internal class WaterCodeWebEngine(
         if (status == "active" || status == "ready" || status == "ended") {
             entry = Attempts()
             action = Attempts()
+            confirmAction = Attempts()
         }
+        reacquireBaselinePrefix = ""
+        reacquireBaselineSuffix = ""
         var readyCooldownSeconds = 0
         if (status == "ready") {
             prefix = ""
@@ -626,7 +633,7 @@ internal class WaterCodeWebEngine(
         val kind = data.optString("kind")
         val attempts = when {
             kind == "entry" -> entry
-            kind == "end_confirm" && goal == "end" -> action
+            kind == "end_confirm" && goal == "end" -> confirmAction
             kind == goal && kind in setOf("acquire", "reacquire", "end") -> action
             else -> return
         }
@@ -661,8 +668,14 @@ internal class WaterCodeWebEngine(
             if (data != null) {
                 diagnostics.record(data)
                 val status = data.optString("status")
-                val changed = data.optString("prefix") != prefix ||
-                    data.optString("suffix") != last?.get("suffix")
+                val baselinePrefix = reacquireBaselinePrefix.ifEmpty { prefix }
+                val baselineSuffix = reacquireBaselineSuffix.ifEmpty { (last?.get("suffix") as? String).orEmpty() }
+                val hasBaseline = baselinePrefix.isNotEmpty() || baselineSuffix.isNotEmpty()
+                val changed = if (hasBaseline) {
+                    data.optString("prefix") != baselinePrefix || data.optString("suffix") != baselineSuffix
+                } else {
+                    action.count > 0
+                }
                 // A new code can arrive between retries while the same button remains visible.
                 if (goal == "reacquire" && changed && data.has("suffix") &&
                     (status == "active" || status == "need_tap")
@@ -726,6 +739,10 @@ internal class WaterCodeWebEngine(
             else -> false
         }
         if (!allowed) return false
+        if (action == "reacquire") {
+            reacquireBaselinePrefix = prefix
+            reacquireBaselineSuffix = (last?.get("suffix") as? String).orEmpty()
+        }
         if (isAuthExchangeEntry && action in setOf("acquire", "reacquire")) {
             val nowMs = System.currentTimeMillis()
             if (prefs.getUsableCachedEntryUrl(nowMs) == null) {
@@ -791,15 +808,29 @@ internal class WaterCodeWebEngine(
         ) {
             if (view !== web) return
             diagnostics.error("onReceivedHttpError", errorResponse.statusCode)
-            if (request.isForMainFrame && errorResponse.statusCode in setOf(403, 429)) {
-                val code = if (errorResponse.statusCode == 403) "http_403" else "http_429"
-                finishBlocked(errorCode = code, message = WAF_BLOCKED_MESSAGE)
+            if (!request.isForMainFrame || sessionBlocked) return
+            when (errorResponse.statusCode) {
+                401 -> handleAuthExpired("missing_auth")
+                403, 429 -> {
+                    val code = if (errorResponse.statusCode == 403) "http_403" else "http_429"
+                    finishBlocked(errorCode = code, message = WAF_BLOCKED_MESSAGE)
+                }
+                in 500..599 -> {
+                    updateDiagnosticsMeta(errorCode = "http_${errorResponse.statusCode}")
+                    manual("水控服务暂时异常，请稍后重试或查看原网页")
+                }
             }
         }
 
         override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
             handler.cancel()
-            if (view === web) diagnostics.error("onReceivedSslError", error.primaryError)
+            if (view === web) {
+                diagnostics.error("onReceivedSslError", error.primaryError)
+                if (!sessionBlocked) {
+                    updateDiagnosticsMeta(errorCode = "ssl_error")
+                    manual("网页证书校验失败，请检查网络或关闭代理后重试")
+                }
+            }
         }
 
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {

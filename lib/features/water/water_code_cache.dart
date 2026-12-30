@@ -50,6 +50,11 @@ class WaterCodeSessionCache {
   /// without triggering another background sync.
   static const Duration hotWindow = Duration(seconds: 15);
 
+  /// Maximum age for showing a cached snapshot on frame 0 during SWR.
+  /// Snapshots older than 15 minutes are treated as expired cold opens so
+  /// hours-old or overnight codes are never presented as active.
+  static const Duration maxSnapshotAge = Duration(minutes: 15);
+
   /// Delay after TodayScreen first frame before running single silent warmup,
   /// safely clearing ColdStartReveal (280ms) and initial layout.
   static const Duration coldStartWarmupDelay = Duration(milliseconds: 800);
@@ -90,6 +95,9 @@ class WaterCodeSessionCache {
 
   bool get isHot =>
       _snapshot?.isWithinHotWindow(_clock(), hotWindow) ?? false;
+
+  bool get hasUsableSnapshot =>
+      _snapshot?.isWithinHotWindow(_clock(), maxSnapshotAge) ?? false;
 
   void _registerWarmupHost() => _warmupHostMounts++;
 

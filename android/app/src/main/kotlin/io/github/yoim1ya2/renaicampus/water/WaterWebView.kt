@@ -45,6 +45,17 @@ internal open class WaterPageClient : WebViewClient() {
 
 internal open class WaterChromeClient : WebChromeClient() {
     override fun onConsoleMessage(consoleMessage: ConsoleMessage): Boolean = true
+
+    override fun onJsPrompt(
+        view: WebView?,
+        url: String?,
+        message: String?,
+        defaultValue: String?,
+        result: android.webkit.JsPromptResult?,
+    ): Boolean {
+        result?.cancel()
+        return true
+    }
 }
 
 internal fun WebView.releaseWaterPage() {

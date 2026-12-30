@@ -616,15 +616,21 @@ class AssistModuleBridge(context: Context) {
                 return linkedMapOf("status" to "secondary_page_rejected", "saved" to false)
             }
             val jwtExpMs = WaterCodePrefs.parseJwtExpMs(token)
-            if (jwtExpMs != null && jwtExpMs <= nowMs) {
+            if (jwtExpMs != null && jwtExpMs <= nowMs + WaterCodePrefs.EXP_SAFETY_MARGIN_MS) {
                 return linkedMapOf(
                     "status" to "token_expired",
                     "saved" to false,
                     "jwtExpParsed" to true,
                 )
             }
-            // 只写入独立一级缓存，严禁覆盖 open.xiaofubao.com 主入口。
-            val saved = waterPrefs.saveCachedUwcEntryUrl(validated, nowMs)
+            val existingPrimary = waterPrefs.getUrl()
+            // 若已绑定 open.xiaofubao.com 换票主入口，则只写入一级缓存，不覆盖主入口；
+            // 若未绑定或已绑的是旧直连链接，则同步覆盖主入口，避免被旧 saved_url 屏蔽。
+            val saved = if (existingPrimary != null && WaterCodePrefs.isAuthExchangeUrl(existingPrimary)) {
+                waterPrefs.saveCachedUwcEntryUrl(validated, nowMs)
+            } else {
+                waterPrefs.saveUrl(validated) && waterPrefs.saveCachedUwcEntryUrl(validated, nowMs)
+            }
             return linkedMapOf(
                 "status" to if (saved) "saved_uwc_cache" else "save_failed",
                 "saved" to saved,

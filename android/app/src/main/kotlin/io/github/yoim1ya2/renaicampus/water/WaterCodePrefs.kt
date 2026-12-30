@@ -217,11 +217,22 @@ internal class WaterCodePrefs(context: Context) {
 
         private val PRIMARY_HASH_ROUTES = setOf("", "/home", "home", "/index", "index", "/main", "main")
 
+        fun isAllowedWaterHost(host: String?): Boolean {
+            val clean = host?.trim()?.lowercase(Locale.ROOT)?.trimEnd('.') ?: return false
+            if (clean.isEmpty()) return false
+            return clean == "ykt.tjrac.edu.cn" ||
+                clean.endsWith(".tjrac.edu.cn") ||
+                clean == "open.xiaofubao.com" ||
+                clean.endsWith(".xiaofubao.com") ||
+                clean.endsWith(".yunma.com.cn") ||
+                clean.endsWith(".17wanxiao.com")
+        }
+
         fun validatedUrl(raw: String?): String? {
             val url = raw?.trim() ?: return null
             if (url.any { it.isWhitespace() || it.isISOControl() || it == '\\' }) return null
             val uri = Uri.parse(url).normalizeScheme()
-            if (uri.scheme !in setOf("http", "https") || uri.host.isNullOrBlank()) return null
+            if (uri.scheme !in setOf("http", "https") || !isAllowedWaterHost(uri.host)) return null
             return uri.toString()
         }
 

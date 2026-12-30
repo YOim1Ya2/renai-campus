@@ -489,8 +489,13 @@ class _WaterCodePageState extends State<WaterCodePage>
     }
   }
 
-  void _receive(WaterCodeState state) {
+  void _receive(WaterCodeState state, {bool fromUserLoad = false}) {
     if (!mounted) return;
+    if (!fromUserLoad &&
+        _pendingAction != null &&
+        state.status == WaterStatus.loading) {
+      return;
+    }
     _actionTimer?.cancel();
     _cooldownTimer?.cancel();
     final endedJustNow =
@@ -520,7 +525,7 @@ class _WaterCodePageState extends State<WaterCodePage>
   }
 
   Future<void> _load({bool refresh = false}) async {
-    _receive(const WaterCodeState(WaterStatus.loading));
+    _receive(const WaterCodeState(WaterStatus.loading), fromUserLoad: true);
     final ok = refresh
         ? await WaterCodeBridge.refresh()
         : await WaterCodeBridge.startSession();

@@ -15,7 +15,7 @@ import 'package:renai_campus/features/water/water_code_cache.dart';
 import 'package:renai_campus/features/water/water_code_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-const _url = 'https://example.invalid/';
+const _url = 'https://ykt.tjrac.edu.cn/uwc_webapp/index.html?token=demo#/menu';
 const _methods = MethodChannel('renai_campus/water_code_webview');
 const _events = EventChannel('renai_campus/water_code_webview_events');
 const _external = MethodChannel('renai_campus/external_app_launcher');
@@ -58,22 +58,25 @@ void main() {
   bool startOk = true;
   final entry = find.byKey(const ValueKey('today-water-code'));
 
-  test('only absolute HTTP(S) links with a host can be saved', () {
+  test('only official water/campus HTTP(S) links can be saved', () {
     for (final valid in [
       '  $_url ',
-      'http://example.invalid:80/a',
-      'http://example.invalid/start?from=app#/menu',
+      'http://ykt.tjrac.edu.cn:80/uwc_webapp/index.html',
+      'https://ykt.tjrac.edu.cn/uwc_webapp/index.html?token=abc#/menu',
       'https://open.xiaofubao.com/routeauth/auth/route/ua/authorize/getCodeV2?appId=demo&state=1',
       'https://open.xiaofubao.com/open/third/authorize/getCodeV2?appId=demo&state=1',
-      'HTTP://example.invalid/',
-      'HTTPS://example.invalid/#/',
+      'HTTP://ykt.tjrac.edu.cn/',
+      'HTTPS://open.xiaofubao.com/#/',
     ]) {
-      expect(isWaterUrl(valid), isTrue);
+      expect(isWaterUrl(valid), isTrue, reason: 'Expected valid: $valid');
     }
     for (final invalid in [
       null,
       '',
       '  ',
+      'https://example.invalid/',
+      'http://127.0.0.1:8080/admin',
+      'https://evil.com/uwc_webapp',
       'javascript:void(0)',
       'JaVaScRiPt:alert(1)',
       'data:text/html,hello',
@@ -85,7 +88,7 @@ void main() {
       'file:///test',
       '//example.invalid',
     ]) {
-      expect(isWaterUrl(invalid), isFalse);
+      expect(isWaterUrl(invalid), isFalse, reason: 'Expected invalid: $invalid');
     }
   });
 
@@ -243,8 +246,9 @@ void main() {
   test(
     'bridge saves the original HTTP entry and rejects unsafe schemes',
     () async {
-      const entry = 'http://example.invalid/start?from=app#/menu';
+      const entry = 'http://ykt.tjrac.edu.cn/uwc_webapp/index.html?from=app#/menu';
       expect(await WaterCodeBridge.saveUrl(' $entry '), isTrue);
+      expect(await WaterCodeBridge.saveUrl('https://evil.example/phish'), isFalse);
       expect(await WaterCodeBridge.saveUrl('javascript:void(0)'), isFalse);
       expect(await WaterCodeBridge.saveUrl('file:///test'), isFalse);
       expect(calls.single.method, 'saveUrl');
@@ -1393,6 +1397,85 @@ void main() {
       await t.pumpAndSettle();
       expect(find.byKey(const ValueKey('water-warmup-host')), findsNothing);
       expect(calls.last.method, 'stopSession');
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'retry after WAF need_manual dispatches refresh (manualRetry=true) instead of startSession',
+    (t) async {
+      await page(t);
+      await send(t, {
+        'status': 'need_manual',
+        'message': '当前网络触发安全拦截，请关闭 VPN 或代理后点击重试',
+      });
+      await t.pumpAndSettle();
+      calls.clear();
+
+      await t.tap(find.text('重试'));
+      await t.pump();
+      expect(calls.map((c) => c.method), ['refresh']);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'snapshots older than 15 minutes are not rendered as active on frame 0',
+    (t) async {
+      var fakeNow = DateTime(2026, 12, 27, 18, 0, 0);
+      final cache = WaterCodeSessionCache.instance;
+      cache.resetForTest(clock: () => fakeNow);
+
+      cache.recordSyncResult(
+        WaterCodeState.fromEvent(_active(cooldown: 0)),
+        generation: cache.generation,
+      );
+      fakeNow = fakeNow.add(const Duration(minutes: 20));
+      expect(cache.hasUsableSnapshot, isFalse);
+
+      saved = _url;
+      final state = _HomeState(await SharedPreferences.getInstance());
+      await t.pumpWidget(RenaiApp(state: state));
+      await t.pumpAndSettle();
+
+      await t.ensureVisible(entry);
+      await t.tap(entry);
+      await t.pump();
+      await t.pump();
+      // Should show loading skeleton placeholders, not the 20-minute-old code.
+      expect(find.byKey(const ValueKey('water-placeholder-0')), findsOneWidget);
+      expect(find.text('重新获取'), findsNothing);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'transient loading event during in-flight reacquire preserves action state',
+    (t) async {
+      await page(t);
+      await send(t, _active(seed: 0, cooldown: 0));
+      await t.pumpAndSettle();
+
+      await t.tap(find.text('重新获取'));
+      await t.pump();
+      expect(calls.last.method, 'triggerAction');
+      expect(calls.last.arguments, {'action': 'reacquire'});
+
+      // Native emits loading during on-demand token exchange.
+      await send(t, {'status': 'loading'});
+      await t.pump();
+      // Still stays on active card instead of dropping back to loading skeleton.
+      expect(find.byKey(const ValueKey('water-placeholder-0')), findsNothing);
+
+      // Final regenerated code arrives and updates UI cleanly.
+      await send(t, _active(seed: 2, cooldown: 10));
+      await t.pumpAndSettle();
+      for (var i = 0; i < 4; i++) {
+        expect(
+          t.widget<Text>(find.byKey(ValueKey('water-slot-$i'))).data,
+          _digits(2)[i + 2],
+        );
+      }
       expect(t.takeException(), isNull);
     },
   );

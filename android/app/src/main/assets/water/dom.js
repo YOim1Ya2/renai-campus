@@ -169,6 +169,7 @@
       clientX: x, clientY: y, pageX, pageY, screenX, screenY,
     };
     let clickHandled = false;
+    let clickDispatched = false;
     try {
       for (const type of ['touchstart', 'touchend', 'pointerdown', 'pointerup', 'click']) {
         if (!control.isConnected || navigated || changed || win.location.href !== startHref) break;
@@ -194,15 +195,16 @@
           event = new win.Event(type, init);
         }
         control.dispatchEvent(event);
+        if (type === 'click') clickDispatched = true;
         if (observer && observer.takeRecords().length) changed = true;
         if (type === 'click' && event.defaultPrevented) clickHandled = true;
       }
-      if (control.isConnected && !navigated && !changed && !clickHandled &&
+      if (!clickDispatched && control.isConnected && !navigated && !changed && !clickHandled &&
           win.location.href === startHref && typeof control.click === 'function') {
         control.click();
         if (observer && observer.takeRecords().length) changed = true;
       }
-      return navigated || changed || clickHandled || !control.isConnected || win.location.href !== startHref;
+      return navigated || changed || clickHandled || clickDispatched || !control.isConnected || win.location.href !== startHref;
     } finally {
       if (observer) observer.disconnect();
       win.removeEventListener('pagehide', onLeave);

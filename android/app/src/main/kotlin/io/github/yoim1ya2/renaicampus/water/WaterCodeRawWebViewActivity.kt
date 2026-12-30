@@ -12,6 +12,8 @@ import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.WindowInsets
 import android.webkit.CookieManager
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -112,8 +114,16 @@ class WaterCodeRawWebViewActivity : Activity() {
             if (action != null) setOnClickListener { action() }
         }
         val bar = FrameLayout(this)
-        bar.addView(label("‹", 32f, ::goBack).apply { contentDescription = "返回" },
-            FrameLayout.LayoutParams(dp(48), MATCH_PARENT, Gravity.START))
+        val leftActions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        leftActions.addView(label("‹", 32f, ::goBack).apply { contentDescription = "返回" },
+            LinearLayout.LayoutParams(dp(44), MATCH_PARENT))
+        leftActions.addView(label("关闭", 13f) { finish() }.apply { contentDescription = "关闭原网页" },
+            LinearLayout.LayoutParams(dp(48), MATCH_PARENT))
+        bar.addView(leftActions,
+            FrameLayout.LayoutParams(android.view.ViewGroup.LayoutParams.WRAP_CONTENT, MATCH_PARENT, Gravity.START))
         val title = label("原网页", 17f)
         bar.addView(title, FrameLayout.LayoutParams(dp(72), MATCH_PARENT, Gravity.CENTER))
         bar.addView(label("刷新", 13f) { web.loadUrl(prefs.getUsableCachedEntryUrl() ?: primaryUrl ?: initialUrl) },
@@ -126,7 +136,33 @@ class WaterCodeRawWebViewActivity : Activity() {
         root.addView(loading, MATCH_PARENT, dp(2))
         root.addView(web, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         setContentView(root)
-        web.webViewClient = WaterPageClient()
+        web.webViewClient = object : WaterPageClient() {
+            private fun captureEntryIfValid(url: String?) {
+                if (url.isNullOrBlank()) return
+                if (WaterCodePrefs.isPrimaryWaterEntryUrl(url)) {
+                    prefs.saveCachedUwcEntryUrl(url, System.currentTimeMillis())
+                    prefs.clearWafCircuit()
+                }
+            }
+
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                captureEntryIfValid(request.url?.toString())
+                return super.shouldOverrideUrlLoading(view, request)
+            }
+
+            override fun onPageFinished(view: WebView, url: String?) {
+                super.onPageFinished(view, url)
+                captureEntryIfValid(url)
+            }
+
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                page?.releaseWaterPage()
+                page = null
+                Toast.makeText(this@WaterCodeRawWebViewActivity, "网页渲染进程已重置，请重新打开", Toast.LENGTH_SHORT).show()
+                finish()
+                return true
+            }
+        }
         web.webChromeClient = object : WaterChromeClient() {
             override fun onProgressChanged(view: WebView, newProgress: Int) {
                 loading.progress = newProgress

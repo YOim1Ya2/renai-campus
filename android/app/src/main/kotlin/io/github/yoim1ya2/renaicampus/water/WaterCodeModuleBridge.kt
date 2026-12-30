@@ -6,7 +6,9 @@ import android.content.Intent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.webkit.CookieManager
 import android.widget.FrameLayout
+import io.github.yoim1ya2.renaicampus.web.WebSessionCleaner
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
@@ -24,6 +26,7 @@ internal class WaterCodeModuleBridge(
     private val events = EventChannel(messenger, "renai_campus/water_code_webview_events")
     private val prefs = WaterCodePrefs(activity)
     private var sink: EventChannel.EventSink? = null
+    private var sinkToken: Int = 0
     private val engine = WaterCodeWebEngine(activity, prefs) { sink?.success(it) }
     private var host: FrameLayout? = null
     private var requested = false
@@ -40,6 +43,9 @@ internal class WaterCodeModuleBridge(
                     layoutParams = FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)
                     visibility = View.VISIBLE
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                }
+                if (host != null && host !== container) {
+                    engine.stopSession()
                 }
                 host = container
                 return object : PlatformView {
@@ -58,12 +64,16 @@ internal class WaterCodeModuleBridge(
     }
 
     override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
+        sinkToken++
         sink = events
     }
 
     override fun onCancel(arguments: Any?) {
-        sink = null
-        stop()
+        val currentToken = sinkToken
+        if (sinkToken == currentToken) {
+            sink = null
+            stop()
+        }
     }
 
     private fun stop(): Boolean {
@@ -99,10 +109,25 @@ internal class WaterCodeModuleBridge(
                 "saveUrl" -> prefs.saveUrl(call.argument<String>("url").orEmpty()).also {
                     if (it) engine.resetExchangeState()
                 }
-                "clearUrl" -> prefs.clearUrl().also {
-                    if (it) {
-                        engine.resetExchangeState()
-                        stop()
+                "clearUrl" -> {
+                    val urlsToClear = buildList {
+                        prefs.getUrl()?.let(::add)
+                        prefs.getCachedUwcEntryUrl()?.let(::add)
+                        add("https://ykt.tjrac.edu.cn/")
+                        add("https://open.xiaofubao.com/")
+                    }
+                    prefs.clearUrl().also {
+                        if (it) {
+                            engine.resetExchangeState()
+                            stop()
+                            runCatching {
+                                WebSessionCleaner.clearCookiesForUrls(
+                                    cookieManager = CookieManager.getInstance(),
+                                    urls = urlsToClear,
+                                    includeParentDomain = false,
+                                )
+                            }
+                        }
                     }
                 }
                 "getDiagnostics" -> engine.getDiagnostics()
