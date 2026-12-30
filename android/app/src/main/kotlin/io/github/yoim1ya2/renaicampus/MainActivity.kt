@@ -19,6 +19,7 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import io.github.yoim1ya2.renaicampus.assist.AssistModuleBridge
+import io.github.yoim1ya2.renaicampus.auth.JwxtCredentialBridge
 import io.github.yoim1ya2.renaicampus.water.WaterCodeModuleBridge
 import io.github.yoim1ya2.renaicampus.widget.TodayScheduleWidgetProvider
 
@@ -91,6 +92,12 @@ class MainActivity : FlutterActivity() {
             flutterEngine.dartExecutor.binaryMessenger,
             AssistModuleBridge.CHANNEL,
         ).setMethodCallHandler { call, result -> assistBridge.onMethodCall(call, result) }
+        // 教务凭据本机加密存储：独立通道，严格隔离于 Cookie 抓取与既有通道契约。
+        val jwxtCredentialBridge = JwxtCredentialBridge(applicationContext)
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            JwxtCredentialBridge.CHANNEL,
+        ).setMethodCallHandler { call, result -> jwxtCredentialBridge.onMethodCall(call, result) }
         water = WaterCodeModuleBridge(
             this, flutterEngine.dartExecutor.binaryMessenger, flutterEngine.platformViewsController.registry,
         )

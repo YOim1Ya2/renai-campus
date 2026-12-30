@@ -864,8 +864,12 @@ class _SessionCard extends StatelessWidget {
                       key: const ValueKey('settings-login'),
                       icon: CupertinoIcons.arrow_right_circle,
                       label: '重新登录',
-                      onTap: () =>
-                          openPortalLogin(context, state, showBack: true),
+                      onTap: () => openPortalLogin(
+                        context,
+                        state,
+                        showBack: true,
+                        clearSavedCredentials: !state.sessionExpired,
+                      ),
                     ),
                     const SizedBox(width: 10),
                     actionPill(

@@ -101,15 +101,17 @@ void showMessage(BuildContext context, String message) {
 }
 
 /// Opens the official login page, then refreshes all three read-only caches.
-/// No credential ever passes through this function.
+/// When [clearSavedCredentials] is true (e.g. intentional account switch),
+/// encrypted local credentials are cleared before entering the login page.
 Future<bool> openPortalLogin(
   BuildContext context,
   AppState state, {
   bool showBack = false,
+  bool clearSavedCredentials = false,
 }) async {
   final navigator = Navigator.of(context);
   state.acknowledgeExpiry();
-  await state.clearSession();
+  await state.prepareForRelogin(clearCredentials: clearSavedCredentials);
   if (!context.mounted) return false;
   final ok = await navigator.push<bool>(
     MaterialPageRoute(

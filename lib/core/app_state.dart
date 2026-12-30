@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../data/jwxt_credential_store.dart';
 import '../data/tjrac_api.dart';
 import '../data/tjrac_mapper.dart';
 import '../data/tjrac_models.dart';
@@ -35,10 +36,12 @@ class AppState extends ChangeNotifier {
   AppState(
     this.prefs, {
     FlutterSecureStorage? secure,
+    JwxtCredentialStore? credentialStore,
     TjracApi Function()? apiFactory,
     DateTime Function()? clock,
     WidgetPublisher? widgets,
   }) : _secure = secure ?? const FlutterSecureStorage(),
+       _credentialStore = credentialStore ?? const JwxtCredentialStore(),
        _apiFactory = apiFactory ?? TjracApi.new,
        _clock = clock ?? DateTime.now,
        _widgets = widgets ?? const WidgetPublisher();
@@ -60,9 +63,13 @@ class AppState extends ChangeNotifier {
 
   final SharedPreferences prefs;
   final FlutterSecureStorage _secure;
+  final JwxtCredentialStore _credentialStore;
   final TjracApi Function() _apiFactory;
   final DateTime Function() _clock;
   final WidgetPublisher _widgets;
+  int _preserveCredentialsDepth = 0;
+
+  JwxtCredentialStore get credentialStore => _credentialStore;
 
   String? _cookieHeader;
   bool sessionExpired = false;
@@ -441,8 +448,38 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> clearSavedCredentials({bool clearRememberFlag = false}) async {
+    await _credentialStore.clearCredentials(
+      clearRememberFlag: clearRememberFlag,
+    );
+  }
+
+  /// Clears active portal cookies before entering the login screen.
+  ///
+  /// Session-expiry relogin keeps locally encrypted credentials for autofill,
+  /// whereas explicit account switching clears them immediately to avoid
+  /// cross-account autofill.
+  Future<void> prepareForRelogin({bool clearCredentials = false}) async {
+    if (clearCredentials) {
+      await clearSession();
+      unawaited(_credentialStore.clearCredentials());
+      return;
+    }
+    _preserveCredentialsDepth++;
+    try {
+      await clearSession();
+    } finally {
+      _preserveCredentialsDepth--;
+    }
+  }
+
   Future<void> clearSession({bool clearCache = false}) async {
     await _secure.delete(key: cookieKey);
+    if (_preserveCredentialsDepth == 0) {
+      unawaited(
+        _credentialStore.clearCredentials(clearRememberFlag: clearCache),
+      );
+    }
     _cookieHeader = null;
     sessionExpired = false;
     if (clearCache) {

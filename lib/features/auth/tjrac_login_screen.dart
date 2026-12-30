@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
 
@@ -9,8 +10,11 @@ import 'package:webview_flutter/webview_flutter.dart';
 import '../../core/app_state.dart';
 import '../../core/ui/ascii_dither_header.dart';
 import '../../core/ui/dot_matrix_loader.dart';
+import '../../core/ui/paper_haptics.dart';
 import '../../core/ui/paper_pressable.dart';
+import '../../data/jwxt_credential_store.dart';
 import '../../theme/palette.dart';
+import 'jwxt_login_autofill.dart';
 import 'login_page_style.dart';
 
 /// Official portal login only. Credentials are entered exclusively in the
@@ -19,11 +23,13 @@ class TjracLoginScreen extends StatefulWidget {
   const TjracLoginScreen({
     super.key,
     required this.state,
+    this.credentialStore,
     this.onSignedIn,
     this.showBack = false,
     this.showWelcome = false,
   });
   final AppState state;
+  final JwxtCredentialStore? credentialStore;
   final VoidCallback? onSignedIn;
   final bool showBack;
   final bool showWelcome;
@@ -50,6 +56,23 @@ class _TjracLoginScreenState extends State<TjracLoginScreen> {
   Timer? _timeout;
   Timer? _retryTimer;
 
+  String _currentUrl = '';
+  bool _portalReady = false;
+  late bool _welcoming = widget.showWelcome;
+  bool _rememberPassword = true;
+  bool _credentialsLoaded = false;
+  String? _savedStudentId;
+  String? _savedPassword;
+  String? _pendingStudentId;
+  String? _pendingPassword;
+  bool _userEditedCredentials = false;
+  bool _autofilledForLoad = false;
+  bool _pendingFocusCaptchaOnEnter = false;
+  String? _lastHandledErrorSignature;
+
+  JwxtCredentialStore get _credentialStore =>
+      widget.credentialStore ?? widget.state.credentialStore;
+
   Color _paperFor(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
@@ -70,8 +93,12 @@ class _TjracLoginScreenState extends State<TjracLoginScreen> {
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setNavigationDelegate(
         NavigationDelegate(
-          onPageStarted: (_) => _start(),
+          onPageStarted: (url) {
+            _currentUrl = url;
+            _start();
+          },
           onPageFinished: (url) {
+            _currentUrl = url;
             if (url.contains('/xtgl/index_initMenu.html')) _capture();
             _finish(url);
           },
@@ -80,7 +107,207 @@ class _TjracLoginScreenState extends State<TjracLoginScreen> {
           },
         ),
       );
+    unawaited(_registerFormChannel());
+    unawaited(_loadSavedCredentials());
     _prepareWebView();
+  }
+
+  Future<void> _registerFormChannel() async {
+    try {
+      await _web.addJavaScriptChannel(
+        JwxtLoginAutofill.jsChannelName,
+        onMessageReceived: _onFormChannelMessage,
+      );
+    } catch (_) {
+      // Widget test WebView platform stubs may not implement JS channels.
+    }
+  }
+
+  Future<void> _loadSavedCredentials() async {
+    final loaded = await _credentialStore.loadCredentials();
+    if (!mounted) return;
+    setState(() {
+      _rememberPassword = loaded.rememberPassword;
+      _savedStudentId = loaded.studentId;
+      _savedPassword = loaded.password;
+      _credentialsLoaded = true;
+    });
+    if (_portalReady && !_busy && LoginPageStyle.supports(_currentUrl)) {
+      unawaited(_syncFormWithCredentials());
+    }
+  }
+
+  void _onFormChannelMessage(JavaScriptMessage message) {
+    if (!mounted) return;
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(message.message);
+    } catch (_) {
+      return;
+    }
+    if (decoded is! Map) return;
+    final type = decoded['type'];
+    if (type == 'input') {
+      final rawStudentId = decoded['studentId'] is String
+          ? (decoded['studentId'] as String).trim()
+          : '';
+      final rawPassword = decoded['password'] is String
+          ? decoded['password'] as String
+          : '';
+      _userEditedCredentials = true;
+      if (_savedStudentId != null &&
+          rawStudentId.isNotEmpty &&
+          rawStudentId != _savedStudentId) {
+        // User manually switched to a different student ID: never reuse the old password.
+        _savedPassword = null;
+      }
+      _pendingStudentId = rawStudentId.isEmpty ? null : rawStudentId;
+      _pendingPassword = rawPassword.isEmpty ? null : rawPassword;
+    } else if (type == 'submit') {
+      final rawStudentId = decoded['studentId'] is String
+          ? (decoded['studentId'] as String).trim()
+          : '';
+      final rawPassword = decoded['password'] is String
+          ? decoded['password'] as String
+          : '';
+      if (rawStudentId.isNotEmpty) _pendingStudentId = rawStudentId;
+      if (rawPassword.isNotEmpty) _pendingPassword = rawPassword;
+    } else if (type == 'error') {
+      final text = decoded['message'] is String
+          ? (decoded['message'] as String).trim()
+          : '';
+      unawaited(_handleDetectedLoginError(text, fromPageLoad: false));
+    }
+  }
+
+  void _onRememberPasswordChanged(bool value) {
+    if (_rememberPassword == value) return;
+    setState(() => _rememberPassword = value);
+    if (!value) {
+      _savedPassword = null;
+      unawaited(
+        _credentialStore.saveCredentials(
+          studentId: '',
+          password: '',
+          rememberPassword: false,
+        ),
+      );
+    } else if (_savedPassword == null) {
+      unawaited(
+        _credentialStore.saveCredentials(
+          studentId: '',
+          password: '',
+          rememberPassword: true,
+        ),
+      );
+    }
+  }
+
+  Future<void> _syncFormWithCredentials() async {
+    if (!mounted ||
+        !_webReady ||
+        !_portalReady ||
+        !LoginPageStyle.supports(_currentUrl)) {
+      return;
+    }
+    String errorText = '';
+    try {
+      final raw = await _web.runJavaScriptReturningResult(
+        JwxtLoginAutofill.monitorAndReadErrorScript,
+      );
+      errorText = JwxtLoginAutofill.decodeJsStringResult(raw);
+    } catch (_) {
+      // Fall through if the WebView cannot return a result in this environment.
+    }
+    if (!mounted || !LoginPageStyle.supports(_currentUrl)) return;
+
+    if (errorText.isNotEmpty) {
+      final handled = await _handleDetectedLoginError(
+        errorText,
+        fromPageLoad: true,
+      );
+      if (handled) return;
+    }
+
+    if (!_credentialsLoaded ||
+        !_rememberPassword ||
+        _userEditedCredentials ||
+        _autofilledForLoad) {
+      return;
+    }
+    final studentId = _savedStudentId;
+    final password = _savedPassword;
+    if (studentId == null ||
+        studentId.isEmpty ||
+        password == null ||
+        password.isEmpty) {
+      return;
+    }
+
+    _autofilledForLoad = true;
+    _pendingStudentId = studentId;
+    _pendingPassword = password;
+    if (_welcoming) {
+      _pendingFocusCaptchaOnEnter = true;
+    }
+    try {
+      await _web.runJavaScript(
+        JwxtLoginAutofill.autofillScript(
+          studentId: studentId,
+          password: password,
+          focusCaptcha: !_welcoming,
+          ensureCaptchaLoaded: true,
+        ),
+      );
+    } catch (_) {}
+  }
+
+  Future<bool> _handleDetectedLoginError(
+    String errorText, {
+    required bool fromPageLoad,
+  }) async {
+    final kind = JwxtLoginAutofill.classifyError(errorText);
+    if (kind != JwxtLoginErrorKind.captcha &&
+        kind != JwxtLoginErrorKind.credentials) {
+      return false;
+    }
+    final signature = '$_generation:${kind.name}:$errorText';
+    if (_lastHandledErrorSignature == signature) return true;
+    _lastHandledErrorSignature = signature;
+
+    if (kind == JwxtLoginErrorKind.captcha) {
+      final studentId = _pendingStudentId ?? _savedStudentId ?? '';
+      final password = _pendingPassword ?? _savedPassword ?? '';
+      _autofilledForLoad = true;
+      try {
+        await _web.runJavaScript(
+          JwxtLoginAutofill.captchaErrorScript(
+            studentId: studentId,
+            password: password,
+            focusCaptcha: !_welcoming,
+            refreshCaptcha: !fromPageLoad,
+          ),
+        );
+      } catch (_) {}
+      return true;
+    }
+
+    // Account or password error: purge stale locally encrypted password immediately.
+    final studentId = _pendingStudentId ?? _savedStudentId ?? '';
+    _savedPassword = null;
+    _pendingPassword = null;
+    _autofilledForLoad = true;
+    unawaited(_credentialStore.clearCredentials());
+    if (!mounted || !LoginPageStyle.supports(_currentUrl)) return true;
+    try {
+      await _web.runJavaScript(
+        JwxtLoginAutofill.credentialErrorScript(
+          studentId: studentId,
+          focusPassword: !_welcoming,
+        ),
+      );
+    } catch (_) {}
+    return true;
   }
 
   @override
@@ -133,6 +360,25 @@ class _TjracLoginScreenState extends State<TjracLoginScreen> {
         'url': _portal,
       });
       final ok = await widget.state.saveSessionCookies(raw ?? '');
+      if (ok) {
+        if (_rememberPassword) {
+          final studentId = (_pendingStudentId ?? _savedStudentId)?.trim() ?? '';
+          final password = _pendingPassword ?? _savedPassword ?? '';
+          if (studentId.isNotEmpty && password.isNotEmpty) {
+            unawaited(
+              _credentialStore.saveCredentials(
+                studentId: studentId,
+                password: password,
+                rememberPassword: true,
+              ),
+            );
+          }
+        } else {
+          unawaited(_credentialStore.clearCredentials());
+        }
+        _pendingPassword = null;
+        _savedPassword = null;
+      }
       if (!mounted) return;
       if (ok) {
         final onSignedIn = widget.onSignedIn;
@@ -162,6 +408,9 @@ class _TjracLoginScreenState extends State<TjracLoginScreen> {
     _generation++;
     _lastDiagCode = null;
     _appliedKbPadding = 0.0;
+    _portalReady = false;
+    _autofilledForLoad = false;
+    _lastHandledErrorSignature = null;
     _retryTimer?.cancel();
     setState(() => _busy = true);
     _timeout?.cancel();
@@ -178,6 +427,10 @@ class _TjracLoginScreenState extends State<TjracLoginScreen> {
       _compatible = false;
       _busy = false;
     });
+    if (LoginPageStyle.supports(_currentUrl)) {
+      _portalReady = true;
+      unawaited(_syncFormWithCredentials());
+    }
   }
 
   Future<void> _finish(String url) async {
@@ -217,6 +470,8 @@ class _TjracLoginScreenState extends State<TjracLoginScreen> {
           _original = true;
           _busy = false;
         });
+        _portalReady = true;
+        unawaited(_syncFormWithCredentials());
         return;
       }
       final code = LoginLayout.parseCode(result);
@@ -228,6 +483,8 @@ class _TjracLoginScreenState extends State<TjracLoginScreen> {
           _original = false;
           _busy = false;
         });
+        _portalReady = true;
+        unawaited(_syncFormWithCredentials());
         return;
       }
       if (attempt < _retryDelaysMs.length &&
@@ -247,12 +504,15 @@ class _TjracLoginScreenState extends State<TjracLoginScreen> {
         _original = true;
         _busy = false;
       });
+      _portalReady = true;
+      unawaited(_syncFormWithCredentials());
     } catch (_) {
       if (generation == _generation) _fallback();
     }
   }
 
   void _onEnterLogin() {
+    _welcoming = false;
     // If preheating ran while the native WebView had not attached or body was
     // still hidden, give compact injection one fresh attempt now that the
     // login form is becoming visible.
@@ -262,6 +522,19 @@ class _TjracLoginScreenState extends State<TjracLoginScreen> {
         !_busy &&
         LoginLayout.isRetryableCode(_lastDiagCode)) {
       unawaited(_setMode(false));
+      return;
+    }
+    if (_pendingFocusCaptchaOnEnter) {
+      _pendingFocusCaptchaOnEnter = false;
+      if (_webReady && LoginPageStyle.supports(_currentUrl)) {
+        unawaited(
+          _web
+              .runJavaScript(JwxtLoginAutofill.focusCaptchaScript)
+              .catchError((_) {}),
+        );
+      }
+    } else if (_portalReady && !_busy && LoginPageStyle.supports(_currentUrl)) {
+      unawaited(_syncFormWithCredentials());
     }
   }
 
@@ -288,6 +561,10 @@ class _TjracLoginScreenState extends State<TjracLoginScreen> {
   void dispose() {
     _timeout?.cancel();
     _retryTimer?.cancel();
+    _savedStudentId = null;
+    _savedPassword = null;
+    _pendingStudentId = null;
+    _pendingPassword = null;
     super.dispose();
   }
 
@@ -298,6 +575,8 @@ class _TjracLoginScreenState extends State<TjracLoginScreen> {
     original: _original,
     loading: _busy || !_webReady,
     canSwitch: _compatible,
+    rememberPassword: _rememberPassword,
+    onRememberPasswordChanged: _onRememberPasswordChanged,
     onSwitch: () {
       _userChoseOriginal = !_original;
       unawaited(_setMode(_userChoseOriginal));
@@ -385,6 +664,8 @@ class LoginView extends StatefulWidget {
     required this.onSwitch,
     required this.onSync,
     required this.portal,
+    this.rememberPassword = true,
+    this.onRememberPasswordChanged,
     this.onKeyboardSettled,
     this.onEnterLogin,
   });
@@ -397,6 +678,8 @@ class LoginView extends StatefulWidget {
   final VoidCallback onSwitch;
   final VoidCallback? onSync;
   final Widget portal;
+  final bool rememberPassword;
+  final ValueChanged<bool>? onRememberPasswordChanged;
   final ValueChanged<double>? onKeyboardSettled;
   final VoidCallback? onEnterLogin;
 
@@ -512,15 +795,94 @@ class _LoginViewState extends State<LoginView> with TickerProviderStateMixin {
       child: Text(widget.original ? '返回精简登录' : '切换网页登录'),
     );
 
-    final bottomBar = Wrap(
-      alignment: WrapAlignment.center,
+    final showRememberRow =
+        widget.onRememberPasswordChanged != null &&
+        (!typing || screenHeight > 600);
+    final rememberRow = showRememberRow
+        ? Padding(
+            padding: const EdgeInsets.only(bottom: 2),
+            child: Semantics(
+              toggled: widget.rememberPassword,
+              button: true,
+              label: '记住密码（仅本机加密保存）',
+              child: PaperPressable(
+                key: const ValueKey('login-remember-password'),
+                weight: PressWeight.light,
+                haptic: false,
+                borderRadius: BorderRadius.circular(10),
+                onTap: () {
+                  PaperHaptics.tick();
+                  widget.onRememberPasswordChanged!(!widget.rememberPassword);
+                },
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      AnimatedContainer(
+                        duration: reduced
+                            ? Duration.zero
+                            : const Duration(milliseconds: 160),
+                        curve: Curves.easeOutCubic,
+                        width: 16,
+                        height: 16,
+                        decoration: ShapeDecoration(
+                          color: widget.rememberPassword
+                              ? lc.ctaBg
+                              : Colors.transparent,
+                          shape: RoundedSuperellipseBorder(
+                            borderRadius: BorderRadius.circular(5),
+                            side: BorderSide(
+                              color: widget.rememberPassword
+                                  ? (lc.ctaBorder ?? lc.ctaBg)
+                                  : lc.muted.withValues(alpha: 0.48),
+                              width: 1.2,
+                            ),
+                          ),
+                        ),
+                        child: widget.rememberPassword
+                            ? Icon(
+                                Icons.check_rounded,
+                                size: 12,
+                                color: lc.ctaFg,
+                              )
+                            : null,
+                      ),
+                      const SizedBox(width: 7),
+                      Text(
+                        '记住密码（仅本机加密保存）',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w500,
+                          color: lc.muted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          )
+        : null;
+
+    final bottomBar = Column(
+      mainAxisSize: MainAxisSize.min,
       children: [
-        if (!widget.original && widget.canSwitch) switchButton,
-        TextButton(
-          key: const ValueKey('manual_login_sync'),
-          onPressed: widget.onSync,
-          style: TextButton.styleFrom(foregroundColor: lc.muted),
-          child: const Text('已登录？点此手动同步', style: TextStyle(fontSize: 12)),
+        ?rememberRow,
+        Wrap(
+          alignment: WrapAlignment.center,
+          children: [
+            if (!widget.original && widget.canSwitch) switchButton,
+            TextButton(
+              key: const ValueKey('manual_login_sync'),
+              onPressed: widget.onSync,
+              style: TextButton.styleFrom(foregroundColor: lc.muted),
+              child: const Text('已登录？点此手动同步', style: TextStyle(fontSize: 12)),
+            ),
+          ],
         ),
       ],
     );
