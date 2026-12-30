@@ -213,7 +213,7 @@ void main() {
           findsOneWidget,
         );
         expect(find.text('仅保存会话 Cookie，不存密码'), findsNothing);
-        expect(find.text('桌面课表组件'), findsOneWidget);
+        expect(find.text('桌面小组件'), findsOneWidget);
         expect(find.text('作息时间'), findsOneWidget);
         expect(find.text('添加「今日课表」到桌面'), findsNothing);
         expect(find.text('桌面直接查看今日课程'), findsNothing);
@@ -864,13 +864,13 @@ void main() {
 
       expect(find.text('2026-2027 第1学期'), findsOneWidget);
       expect(find.text('考前提醒'), findsOneWidget);
-      expect(find.text('桌面课表组件'), findsOneWidget);
+      expect(find.text('桌面小组件'), findsOneWidget);
       expect(find.text('作息时间'), findsOneWidget);
       expect(find.byKey(const ValueKey('pin-schedule-widget')), findsOneWidget);
       expect(find.text('提前 1 天'), findsOneWidget);
       expect(find.text('提前 3 天'), findsOneWidget);
       expect(find.text('提前 7 天'), findsOneWidget);
-      for (final label in ['桌面课表组件', '作息时间']) {
+      for (final label in ['桌面小组件', '作息时间']) {
         expect(t.getSize(find.text(label)).height, lessThan(28));
       }
       for (final retired in [

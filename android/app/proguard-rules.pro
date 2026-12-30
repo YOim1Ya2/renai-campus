@@ -29,3 +29,6 @@
 -keep class io.github.yoim1ya2.renaicampus.assist.WaterCodeTaskState$* { *; }
 -keep class io.github.yoim1ya2.renaicampus.assist.WaterLinkCaptureState { *; }
 -keep class io.github.yoim1ya2.renaicampus.assist.WaterLinkCaptureState$* { *; }
+
+# 桌面课表小组件：系统按 Manifest 实例化并通过 home_widget 反射定位 Provider 类。
+-keep class io.github.yoim1ya2.renaicampus.widget.TodayScheduleWidgetProvider { *; }

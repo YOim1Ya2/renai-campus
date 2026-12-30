@@ -1,10 +1,16 @@
 package io.github.yoim1ya2.renaicampus
 
+import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
 import android.content.ActivityNotFoundException
+import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import android.util.Log
 import android.webkit.CookieManager
 import com.aggapp.app.MsqBootstrap
 import com.aggapp.app.express.ExpressLaunchContract
@@ -14,21 +20,42 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import io.github.yoim1ya2.renaicampus.assist.AssistModuleBridge
 import io.github.yoim1ya2.renaicampus.water.WaterCodeModuleBridge
+import io.github.yoim1ya2.renaicampus.widget.TodayScheduleWidgetProvider
 
 class MainActivity : FlutterActivity() {
     private var water: WaterCodeModuleBridge? = null
+    private var nativeChannel: MethodChannel? = null
+    private var pendingRoute: String? = null
     private val channelName = "newclass/native"
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        extractScheduleRoute(intent)?.let { pendingRoute = it }
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
-            .setMethodCallHandler { call, result ->
+        nativeChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName).also { channel ->
+            channel.setMethodCallHandler { call, result ->
                 when (call.method) {
                     "getCookies" -> result.cookieSnapshot(call.argument<String>("url"))
                     "clearCookies" -> result.clearWebViewCookies()
+                    "requestPinScheduleWidget" -> result.success(requestPinScheduleWidget())
+                    "getScheduleWidgetCount" -> result.success(getScheduleWidgetCount())
+                    "openAppDetailsSettings" -> result.success(openAppDetailsSettings())
+                    "refreshScheduleWidget" -> {
+                        TodayScheduleWidgetProvider.refreshAll(applicationContext)
+                        result.success(true)
+                    }
+                    "consumePendingRoute" -> {
+                        val route = pendingRoute
+                        pendingRoute = null
+                        result.success(route)
+                    }
                     else -> result.notImplemented()
                 }
             }
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "renai_campus/external_app_launcher")
             .setMethodCallHandler { call, result ->
                 val target = call.argument<String>("packageName")
@@ -79,10 +106,78 @@ class MainActivity : FlutterActivity() {
         water?.onResume()
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val route = extractScheduleRoute(intent) ?: return
+        val channel = nativeChannel
+        if (channel != null) {
+            channel.invokeMethod("openRoute", route)
+        } else {
+            pendingRoute = route
+        }
+    }
+
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        nativeChannel = null
         water?.dispose()
         water = null
         super.cleanUpFlutterEngine(flutterEngine)
+    }
+
+    private fun requestPinScheduleWidget(): String {
+        return try {
+            val manager = AppWidgetManager.getInstance(this)
+            val supported = manager.isRequestPinAppWidgetSupported
+            if (!supported) {
+                Log.d(WIDGET_LOG_TAG, "requestPinScheduleWidget supported=false accepted=false")
+                return "unsupported"
+            }
+            val provider = ComponentName(applicationContext, TodayScheduleWidgetProvider::class.java)
+            val callbackIntent = Intent(applicationContext, TodayScheduleWidgetProvider::class.java)
+                .setAction(TodayScheduleWidgetProvider.ACTION_REFRESH)
+            val successCallback = PendingIntent.getBroadcast(
+                applicationContext,
+                PIN_WIDGET_CALLBACK_REQUEST_CODE,
+                callbackIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            val accepted = manager.requestPinAppWidget(provider, null, successCallback)
+            Log.d(WIDGET_LOG_TAG, "requestPinScheduleWidget supported=$supported accepted=$accepted")
+            if (accepted) "requested" else "failed"
+        } catch (e: Exception) {
+            Log.d(WIDGET_LOG_TAG, "requestPinScheduleWidget error=${e.javaClass.simpleName}")
+            "failed"
+        }
+    }
+
+    private fun getScheduleWidgetCount(): Int {
+        return try {
+            val manager = AppWidgetManager.getInstance(this)
+            val provider = ComponentName(applicationContext, TodayScheduleWidgetProvider::class.java)
+            manager.getAppWidgetIds(provider).size
+        } catch (_: Exception) {
+            0
+        }
+    }
+
+    private fun openAppDetailsSettings(): Boolean {
+        return try {
+            val intent = Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.fromParts("package", packageName, null),
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(intent)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun extractScheduleRoute(intent: Intent?): String? {
+        if (intent?.action != Intent.ACTION_VIEW) return null
+        val uri = intent.data ?: return null
+        return if (uri.scheme == "newclass" && uri.host == "schedule") "schedule" else null
     }
 
     /**
@@ -204,5 +299,10 @@ class MainActivity : FlutterActivity() {
         val uri = raw?.let(Uri::parse) ?: return null
         if (uri.scheme != "http" || uri.host != "jwgl.tjrac.edu.cn") return null
         return "http://jwgl.tjrac.edu.cn"
+    }
+
+    companion object {
+        private const val WIDGET_LOG_TAG = "RenaiWidget"
+        private const val PIN_WIDGET_CALLBACK_REQUEST_CODE = 7002
     }
 }

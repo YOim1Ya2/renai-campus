@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform, kIsWeb;
@@ -21,6 +23,7 @@ import '../../core/ui/warm_scroll_edge_fade.dart';
 import '../../core/ui/warm_segmented_control.dart';
 import '../../data/app_update_service.dart';
 import '../../theme/palette.dart';
+import 'desktop_widgets_screen.dart';
 import 'timetable_slots_page.dart';
 
 part 'ad_skip_settings_page.dart';
@@ -70,15 +73,6 @@ class SettingsScreen extends StatelessWidget {
     if (!ok && context.mounted) showMessage(context, '考前提醒设置未保存，请重试');
   }
 
-  Future<void> _pin(BuildContext context) async {
-    final ok = await state.pinSchedule();
-    if (!context.mounted) return;
-    showMessage(
-      context,
-      ok ? '已请求添加「今日课表」组件；若没有弹窗请在桌面长按添加' : '请长按桌面空白处 → 小组件 → 仁爱校园 → 今日课表',
-    );
-  }
-
   String _slotsSummary() {
     final slots = state.slots;
     if (slots.isEmpty) return '';
@@ -124,16 +118,6 @@ class SettingsScreen extends StatelessWidget {
       fontWeight: FontWeight.w400,
       color: muted,
     );
-
-    final pinPillBg = dark
-        ? Colors.white.withValues(alpha: 0.09)
-        : (warm ? WarmPaper.groove : colors.primaryContainer);
-    final pinPillFg = dark
-        ? colors.onSurface
-        : (warm ? WarmPaper.ink : colors.onPrimaryContainer);
-    final pinPillBorder = dark
-        ? Colors.white.withValues(alpha: 0.10)
-        : (warm ? WarmPaper.hairline : Colors.transparent);
 
     final page = WarmScrollEdgeFade(
       topKey: const ValueKey('settings-top-fade'),
@@ -226,58 +210,13 @@ class SettingsScreen extends StatelessWidget {
                       ),
                       if (isAndroid) ...[
                         const WarmCardDivider(indent: 52, endIndent: 16),
-                        WarmGroupRow(
-                          minHeight: 68,
-                          leading: WarmIconBadge(
-                            icon: CupertinoIcons.square_grid_2x2,
-                            background: dark
-                                ? const Color(0xFF1F2B38)
-                                : (warm
-                                      ? const Color(0xFFEAF0F6)
-                                      : colors.primaryContainer),
-                            foreground: dark
-                                ? const Color(0xFF8FB8FF)
-                                : (warm
-                                      ? const Color(0xFF355C87)
-                                      : colors.onPrimaryContainer),
-                          ),
-                          title: Text('桌面课表组件', style: rowTitleStyle),
-                          trailing: Semantics(
-                            button: true,
-                            label: '添加',
-                            child: PaperPressable(
-                              key: const ValueKey('pin-schedule-widget'),
-                              weight: PressWeight.light,
-                              borderRadius: BorderRadius.circular(12),
-                              onTap: () => _pin(context),
-                              child: DecoratedBox(
-                                decoration: ShapeDecoration(
-                                  color: pinPillBg,
-                                  shape: RoundedSuperellipseBorder(
-                                    borderRadius: BorderRadius.circular(12),
-                                    side: BorderSide(
-                                      color: pinPillBorder,
-                                      width: 0.7,
-                                    ),
-                                  ),
-                                ),
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 14,
-                                    vertical: 8,
-                                  ),
-                                  child: Text(
-                                    '添加',
-                                    style: TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w600,
-                                      color: pinPillFg,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
+                        _DesktopWidgetsEntryRow(
+                          key: const ValueKey('pin-schedule-widget'),
+                          state: state,
+                          rowTitleStyle: rowTitleStyle,
+                          muted: muted,
+                          dark: dark,
+                          warm: warm,
                         ),
                       ],
                       const WarmCardDivider(indent: 52, endIndent: 16),
@@ -453,6 +392,105 @@ class SettingsScreen extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(left: 4, bottom: 10),
       child: Text(title, style: warmSectionTitleStyle(context)),
+    );
+  }
+}
+
+class _DesktopWidgetsEntryRow extends StatefulWidget {
+  const _DesktopWidgetsEntryRow({
+    super.key,
+    required this.state,
+    required this.rowTitleStyle,
+    required this.muted,
+    required this.dark,
+    required this.warm,
+  });
+
+  final AppState state;
+  final TextStyle? rowTitleStyle;
+  final Color muted;
+  final bool dark;
+  final bool warm;
+
+  @override
+  State<_DesktopWidgetsEntryRow> createState() =>
+      _DesktopWidgetsEntryRowState();
+}
+
+class _DesktopWidgetsEntryRowState extends State<_DesktopWidgetsEntryRow>
+    with WidgetsBindingObserver {
+  int _count = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(_refreshCount());
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_refreshCount());
+    }
+  }
+
+  Future<void> _refreshCount() async {
+    final count = await widget.state.getScheduleWidgetCount();
+    if (mounted && count != _count) {
+      setState(() => _count = count);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final statusLabel = _count > 0 ? '已添加 $_count 个' : '添加与引导';
+    return WarmGroupRow(
+      minHeight: 68,
+      leading: WarmIconBadge(
+        icon: CupertinoIcons.square_grid_2x2,
+        background: widget.dark
+            ? const Color(0xFF1F2B38)
+            : (widget.warm ? const Color(0xFFEAF0F6) : colors.primaryContainer),
+        foreground: widget.dark
+            ? const Color(0xFF8FB8FF)
+            : (widget.warm
+                  ? const Color(0xFF355C87)
+                  : colors.onPrimaryContainer),
+      ),
+      title: Text('桌面小组件', style: widget.rowTitleStyle),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            statusLabel,
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w500,
+              color: widget.muted,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+          const SizedBox(width: 4),
+          const WarmChevron(),
+        ],
+      ),
+      onTap: () async {
+        await Navigator.push<void>(
+          context,
+          MaterialPageRoute<void>(
+            builder: (_) => DesktopWidgetsScreen(state: widget.state),
+          ),
+        );
+        if (mounted) unawaited(_refreshCount());
+      },
     );
   }
 }

@@ -4,6 +4,7 @@ import 'dart:ui' show ImageFilter, lerpDouble;
 
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../core/app_state.dart';
 import '../../core/exam_reminders.dart';
@@ -55,6 +56,7 @@ class _HomeShellState extends State<HomeShell> {
   final _reminder = GlobalKey<_ReminderHostState>();
   final _express = GlobalKey<ExpressDockState>();
   final _index = ValueNotifier(0);
+  static const _nativeChannel = MethodChannel('newclass/native');
   Timer? _midnight;
   Timer? _onboardingTimer;
   Timer? _updateCheckTimer;
@@ -77,6 +79,8 @@ class _HomeShellState extends State<HomeShell> {
       onPause: () => _midnight?.cancel(),
     );
     _scheduleMidnight();
+    _nativeChannel.setMethodCallHandler(_handleNativeCall);
+    unawaited(_consumePendingNativeRoute());
     if (widget.showOnboardingOverview && !state.onboardingOverviewSeen) {
       _onboardingTimer = Timer(
         const Duration(milliseconds: 350),
@@ -132,8 +136,30 @@ class _HomeShellState extends State<HomeShell> {
     unawaited(state.calendarTick());
   }
 
+  Future<void> _handleNativeCall(MethodCall call) async {
+    if (call.method == 'openRoute' && call.arguments == 'schedule') {
+      if (mounted) _selectTab(1);
+    }
+  }
+
+  Future<void> _consumePendingNativeRoute() async {
+    try {
+      final route = await _nativeChannel.invokeMethod<String>(
+        'consumePendingRoute',
+      );
+      if (mounted && route == 'schedule') {
+        _selectTab(1);
+      }
+    } on MissingPluginException {
+      // Non-Android / widget-test environment without native channel.
+    } on PlatformException {
+      // Keep default startup tab if the route handoff fails.
+    }
+  }
+
   @override
   void dispose() {
+    _nativeChannel.setMethodCallHandler(null);
     _midnight?.cancel();
     _onboardingTimer?.cancel();
     _updateCheckTimer?.cancel();

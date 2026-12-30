@@ -1,9 +1,13 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:home_widget/home_widget.dart';
 
 import '../models/course.dart';
 import '../models/schedule_data.dart';
+
+enum WidgetPinResult { requested, unsupported, failed }
 
 class ScheduleWidgetData {
   const ScheduleWidgetData._();
@@ -35,7 +39,9 @@ class ScheduleWidgetData {
             'end': course.endSection,
             'section': course.timeLabel,
             'time': _widgetTime(course),
+            'timeRange': _widgetTimeRange(course),
             'weeks': course.weeks,
+            if (course.colorValue != null) 'colorValue': course.colorValue,
           },
       ],
     };
@@ -46,6 +52,12 @@ class ScheduleWidgetData {
     if (parts.length == 2 && parts[0].trim().isNotEmpty) return parts[0].trim();
     return course.timeLabel;
   }
+
+  static String _widgetTimeRange(Course course) {
+    final full = course.timeRange.trim();
+    if (full.isNotEmpty) return full;
+    return _widgetTime(course);
+  }
 }
 
 class WidgetPublisher {
@@ -54,6 +66,7 @@ class WidgetPublisher {
   static const scheduleKey = 'today_schedule_json';
   static const scheduleProvider =
       'io.github.yoim1ya2.renaicampus.widget.TodayScheduleWidgetProvider';
+  static const nativeChannel = MethodChannel('newclass/native');
 
   Future<void> publishSchedule(
     ScheduleData? schedule, {
@@ -69,20 +82,101 @@ class WidgetPublisher {
       );
       await HomeWidget.saveWidgetData<String>(scheduleKey, jsonEncode(data));
       await HomeWidget.updateWidget(qualifiedAndroidName: scheduleProvider);
-    } catch (_) {
-      // Widget host is optional and must never break a successful refresh.
+    } catch (error) {
+      if (kDebugMode) {
+        debugPrint(
+          'WidgetPublisher.publishSchedule skipped (${error.runtimeType})',
+        );
+      }
     }
   }
 
-  Future<bool> pinSchedule() async {
-    if (!enabled) return false;
+  Future<void> refreshWidget() async {
+    if (!enabled) return;
     try {
-      final supported = await HomeWidget.isRequestPinWidgetSupported() ?? false;
-      if (!supported) return false;
-      await HomeWidget.requestPinWidget(qualifiedAndroidName: scheduleProvider);
-      return true;
-    } catch (_) {
+      await nativeChannel.invokeMethod<bool>('refreshScheduleWidget');
+    } on MissingPluginException {
+      try {
+        await HomeWidget.updateWidget(qualifiedAndroidName: scheduleProvider);
+      } catch (error) {
+        if (kDebugMode) {
+          debugPrint(
+            'WidgetPublisher.refreshWidget fallback skipped (${error.runtimeType})',
+          );
+        }
+      }
+    } catch (error) {
+      if (kDebugMode) {
+        debugPrint(
+          'WidgetPublisher.refreshWidget skipped (${error.runtimeType})',
+        );
+      }
+    }
+  }
+
+  Future<void> refreshScheduleWidget() => refreshWidget();
+
+  Future<int> getScheduleWidgetCount() async {
+    if (!enabled ||
+        kIsWeb ||
+        defaultTargetPlatform != TargetPlatform.android) {
+      return 0;
+    }
+    try {
+      final count = await nativeChannel.invokeMethod<int>(
+        'getScheduleWidgetCount',
+      );
+      return (count ?? 0).clamp(0, 999);
+    } catch (error) {
+      if (kDebugMode) {
+        debugPrint(
+          'WidgetPublisher.getScheduleWidgetCount failed (${error.runtimeType})',
+        );
+      }
+      return 0;
+    }
+  }
+
+  Future<bool> openAppDetailsSettings() async {
+    if (!enabled ||
+        kIsWeb ||
+        defaultTargetPlatform != TargetPlatform.android) {
+      return false;
+    }
+    try {
+      return await nativeChannel.invokeMethod<bool>('openAppDetailsSettings') ??
+          false;
+    } catch (error) {
+      if (kDebugMode) {
+        debugPrint(
+          'WidgetPublisher.openAppDetailsSettings failed (${error.runtimeType})',
+        );
+      }
       return false;
     }
   }
+
+  Future<WidgetPinResult> requestPinSchedule() async {
+    if (!enabled) return WidgetPinResult.unsupported;
+    try {
+      final status = await nativeChannel.invokeMethod<String>(
+        'requestPinScheduleWidget',
+      );
+      return switch (status) {
+        'requested' => WidgetPinResult.requested,
+        'unsupported' => WidgetPinResult.unsupported,
+        _ => WidgetPinResult.failed,
+      };
+    } catch (error) {
+      if (kDebugMode) {
+        debugPrint(
+          'WidgetPublisher.requestPinSchedule failed (${error.runtimeType})',
+        );
+      }
+      return WidgetPinResult.failed;
+    }
+  }
+
+  Future<bool> pinSchedule() async =>
+      (await requestPinSchedule()) == WidgetPinResult.requested;
 }

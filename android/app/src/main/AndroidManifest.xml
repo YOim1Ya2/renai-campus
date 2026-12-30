@@ -29,6 +29,14 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="newclass"
+                    android:host="schedule" />
+            </intent-filter>
         </activity>
         <activity
             android:name=".water.WaterCodeRawWebViewActivity"
@@ -51,7 +59,7 @@
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <receiver
             android:name=".widget.TodayScheduleWidgetProvider"
-            android:exported="false"
+            android:exported="true"
             android:label="@string/widget_schedule_title">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />

@@ -206,6 +206,9 @@ class AppState extends ChangeNotifier {
       }
     }
     _timedExams = UpcomingExam.parse(exams);
+    if (schedule != null) {
+      unawaited(_publishSchedule());
+    }
     notifyListeners();
   }
 
@@ -639,6 +642,7 @@ class AppState extends ChangeNotifier {
     themeMode = value;
     await prefs.setString(themeModeKey, value.name);
     notifyListeners();
+    unawaited(_widgets.refreshWidget());
   }
 
   Future<void> setDarkMode(bool value) =>
@@ -663,6 +667,17 @@ class AppState extends ChangeNotifier {
     PaperHaptics.setStrength(value);
     await prefs.setString(hapticStrengthKey, value.name);
     notifyListeners();
+  }
+
+  Future<WidgetPinResult> requestPinSchedule() => _widgets.requestPinSchedule();
+
+  Future<int> getScheduleWidgetCount() => _widgets.getScheduleWidgetCount();
+
+  Future<bool> openAppDetailsSettings() => _widgets.openAppDetailsSettings();
+
+  Future<void> refreshScheduleWidget() async {
+    await _publishSchedule();
+    await _widgets.refreshScheduleWidget();
   }
 
   Future<bool> pinSchedule() => _widgets.pinSchedule();
