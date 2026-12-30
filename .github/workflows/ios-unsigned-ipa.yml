@@ -9,6 +9,13 @@ on:
         default: "3.50.4"
         type: string
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
 jobs:
   build-ios-unsigned:
     runs-on: macos-latest
@@ -29,14 +36,14 @@ jobs:
         uses: subosito/flutter-action@v2
         with:
           channel: "stable"
-          flutter-version: ${{ inputs.flutter_version }}
+          flutter-version: ${{ inputs.flutter_version || '3.50.4' }}
           cache: true
 
       - name: 检查构建环境
         run: |
           flutter --version
           xcodebuild -version
-          pod --version
+          pod --version || echo "CocoaPods not installed (SPM build)"
 
       - name: 获取 Dart 依赖
         run: flutter pub get
@@ -55,15 +62,22 @@ jobs:
 
       - name: 封装为标准未签名 .ipa
         run: |
+          if [ ! -d "build/ios/iphoneos/Runner.app" ]; then
+            echo "::error::未找到 build/ios/iphoneos/Runner.app"
+            exit 1
+          fi
+          rm -rf build/ios/ipa_unsigned
           mkdir -p build/ios/ipa_unsigned/Payload
           cp -R build/ios/iphoneos/Runner.app build/ios/ipa_unsigned/Payload/
           cd build/ios/ipa_unsigned
-          zip -ry -9 RenaiCampus-iOS-unsigned.ipa Payload
-          ls -lh RenaiCampus-iOS-unsigned.ipa
+          zip -ry -9 Renai-unsigned.ipa Payload
+          ls -lh Renai-unsigned.ipa
 
       - name: 上传 .ipa 产物
         uses: actions/upload-artifact@v4
         with:
-          name: RenaiCampus-iOS-unsigned-ipa
-          path: build/ios/ipa_unsigned/RenaiCampus-iOS-unsigned.ipa
+          name: Renai-unsigned-ipa
+          path: build/ios/ipa_unsigned/Renai-unsigned.ipa
+          if-no-files-found: error
+          compression-level: 0
           retention-days: 14

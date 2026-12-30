@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/services.dart';
 
 const yixiaoyuanPackageName = 'cn.com.yunma.school.app';
@@ -29,6 +31,9 @@ class MethodChannelExternalAppLauncher implements ExternalAppLauncher {
       await _invoke('openAppMarket', packageName) == true;
 
   Future<Object?> _invoke(String method, String packageName) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+      return null;
+    }
     try {
       return await _channel.invokeMethod<Object>(method, {
         'packageName': packageName,

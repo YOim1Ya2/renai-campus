@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'dart:ui' show ImageFilter, lerpDouble;
 
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -143,6 +145,7 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   Future<void> _consumePendingNativeRoute() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
     try {
       final route = await _nativeChannel.invokeMethod<String>(
         'consumePendingRoute',

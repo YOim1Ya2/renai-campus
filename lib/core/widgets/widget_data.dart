@@ -73,7 +73,11 @@ class WidgetPublisher {
     required DateTime? semesterStart,
     required DateTime now,
   }) async {
-    if (!enabled) return;
+    if (!enabled ||
+        kIsWeb ||
+        defaultTargetPlatform != TargetPlatform.android) {
+      return;
+    }
     try {
       final data = ScheduleWidgetData.build(
         schedule: schedule,
@@ -92,7 +96,11 @@ class WidgetPublisher {
   }
 
   Future<void> refreshWidget() async {
-    if (!enabled) return;
+    if (!enabled ||
+        kIsWeb ||
+        defaultTargetPlatform != TargetPlatform.android) {
+      return;
+    }
     try {
       await nativeChannel.invokeMethod<bool>('refreshScheduleWidget');
     } on MissingPluginException {
@@ -157,7 +165,11 @@ class WidgetPublisher {
   }
 
   Future<WidgetPinResult> requestPinSchedule() async {
-    if (!enabled) return WidgetPinResult.unsupported;
+    if (!enabled ||
+        kIsWeb ||
+        defaultTargetPlatform != TargetPlatform.android) {
+      return WidgetPinResult.unsupported;
+    }
     try {
       final status = await nativeChannel.invokeMethod<String>(
         'requestPinScheduleWidget',

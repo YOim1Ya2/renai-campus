@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/services.dart';
 
 abstract interface class ExpressModuleBridge {
@@ -20,6 +22,9 @@ class MethodChannelExpressModuleBridge implements ExpressModuleBridge {
     String? platform,
     bool? isDark,
   }) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+      return false;
+    }
     if (tab < 0 ||
         tab > 2 ||
         (platform != null && !_platforms.contains(platform))) {

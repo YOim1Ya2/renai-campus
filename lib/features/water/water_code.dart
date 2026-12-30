@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/services.dart';
 
 import '../../core/platform/assist_bridge.dart';
@@ -147,14 +149,25 @@ abstract final class WaterCodeBridge {
   static const _channel = MethodChannel('renai_campus/water_code_webview');
   static const _events = EventChannel('renai_campus/water_code_webview_events');
 
-  static Stream<WaterCodeState> get states =>
-      _events.receiveBroadcastStream().map(WaterCodeState.fromEvent);
+  static bool get _isAndroid =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  static Stream<WaterCodeState> get states => _isAndroid
+      ? _events.receiveBroadcastStream().map(WaterCodeState.fromEvent)
+      : const Stream<WaterCodeState>.empty();
 
   // A missing channel identifies an older host that only has the assist flow.
-  static Future<String?> getSavedUrl() =>
-      _channel.invokeMethod<String>('getSavedUrl');
+  static Future<String?> getSavedUrl() {
+    if (!_isAndroid) {
+      return Future<String?>.error(
+        MissingPluginException('renai_campus/water_code_webview'),
+      );
+    }
+    return _channel.invokeMethod<String>('getSavedUrl');
+  }
 
   static Future<String> getDiagnostics() async {
+    if (!_isAndroid) return '';
     try {
       return await _channel.invokeMethod<String>('getDiagnostics') ?? '';
     } on PlatformException {
@@ -165,6 +178,7 @@ abstract final class WaterCodeBridge {
   }
 
   static Future<bool> _call(String method, [Map<String, Object?>? args]) async {
+    if (!_isAndroid) return false;
     try {
       return await _channel.invokeMethod<bool>(method, args) ?? false;
     } on PlatformException {
