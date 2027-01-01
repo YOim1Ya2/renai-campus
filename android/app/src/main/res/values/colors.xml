@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ic_launcher_background">#FDF0D4</color>
+    <color name="ic_launcher_background">#FFFFFF</color>
+    <color name="ic_launcher_preset_1_bg">#FFFFFF</color>
+    <color name="ic_launcher_preset_2_bg">#F1EFEA</color>
+    <color name="ic_launcher_preset_3_bg">#FFFFFF</color>
     <color name="notification_reminder_accent_text">#157A4B</color>
     <color name="notification_reminder_accent_graphic">#18995C</color>
     <color name="notification_reminder_pill_bg">#1F15803D</color>

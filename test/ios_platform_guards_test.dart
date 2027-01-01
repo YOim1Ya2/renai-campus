@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:renai_campus/core/platform/app_icon_bridge.dart';
 import 'package:renai_campus/core/platform/assist_bridge.dart';
 import 'package:renai_campus/core/platform/express_module_bridge.dart';
 import 'package:renai_campus/core/platform/external_app_launcher.dart';
@@ -107,6 +108,20 @@ void main() {
         isFalse,
       );
       expect(await bridge.pickScheduleFile(), isNull);
+    });
+
+    test('AppIconBridge degrades safely on iOS', () async {
+      const bridge = MethodChannelAppIconBridge();
+      expect(bridge.supportsNativeIconSwitch, isFalse);
+      expect(await bridge.getCurrentIcon(), AppIconPreset.defaultIcon);
+      expect(await bridge.setAppIcon(AppIconPreset.classic), isFalse);
+      expect(await bridge.pickImageForShortcut(), isNull);
+      final shortcutOutcome = await bridge.createCustomShortcut(
+        imagePath: '/tmp/icon.png',
+        label: '仁爱校园',
+      );
+      expect(shortcutOutcome.ok, isFalse);
+      expect(shortcutOutcome.reason, CustomShortcutPinReason.unsupported);
     });
   });
 }

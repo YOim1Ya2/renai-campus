@@ -32,6 +32,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/images/
+    - assets/icons/app_icons/
   shaders:
     - shaders/liquid_glass.frag
     - shaders/semester_fluid.frag

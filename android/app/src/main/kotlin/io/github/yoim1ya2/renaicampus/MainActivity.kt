@@ -21,6 +21,7 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import io.github.yoim1ya2.renaicampus.assist.AssistModuleBridge
 import io.github.yoim1ya2.renaicampus.auth.JwxtCredentialBridge
+import io.github.yoim1ya2.renaicampus.icon.AppIconBridge
 import io.github.yoim1ya2.renaicampus.web.WebSessionCleaner
 import io.github.yoim1ya2.renaicampus.reminder.ClassReminderBridge
 import io.github.yoim1ya2.renaicampus.timetable.TimetableToolsBridge
@@ -32,6 +33,7 @@ class MainActivity : FlutterActivity() {
     private var classReminderBridge: ClassReminderBridge? = null
     private var assistBridge: AssistModuleBridge? = null
     private var timetableToolsBridge: TimetableToolsBridge? = null
+    private var appIconBridge: AppIconBridge? = null
     private var nativeChannel: MethodChannel? = null
     private var pendingRoute: String? = null
     private val channelName = "newclass/native"
@@ -123,6 +125,14 @@ class MainActivity : FlutterActivity() {
             flutterEngine.dartExecutor.binaryMessenger,
             TimetableToolsBridge.CHANNEL,
         ).setMethodCallHandler { call, result -> toolsBridge.onMethodCall(call, result) }
+        // 自定义桌面图标与快捷方式：独立通道，不触碰 newclass/native 契约。
+        appIconBridge?.dispose()
+        val iconBridge = AppIconBridge(this)
+        appIconBridge = iconBridge
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            AppIconBridge.CHANNEL,
+        ).setMethodCallHandler { call, result -> iconBridge.onMethodCall(call, result) }
         water = WaterCodeModuleBridge(
             this, flutterEngine.dartExecutor.binaryMessenger, flutterEngine.platformViewsController.registry,
         )
@@ -166,6 +176,9 @@ class MainActivity : FlutterActivity() {
         if (timetableToolsBridge?.onActivityResult(requestCode, resultCode, data) == true) {
             return
         }
+        if (appIconBridge?.onActivityResult(requestCode, resultCode, data) == true) {
+            return
+        }
         super.onActivityResult(requestCode, resultCode, data)
     }
 
@@ -177,6 +190,8 @@ class MainActivity : FlutterActivity() {
         assistBridge = null
         timetableToolsBridge?.dispose()
         timetableToolsBridge = null
+        appIconBridge?.dispose()
+        appIconBridge = null
         water?.dispose()
         water = null
         super.cleanUpFlutterEngine(flutterEngine)

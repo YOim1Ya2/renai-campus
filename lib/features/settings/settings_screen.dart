@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show MethodChannel;
 
 import '../../core/app_state.dart';
+import '../../core/platform/app_icon_bridge.dart';
 import '../../core/platform/assist_bridge.dart';
 import '../../core/platform/timetable_tools_bridge.dart';
 import '../../core/reminders/class_reminder_service.dart';
@@ -28,6 +29,7 @@ import '../../data/app_update_service.dart';
 import '../../theme/palette.dart';
 import '../water/water_code.dart';
 import '../water/water_code_cache.dart';
+import 'app_icon_settings_screen.dart';
 import 'class_reminder_screen.dart';
 import 'desktop_widgets_screen.dart';
 import 'timetable_slots_page.dart';
@@ -350,6 +352,15 @@ class SettingsScreen extends StatelessWidget {
                           state.setReduceGlass(!state.reduceGlass);
                         },
                       ),
+                      const WarmCardDivider(indent: 16, endIndent: 16),
+                      _AppIconEntryRow(
+                        key: const ValueKey('settings-app-icon'),
+                        state: state,
+                        rowTitleStyle: rowTitleStyle,
+                        muted: muted,
+                        dark: dark,
+                        warm: warm,
+                      ),
                     ],
                   ),
                 ),
@@ -627,6 +638,103 @@ class _DesktopWidgetsEntryRowState extends State<_DesktopWidgetsEntryRow>
           ),
         );
         if (mounted) unawaited(_refreshCount());
+      },
+    );
+  }
+}
+
+class _AppIconEntryRow extends StatefulWidget {
+  const _AppIconEntryRow({
+    super.key,
+    required this.state,
+    required this.rowTitleStyle,
+    required this.muted,
+    required this.dark,
+    required this.warm,
+  });
+
+  final AppState state;
+  final TextStyle? rowTitleStyle;
+  final Color muted;
+  final bool dark;
+  final bool warm;
+
+  @override
+  State<_AppIconEntryRow> createState() => _AppIconEntryRowState();
+}
+
+class _AppIconEntryRowState extends State<_AppIconEntryRow>
+    with WidgetsBindingObserver {
+  static const _bridge = MethodChannelAppIconBridge();
+  AppIconPreset _current = AppIconPreset.defaultIcon;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(_refreshIcon());
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_refreshIcon());
+    }
+  }
+
+  Future<void> _refreshIcon() async {
+    final preset = await _bridge.getCurrentIcon();
+    if (mounted && preset != _current) {
+      setState(() => _current = preset);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return WarmGroupRow(
+      minHeight: 68,
+      leading: WarmIconBadge(
+        icon: CupertinoIcons.app_badge,
+        background: widget.dark
+            ? const Color(0xFF2C241A)
+            : (widget.warm ? const Color(0xFFF3ECE2) : colors.primaryContainer),
+        foreground: widget.dark
+            ? const Color(0xFFF2C17E)
+            : (widget.warm
+                  ? const Color(0xFF8C5B23)
+                  : colors.onPrimaryContainer),
+      ),
+      title: Text('桌面图标', style: widget.rowTitleStyle),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            _current.label,
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w500,
+              color: widget.muted,
+            ),
+          ),
+          const SizedBox(width: 4),
+          const WarmChevron(),
+        ],
+      ),
+      onTap: () async {
+        await Navigator.push<void>(
+          context,
+          MaterialPageRoute<void>(
+            builder: (_) => AppIconSettingsScreen(state: widget.state),
+          ),
+        );
+        if (mounted) unawaited(_refreshIcon());
       },
     );
   }
