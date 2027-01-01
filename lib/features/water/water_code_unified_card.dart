@@ -28,7 +28,6 @@ class _WaterUnifiedHostController {
   VoidCallback? onRefresh;
   VoidCallback? onRawWebView;
   VoidCallback? onEditLink;
-  VoidCallback? onCaptureLink;
   VoidCallback? onOpenCampus;
 
   bool get hostReady => _hostReady;
@@ -54,7 +53,6 @@ class _WaterUnifiedHostController {
     onRefresh = null;
     onRawWebView = null;
     onEditLink = null;
-    onCaptureLink = null;
     onOpenCampus = null;
     placement.dispose();
     mountHost.dispose();
@@ -246,7 +244,6 @@ class _WaterUnifiedOverlay extends StatelessWidget {
                                 option('刷新页面', controller.onRefresh),
                                 option('查看原网页', controller.onRawWebView),
                                 option('更换链接', controller.onEditLink),
-                                option('无障碍一键获取', controller.onCaptureLink),
                                 option('打开易校园', controller.onOpenCampus),
                               ],
                             ),
@@ -331,7 +328,6 @@ class _WaterCodeUnifiedCardState extends State<WaterCodeUnifiedCard>
   static const _endGrace = Duration(milliseconds: 300);
   static const _swrTimeoutDuration = Duration(seconds: 12);
 
-  final _assist = const AssistBridge();
   final _cache = WaterCodeSessionCache.instance;
 
   late _WaterCardMode _mode = widget._initialMode;
@@ -365,10 +361,10 @@ class _WaterCodeUnifiedCardState extends State<WaterCodeUnifiedCard>
   bool _showSyncPulse = false;
   bool _showAcquireLoader = false;
   bool _showEndBreathing = false;
-  bool _waitingCapture = false;
-  bool _waitingAssistSettings = false;
   bool _openedRawWebView = false;
   bool _pendingManualRefresh = false;
+  bool _authorizePromptVisible = false;
+  bool _pendingResumeClipboardCheck = false;
 
   WarmMorphScope? _morphScope;
   bool _routeSettled = false;
@@ -390,7 +386,6 @@ class _WaterCodeUnifiedCardState extends State<WaterCodeUnifiedCard>
     _controller.onRefresh = _handleManualRefresh;
     _controller.onRawWebView = _raw;
     _controller.onEditLink = _enterEditMode;
-    _controller.onCaptureLink = _captureWaterLink;
     _controller.onOpenCampus = _openCampus;
 
     _adoptedWarmup = _cache.beginCardOpen();
@@ -517,6 +512,12 @@ class _WaterCodeUnifiedCardState extends State<WaterCodeUnifiedCard>
         _awaitingSettledForSyncGrace = false;
         _armSyncGraceTimer();
       }
+      if (_pendingResumeClipboardCheck && _mode == _WaterCardMode.code) {
+        _pendingResumeClipboardCheck = false;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _checkAuthorizeClipboardOnResume();
+        });
+      }
     }
   }
 
@@ -626,14 +627,8 @@ class _WaterCodeUnifiedCardState extends State<WaterCodeUnifiedCard>
     if (state != AppLifecycleState.resumed || _mode != _WaterCardMode.code) {
       return;
     }
-    if (_waitingAssistSettings) {
-      _waitingAssistSettings = false;
-      _notify('返回后可再次点击“无障碍一键获取”');
-      return;
-    }
-    if (_waitingCapture) {
-      _waitingCapture = false;
-      _consumeCapturedLink();
+    if (!_routeSettled) {
+      _pendingResumeClipboardCheck = true;
       return;
     }
     if (_openedRawWebView) {
@@ -641,56 +636,42 @@ class _WaterCodeUnifiedCardState extends State<WaterCodeUnifiedCard>
       _cache.clearAndBumpGeneration();
       unawaited(_handleManualRefresh());
     }
+    _checkAuthorizeClipboardOnResume();
   }
 
-  Future<void> _consumeCapturedLink() async {
+  Future<void> _checkAuthorizeClipboardOnResume() async {
     await Future<void>.delayed(const Duration(milliseconds: 180));
-    if (!mounted) return;
-    try {
-      final result = await _assist.consumeCapturedWaterLink(
-        onlyIfPending: true,
-      );
-      if (!mounted) return;
-      final msg = waterLinkCaptureMessage(result);
-      if (msg != null) _notify(msg);
-      if (result.saved) {
-        _cache.clearAndBumpGeneration();
-        await _handleManualRefresh();
-      }
-    } on AssistException catch (e) {
-      if (mounted) _notify(e.message);
+    if (!mounted ||
+        _mode != _WaterCardMode.code ||
+        _authorizePromptVisible ||
+        !_routeSettled) {
+      return;
     }
-  }
-
-  Future<void> _captureWaterLink() async {
+    if (ModalRoute.of(context)?.isCurrent == false) return;
+    final resolution = await _readPendingAuthorizeClipboard();
+    if (!mounted ||
+        _mode != _WaterCardMode.code ||
+        resolution == null ||
+        _authorizePromptVisible) {
+      return;
+    }
+    _authorizePromptVisible = true;
     try {
-      final status = await _assist.getStatus();
+      final confirmed = await _confirmAuthorizeClipboardSave(context);
+      if (!mounted || !confirmed) return;
+      final ok = await WaterCodeBridge.saveUrl(resolution.resolvedUrl!);
       if (!mounted) return;
-      if (!status.accessibilityEnabled || !status.serviceConnected) {
-        _waitingAssistSettings = true;
-        final opened = await _assist.openAccessibilitySettings();
-        if (!mounted) return;
+      if (ok) {
         _notify(
-          opened
-              ? (status.accessibilityEnabled ? '无障碍服务未连接，请重新开启' : '请开启无障碍服务后返回')
-              : '无法打开系统无障碍设置',
+          _waterAuthorizeConvertedToast,
+          duration: const Duration(milliseconds: 2200),
         );
-        return;
+        await _handleManualRefresh();
+      } else {
+        _notify('保存失败，请重试');
       }
-      final started = await _assist.startWaterLinkCapture();
-      if (!mounted) return;
-      if (started.status == 'started') {
-        _waitingCapture = true;
-        return;
-      }
-      if (started.status == 'accessibility_required' ||
-          started.status == 'service_disconnected') {
-        _waitingAssistSettings = true;
-        await _assist.openAccessibilitySettings();
-      }
-      if (mounted) _notify(waterLinkStartErrorMessage(started.status));
-    } on AssistException catch (e) {
-      if (mounted) _notify(e.message);
+    } finally {
+      _authorizePromptVisible = false;
     }
   }
 
@@ -985,11 +966,14 @@ class _WaterCodeUnifiedCardState extends State<WaterCodeUnifiedCard>
     }
   }
 
-  void _notify(String text) {
+  void _notify(
+    String text, {
+    Duration duration = const Duration(milliseconds: 1600),
+  }) {
     if (!mounted || _controller.isDisposed) return;
     _toastTimer?.cancel();
     _controller.toast.value = text;
-    _toastTimer = Timer(const Duration(milliseconds: 1600), () {
+    _toastTimer = Timer(duration, () {
       if (!_controller.isDisposed) {
         _controller.toast.value = null;
       }
@@ -1073,7 +1057,7 @@ class _WaterCodeUnifiedCardState extends State<WaterCodeUnifiedCard>
     _controller.placement.value = WarmMorphPlacement.keyboardSafe;
   }
 
-  void _onSetupSaved() {
+  void _onSetupSaved({bool convertedFromAuthorize = false}) {
     if (!mounted) return;
     FocusManager.instance.primaryFocus?.unfocus();
     _ensureSubscribed();
@@ -1097,6 +1081,12 @@ class _WaterCodeUnifiedCardState extends State<WaterCodeUnifiedCard>
     });
     _syncAmbientAnimations();
     _controller.placement.value = WarmMorphPlacement.centered;
+    if (convertedFromAuthorize) {
+      _notify(
+        _waterAuthorizeConvertedToast,
+        duration: const Duration(milliseconds: 2200),
+      );
+    }
     final hostAlreadyReady =
         (_adoptedWarmup && _cache.isWarmupHostReady) || _controller.hostReady;
     if (hostAlreadyReady) {
@@ -1245,38 +1235,40 @@ class _WaterCodeUnifiedCardState extends State<WaterCodeUnifiedCard>
 
   Widget _buildCodeBody(BuildContext context) {
     final wc = _WaterColors.of(context);
-    return SingleChildScrollView(
+    return RepaintBoundary(
       key: const ValueKey('water-unified-code-body'),
-      padding: const EdgeInsets.fromLTRB(24, 0, 24, 18),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _WaterCard(
-            state: _state,
-            copy: _copy,
-            recessed: true,
-            quietLoading: !_showSyncPulse,
-            pulseAnimation:
-                _state.status == WaterStatus.loading && _showSyncPulse
-                ? _pulseController
-                : null,
-            shimmerAnimation: _pendingAction == 'acquire'
-                ? _shimmerController
-                : null,
-            ending: _pendingAction == 'end',
-            animateDigits: _animateDigits,
-            decodeSeq: _decodeSeq,
-          ),
-          const SizedBox(height: 18),
-          _buildActions(context),
-          const SizedBox(height: 14),
-          Text(
-            '水机输入 6 位码后按 # 确认',
-            textAlign: TextAlign.center,
-            style: TextStyle(color: wc.footer, fontSize: 12),
-          ),
-        ],
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(24, 0, 24, 18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _WaterCard(
+              state: _state,
+              copy: _copy,
+              recessed: true,
+              quietLoading: !_showSyncPulse,
+              pulseAnimation:
+                  _state.status == WaterStatus.loading && _showSyncPulse
+                  ? _pulseController
+                  : null,
+              shimmerAnimation: _pendingAction == 'acquire'
+                  ? _shimmerController
+                  : null,
+              ending: _pendingAction == 'end',
+              animateDigits: _animateDigits,
+              decodeSeq: _decodeSeq,
+            ),
+            const SizedBox(height: 18),
+            _buildActions(context),
+            const SizedBox(height: 14),
+            Text(
+              '水机输入 6 位码后按 # 确认',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: wc.footer, fontSize: 12),
+            ),
+          ],
+        ),
       ),
     );
   }

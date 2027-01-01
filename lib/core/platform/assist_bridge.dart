@@ -20,22 +20,6 @@ typedef AssistApp = ({
   bool isWhitelisted,
   bool isForcedProtected,
 });
-typedef WaterLaunch = ({String status, String? taskId});
-typedef WaterLinkCaptureStart = ({String status, String? phase});
-typedef WaterLinkCaptureResult = ({
-  String status,
-  bool saved,
-  String? target,
-  String? reason,
-  String? phase,
-  bool jwtExpParsed,
-});
-typedef WaterTask = ({
-  String taskId,
-  String status,
-  String step,
-  String? outcome,
-});
 
 class AssistException implements Exception {
   const AssistException([this.message = '操作失败，请稍后重试']);
@@ -118,75 +102,4 @@ class AssistBridge {
           throw const AssistException(),
     ]);
   }
-
-  Future<WaterLaunch> launchWaterCode({
-    required bool autoTapAcquire,
-    required bool bypassAssist,
-  }) async {
-    final data = await _call<Map>('launchWaterCode', {
-      'autoTapAcquire': autoTapAcquire,
-      'bypassAssist': bypassAssist,
-    });
-    final id = data['taskId'];
-    if (data case {'status': String status}) {
-      return (
-        status: status,
-        taskId: id is String && id.trim().isNotEmpty && id.length <= 128
-            ? id
-            : null,
-      );
-    }
-    throw const AssistException();
-  }
-
-  Future<WaterTask> getWaterCodeTaskStatus(String taskId) async {
-    final data = await _call<Map>('getWaterCodeTaskStatus', {'taskId': taskId});
-    final outcome = data['outcome'];
-    if (data case {
-      'taskId': String id,
-      'status': String status,
-      'step': String step,
-    }) {
-      return (
-        taskId: id,
-        status: status,
-        step: step,
-        outcome: outcome is String ? outcome : null,
-      );
-    }
-    throw const AssistException();
-  }
-
-  Future<bool> cancelWaterCode(String taskId) =>
-      _call('cancelWaterCode', {'taskId': taskId});
-
-  Future<WaterLinkCaptureStart> startWaterLinkCapture() async {
-    final data = await _call<Map>('startWaterLinkCapture');
-    final phase = data['phase'];
-    if (data case {'status': String status}) {
-      return (status: status, phase: phase is String ? phase : null);
-    }
-    throw const AssistException();
-  }
-
-  Future<WaterLinkCaptureResult> consumeCapturedWaterLink({
-    bool onlyIfPending = true,
-  }) async {
-    final data = await _call<Map>('consumeCapturedWaterLink', {
-      'onlyIfPending': onlyIfPending,
-    });
-    if (data case {'status': String status}) {
-      return (
-        status: status,
-        saved: data['saved'] == true,
-        target: data['target'] is String ? data['target'] as String : null,
-        reason: data['reason'] is String ? data['reason'] as String : null,
-        phase: data['phase'] is String ? data['phase'] as String : null,
-        jwtExpParsed: data['jwtExpParsed'] == true,
-      );
-    }
-    throw const AssistException();
-  }
-
-  Future<bool> cancelWaterLinkCapture() => _call('cancelWaterLinkCapture');
 }

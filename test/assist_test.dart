@@ -1,13 +1,12 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:renai_campus/app.dart';
 import 'package:renai_campus/core/app_state.dart';
 import 'package:renai_campus/core/platform/assist_bridge.dart';
-import 'package:renai_campus/features/exams/exam_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _State extends AppState {
@@ -28,13 +27,7 @@ void main() {
   final calls = <MethodCall>[];
   final status = <String, dynamic>{};
   final water = find.byKey(const ValueKey('today-water-code'));
-  var launch = '';
-  var task = '';
-  String? outcome;
-  String? id;
-  var directStatus = 'launched_direct';
   var failRead = false;
-  Completer<void>? queryGate;
   var save = true;
   var empty = false;
   Completer<bool>? gate;
@@ -44,13 +37,7 @@ void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     calls.clear();
-    launch = 'accessibility_required';
-    task = 'running';
-    outcome = 'page_reached';
-    id = 'T';
-    directStatus = 'launched_direct';
     failRead = false;
-    queryGate = null;
     save = true;
     gate = null;
     empty = false;
@@ -62,7 +49,6 @@ void main() {
       'whitelistPackages': ['hidden.app', 'fixed.app'],
       'isIgnoringBatteryOptimizations': false,
     });
-    // Exercise the original assist flow on a host without the WebView module.
     messenger.setMockMethodCallHandler(
       const MethodChannel('renai_campus/water_code_webview'),
       (_) async => throw MissingPluginException(),
@@ -71,23 +57,6 @@ void main() {
       calls.add(call);
       final args = call.arguments;
       switch (call.method) {
-        case 'launchWaterCode':
-          if (gate != null) await gate!.future;
-          return {
-            'status': args['bypassAssist'] ? directStatus : launch,
-            if (launch == 'launched_assisted' && id != null) 'taskId': id,
-          };
-        case 'getWaterCodeTaskStatus':
-          final snapshot = task;
-          if (queryGate != null) await queryGate!.future;
-          return {
-            'taskId': args['taskId'],
-            'status': snapshot,
-            'step': 'LAUNCHED',
-            if (snapshot == 'success' && outcome != null) 'outcome': outcome,
-          };
-        case 'cancelWaterCode':
-          return args['taskId'] == 'T';
         case 'openAppDetailsSettings':
         case 'openAccessibilitySettings':
           return false;
@@ -163,17 +132,15 @@ void main() {
     await tap(t, find.text('开屏跳过'));
   }
 
-  test('native models and cancellation use the supplied task ID', () async {
+  test('native models expose immutable whitelist and toggle preference', () async {
     final info = await bridge.getStatus();
     expect(info.isReady, isFalse);
     expect(() => info.whitelistPackages.add('x'), throwsUnsupportedError);
     expect((await bridge.getInstalledApps()).last.isWhitelisted, isTrue);
-    expect((await bridge.getWaterCodeTaskStatus('T')).step, 'LAUNCHED');
-    expect(await bridge.cancelWaterCode('T'), isTrue);
-    expect(await bridge.cancelWaterCode('other'), isFalse);
     expect(await bridge.setAdSkipEnabled(false), isTrue);
     expect(calls.last.arguments, {'enabled': false});
   });
+
   test('null and platform failures are recoverable', () async {
     messenger.setMockMethodCallHandler(bridge.channel, (_) async => null);
     await expectLater(bridge.getStatus(), throwsA(isA<AssistException>()));
@@ -186,107 +153,19 @@ void main() {
       throwsA(isA<AssistException>()),
     );
   });
-  testWidgets('unsupported channel never asks for authorization', (t) async {
-    messenger.setMockMethodCallHandler(
-      bridge.channel,
-      (_) async => throw MissingPluginException(),
-    );
-    await render(t);
-    await tap(t, water);
-    expect(find.text('当前版本暂不支持'), findsOneWidget);
-    expect(find.text('启用用水码辅助'), findsNothing);
-  });
-  for (final entry in {
-    'app_not_installed': '未检测到易校园',
-    'target_unverified': '暂时无法确认易校园应用',
-    'launch_failed': '暂时无法打开易校园，请稍后重试',
-    'service_disconnected': '无障碍服务未连接',
-    'unexpected': '暂时无法打开易校园，请稍后重试',
-  }.entries) {
-    testWidgets(entry.key, (t) async {
-      launch = entry.key;
+
+  testWidgets(
+    'water tile never invokes accessibility bridge when WebView host is unavailable',
+    (t) async {
       await render(t);
+      calls.clear();
       await tap(t, water);
-      expect(find.text(entry.value), findsOneWidget);
-      expect(find.byType(ExamScreen), findsNothing);
-      expect(requests('launchWaterCode').single.arguments, {
-        'autoTapAcquire': true,
-        'bypassAssist': false,
-      });
-    });
-  }
-  for (final entry in {
-    '去开启无障碍': 'openAccessibilitySettings',
-    '打开应用信息': 'openAppDetailsSettings',
-    '先直接打开易校园': 'launchWaterCode',
-  }.entries) {
-    testWidgets(entry.key, (t) async {
-      await render(t);
-      gate = Completer<bool>();
-      await t.tap(water);
-      await t.tap(water);
-      gate!.complete(true);
-      await t.pumpAndSettle();
-      expect(requests('launchWaterCode'), hasLength(1));
-      expect(find.text('启用用水码辅助'), findsOneWidget);
-      await tap(t, find.text(entry.key));
-      expect(calls.last.method, entry.value);
-      final direct = entry.value == 'launchWaterCode';
-      if (direct) {
-        expect(calls.last.arguments, {
-          'autoTapAcquire': false,
-          'bypassAssist': true,
-        });
-      } else {
-        expect(find.text('请手动进入系统设置'), findsOneWidget);
-      }
-      await resume(t);
-      expect(requests('launchWaterCode'), hasLength(direct ? 2 : 1));
-      expect(requests('getWaterCodeTaskStatus'), isEmpty);
-    });
-  }
-  for (final end in [
-    'cancelled',
-    'unknown_task',
-    'future_status',
-    'acquire_unconfirmed',
-    'timeout',
-    'manual_required',
-    'service_disconnected',
-    'login_required',
-    'target_not_found',
-    'success',
-  ]) {
-    testWidgets('assisted task stops at $end', (t) async {
-      launch = 'launched_assisted';
-      await render(t);
-      await tap(t, water);
-      expect(requests('getWaterCodeTaskStatus'), isEmpty);
-      await resume(t);
-      expect(requests('cancelWaterCode'), isEmpty);
-      expect(requests('getWaterCodeTaskStatus').single.arguments, {
-        'taskId': 'T',
-      });
-      task = end;
-      await t.pump(const Duration(seconds: 2));
-      await t.pumpAndSettle();
-      final expected = {
-        'future_status': '暂时无法确认辅助结果',
-        'timeout': '用水码辅助超时',
-        'manual_required': '请在易校园手动操作',
-        'service_disconnected': '无障碍服务已断开',
-        'login_required': '请先登录易校园',
-        'target_not_found': '未找到用水码入口',
-        'acquire_unconfirmed': '取码结果未确认',
-        'success': '已到达用水码页面',
-      }[end];
-      if (expected != null) {
-        expect(find.textContaining(expected), findsOneWidget);
-      }
-      await resume(t);
-      expect(requests('getWaterCodeTaskStatus'), hasLength(2));
-    });
-  }
+      expect(find.text('当前版本暂不支持'), findsOneWidget);
+      expect(find.text('启用用水码辅助'), findsNothing);
+      expect(calls, isEmpty);
+    },
+  );
+
   testWidgets('authorization, resume, rollback and parent refresh', (t) async {
     status['adSkipEnabled'] = false;
     await settings(t);
@@ -315,6 +194,7 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('已开启'), findsOneWidget);
   });
+
   testWidgets('search preserves hidden entries and serializes edits', (
     t,
   ) async {
@@ -382,161 +262,6 @@ void main() {
     messenger.setMockMethodCallHandler(bridge.channel, (_) async => status);
     await expectLater(bridge.getStatus(), throwsA(isA<AssistException>()));
   });
-
-  for (final reason in ['accessibility_required', 'service_disconnected']) {
-    testWidgets(
-      '$reason closes without launching and direct failure does not loop',
-      (t) async {
-        launch = directStatus = reason;
-        await render(t);
-        await tap(t, water);
-        await t.binding.handlePopRoute();
-        await t.pumpAndSettle();
-        expect(requests('launchWaterCode'), hasLength(1));
-        await tap(t, water);
-        await tap(t, find.text('先直接打开易校园'));
-        expect(find.text('先直接打开易校园'), findsNothing);
-        expect(find.text('暂时无法打开易校园，请稍后重试'), findsOneWidget);
-        expect(requests('launchWaterCode'), hasLength(3));
-        expect(calls.last.arguments, {
-          'autoTapAcquire': false,
-          'bypassAssist': true,
-        });
-      },
-    );
-  }
-
-  testWidgets('disconnected settings refresh only', (t) async {
-    launch = 'service_disconnected';
-    await render(t);
-    await tap(t, water);
-    await tap(t, find.text('查看无障碍设置'));
-    expect(find.text('请手动进入系统设置'), findsOneWidget);
-    expect(requests('openAccessibilitySettings'), hasLength(1));
-    final reads = requests('getStatus').length;
-    await resume(t);
-    expect(requests('getStatus').length, greaterThan(reads));
-    expect(requests('launchWaterCode'), hasLength(1));
-  });
-
-  testWidgets(
-    'large text sheet scrolls and permits opt out before authorization',
-    (t) async {
-      await render(t);
-      t.platformDispatcher.textScaleFactorTestValue = 1.5;
-      addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
-      t.view.physicalSize = const Size(320, 560);
-      await t.pumpAndSettle();
-      await tap(t, water);
-      await tap(t, find.text('全局开屏跳过'));
-      expect(requests('setAdSkipEnabled').single.arguments, {'enabled': false});
-      expect(status['adSkipEnabled'], isFalse);
-      await tap(t, find.text('去开启无障碍'));
-      status['accessibilityEnabled'] = true;
-      await resume(t);
-      expect(requests('setAdSkipEnabled'), hasLength(1));
-      expect(t.takeException(), isNull);
-    },
-  );
-
-  testWidgets('unreadable preferences still allow direct launch', (t) async {
-    failRead = true;
-    await render(t);
-    await tap(t, water);
-    expect(find.textContaining('我的 → 设置 → 开屏跳过'), findsOneWidget);
-    await tap(t, find.text('先直接打开易校园'));
-    await resume(t);
-    expect(requests('launchWaterCode'), hasLength(2));
-    expect(requests('getWaterCodeTaskStatus'), isEmpty);
-  });
-
-  testWidgets('direct receipt and missing task IDs never poll', (t) async {
-    await render(t);
-    launch = 'launched_direct';
-    await tap(t, water);
-    await resume(t);
-    launch = 'launched_assisted';
-    for (final invalid in [null, '   ']) {
-      id = invalid;
-      await tap(t, water);
-      await resume(t);
-      expect(find.text('暂时无法确认辅助结果'), findsOneWidget);
-    }
-    expect(requests('launchWaterCode'), hasLength(3));
-    expect(requests('getWaterCodeTaskStatus'), isEmpty);
-  });
-
-  for (final result in <String?, String>{
-    'acquired': '已尝试取码，请在易校园查看',
-    'already_available': '请在易校园查看已有用水码',
-    null: '暂时无法确认辅助结果',
-    'other': '暂时无法确认辅助结果',
-  }.entries) {
-    testWidgets('late receipt after resume with outcome ${result.key}', (
-      t,
-    ) async {
-      launch = 'launched_assisted';
-      task = 'success';
-      outcome = result.key;
-      gate = Completer<bool>();
-      await render(t);
-      await tap(t, water);
-      await resume(t);
-      gate!.complete(true);
-      await t.pumpAndSettle();
-      expect(find.text(result.value), findsOneWidget);
-      expect(find.text('已获取用水码'), findsNothing);
-      await resume(t);
-      expect(requests('getWaterCodeTaskStatus'), hasLength(1));
-      expect(requests('launchWaterCode'), hasLength(1));
-    });
-  }
-
-  testWidgets('new launch invalidates old query and serializes resume', (
-    t,
-  ) async {
-    launch = 'launched_assisted';
-    queryGate = Completer<void>();
-    task = 'timeout';
-    await render(t);
-    await tap(t, water);
-    await resume(t);
-    id = 'new';
-    task = 'login_required';
-    await tap(t, water);
-    await resume(t);
-    expect(requests('getWaterCodeTaskStatus'), hasLength(1));
-    queryGate!.complete();
-    await t.pumpAndSettle();
-    expect(requests('getWaterCodeTaskStatus').last.arguments, {
-      'taskId': 'new',
-    });
-    expect(find.text('请先登录易校园'), findsOneWidget);
-    expect(find.text('用水码辅助超时'), findsNothing);
-  });
-
-  testWidgets(
-    'background pauses polling and foreground stops after ten reads',
-    (t) async {
-      launch = 'launched_assisted';
-      await render(t);
-      await tap(t, water);
-      await resume(t);
-      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
-      await t.pump(const Duration(seconds: 5));
-      expect(requests('getWaterCodeTaskStatus'), hasLength(1));
-      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-      await t.pumpAndSettle();
-      for (var i = 0; i < 9; i++) {
-        await t.pump(const Duration(seconds: 2));
-      }
-      await t.pumpAndSettle();
-      expect(find.text('请在易校园查看用水码'), findsOneWidget);
-      await resume(t);
-      expect(requests('getWaterCodeTaskStatus'), hasLength(11));
-      expect(requests('cancelWaterCode'), isEmpty);
-    },
-  );
 
   testWidgets(
     'readback failure preserves successful changes and pending edits block exit',

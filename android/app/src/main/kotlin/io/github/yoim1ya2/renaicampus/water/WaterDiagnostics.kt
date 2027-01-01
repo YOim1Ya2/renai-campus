@@ -1,11 +1,16 @@
 package io.github.yoim1ya2.renaicampus.water
 
-import android.net.Uri
 import android.webkit.WebView
 import org.json.JSONObject
 
 /** Only sanitized fields are retained. Never keep a URL, token, query, error description or raw DOM text here. */
 internal class WaterDiagnostics {
+    internal data class SanitizedLocation(
+        val scheme: String,
+        val host: String,
+        val path: String,
+    )
+
     private val fields = JSONObject()
         .put("scheme", "").put("host", "").put("path", "").put("webSize", "0x0")
         .put("urlKind", "").put("cacheHit", false).put("jwtState", "none")
@@ -17,17 +22,10 @@ internal class WaterDiagnostics {
         .put("pageSnippet", "")
 
     fun location(url: String?) {
-        val uri = url?.let(Uri::parse) ?: return
-        if (uri.scheme !in setOf("http", "https")) return
-        // Only scheme, host, and static route names survive. Query, fragment, and dynamic segments are stripped.
-        val scheme = uri.scheme.orEmpty()
-        val host = uri.host.orEmpty().takeIf { it.matches(Regex("[a-zA-Z0-9.-]+")) }.orEmpty()
-        val path = uri.encodedPath.orEmpty().take(160).split('/').joinToString("/") {
-            if (it.isEmpty() || it.matches(route)) it else "…"
-        }
-        fields.put("scheme", scheme)
-            .put("host", host.replace(Regex("[0-9]{6,}"), "#"))
-            .put("path", path)
+        val sanitized = sanitizeLocation(url) ?: return
+        fields.put("scheme", sanitized.scheme)
+            .put("host", sanitized.host)
+            .put("path", sanitized.path)
     }
 
     fun sessionMeta(
@@ -79,15 +77,35 @@ internal class WaterDiagnostics {
         if (tags.isNotEmpty() && tags.matches(safeTags)) {
             fields.put("entryTags", tags)
         }
-        val snippet = data.optString("pageSnippet").take(160).replace(Regex("\\p{Nd}"), "#")
-        fields.put("pageSnippet", safeText.findAll(snippet).joinToString("") { it.value })
+        fields.put("pageSnippet", sanitizePageSnippet(data.optString("pageSnippet")))
     }
 
     fun snapshot(goal: String, entryAttempts: Int, actionAttempts: Int): String =
         fields.put("goal", goal).put("entryAttempts", entryAttempts)
             .put("actionAttempts", actionAttempts).toString()
 
-    private companion object {
+    internal companion object {
+        fun sanitizeLocation(url: String?): SanitizedLocation? {
+            val parsed = WaterCodePrefs.parseHttpUrl(url) ?: return null
+            // Only scheme, host, and static route names survive. Query, fragment, and dynamic segments are stripped.
+            val host = parsed.host
+                .takeIf { it.matches(Regex("[a-zA-Z0-9.-]+")) }
+                .orEmpty()
+                .replace(Regex("[0-9]{6,}"), "#")
+            val path = parsed.encodedPath.take(160).split('/').joinToString("/") {
+                if (it.isEmpty() || it.matches(route)) it else "…"
+            }
+            return SanitizedLocation(
+                scheme = parsed.scheme,
+                host = host,
+                path = path,
+            )
+        }
+
+        fun sanitizePageSnippet(raw: String): String {
+            val snippet = raw.take(160).replace(Regex("\\p{Nd}"), "#")
+            return safeText.findAll(snippet).joinToString("") { it.value }
+        }
         val statuses = setOf(
             "waiting", "need_tap", "ready", "active", "ended", "need_manual", "missing_auth", "blocked",
         )

@@ -27,7 +27,11 @@ void main() {
         throwsA(AssistException.unsupported),
       );
       await expectLater(
-        bridge.launchWaterCode(autoTapAcquire: false, bypassAssist: true),
+        bridge.getInstalledApps(),
+        throwsA(AssistException.unsupported),
+      );
+      await expectLater(
+        bridge.setAdSkipEnabled(true),
         throwsA(AssistException.unsupported),
       );
     });

@@ -11,7 +11,6 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../../core/platform/assist_bridge.dart';
 import '../../core/platform/external_app_launcher.dart';
 import '../../core/ui/dot_matrix_loader.dart';
 import '../../core/ui/paper_haptics.dart';
@@ -22,6 +21,7 @@ import '../../core/ui/warm_morph_card_dialog.dart';
 import '../../theme/palette.dart';
 import 'water_code.dart';
 import 'water_code_cache.dart';
+import 'water_link_tutorial_screen.dart';
 
 part 'water_code_entry_sheet.dart';
 part 'water_code_card.dart';
@@ -393,7 +393,6 @@ class WaterCodePage extends StatefulWidget {
 
 class _WaterCodePageState extends State<WaterCodePage>
     with WidgetsBindingObserver {
-  final _assist = const AssistBridge();
   WaterCodeState _state = const WaterCodeState(WaterStatus.loading);
   late final StreamSubscription<WaterCodeState> _subscription;
   Timer? _toastTimer;
@@ -403,8 +402,7 @@ class _WaterCodePageState extends State<WaterCodePage>
   int _seconds = 0;
   String? _toast;
   bool _menu = false;
-  bool _waitingCapture = false;
-  bool _waitingAssistSettings = false;
+  bool _authorizePromptVisible = false;
 
   @override
   void initState() {
@@ -430,62 +428,34 @@ class _WaterCodePageState extends State<WaterCodePage>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed) return;
-    if (_waitingAssistSettings) {
-      _waitingAssistSettings = false;
-      _notify('返回后可再次点击“无障碍一键获取”');
+    _checkAuthorizeClipboardOnResume();
+  }
+
+  Future<void> _checkAuthorizeClipboardOnResume() async {
+    await Future<void>.delayed(const Duration(milliseconds: 180));
+    if (!mounted || _authorizePromptVisible) {
       return;
     }
-    if (_waitingCapture) {
-      _waitingCapture = false;
-      _consumeCapturedLink();
-    }
-  }
-
-  Future<void> _consumeCapturedLink() async {
-    await Future<void>.delayed(const Duration(milliseconds: 180));
-    if (!mounted) return;
+    if (ModalRoute.of(context)?.isCurrent == false) return;
+    final resolution = await _readPendingAuthorizeClipboard();
+    if (!mounted || resolution == null || _authorizePromptVisible) return;
+    _authorizePromptVisible = true;
     try {
-      final result = await _assist.consumeCapturedWaterLink(
-        onlyIfPending: true,
-      );
+      final confirmed = await _confirmAuthorizeClipboardSave(context);
+      if (!mounted || !confirmed) return;
+      final ok = await WaterCodeBridge.saveUrl(resolution.resolvedUrl!);
       if (!mounted) return;
-      final msg = waterLinkCaptureMessage(result);
-      if (msg != null) _notify(msg);
-      if (result.saved) await _load(refresh: true);
-    } on AssistException catch (e) {
-      if (mounted) _notify(e.message);
-    }
-  }
-
-  Future<void> _captureWaterLink() async {
-    try {
-      final status = await _assist.getStatus();
-      if (!mounted) return;
-      if (!status.accessibilityEnabled || !status.serviceConnected) {
-        _waitingAssistSettings = true;
-        final opened = await _assist.openAccessibilitySettings();
-        if (!mounted) return;
+      if (ok) {
         _notify(
-          opened
-              ? (status.accessibilityEnabled ? '无障碍服务未连接，请重新开启' : '请开启无障碍服务后返回')
-              : '无法打开系统无障碍设置',
+          _waterAuthorizeConvertedToast,
+          duration: const Duration(milliseconds: 2200),
         );
-        return;
+        await _load(refresh: true);
+      } else {
+        _notify('保存失败，请重试');
       }
-      final started = await _assist.startWaterLinkCapture();
-      if (!mounted) return;
-      if (started.status == 'started') {
-        _waitingCapture = true;
-        return;
-      }
-      if (started.status == 'accessibility_required' ||
-          started.status == 'service_disconnected') {
-        _waitingAssistSettings = true;
-        await _assist.openAccessibilitySettings();
-      }
-      if (mounted) _notify(waterLinkStartErrorMessage(started.status));
-    } on AssistException catch (e) {
-      if (mounted) _notify(e.message);
+    } finally {
+      _authorizePromptVisible = false;
     }
   }
 
@@ -546,12 +516,15 @@ class _WaterCodePageState extends State<WaterCodePage>
     }
   }
 
-  void _notify(String text) {
+  void _notify(
+    String text, {
+    Duration duration = const Duration(milliseconds: 1600),
+  }) {
     if (!mounted) return;
     _toastTimer?.cancel();
     setState(() => _toast = text);
-    _toastTimer = Timer(const Duration(milliseconds: 1600), () {
-      setState(() => _toast = null);
+    _toastTimer = Timer(duration, () {
+      if (mounted) setState(() => _toast = null);
     });
   }
 
@@ -585,7 +558,15 @@ class _WaterCodePageState extends State<WaterCodePage>
     final result = await _entry(context, editing: true);
     if (!mounted) return;
     if (result == _EntryResult.cleared) Navigator.pop(context);
-    if (result == _EntryResult.saved) await _load();
+    if (result == _EntryResult.saved || result == _EntryResult.savedConverted) {
+      if (result == _EntryResult.savedConverted) {
+        _notify(
+          _waterAuthorizeConvertedToast,
+          duration: const Duration(milliseconds: 2200),
+        );
+      }
+      await _load();
+    }
   }
 
   Future<void> _raw() async {
@@ -733,7 +714,6 @@ class _WaterCodePageState extends State<WaterCodePage>
               option('刷新页面', () => _load(refresh: true)),
               option('查看原网页', _raw),
               option('更换链接', _edit),
-              option('无障碍一键获取', _captureWaterLink),
               option('打开易校园', () async {
                 if (!await _launchCampus()) _notify('暂时无法打开易校园');
               }),

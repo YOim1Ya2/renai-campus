@@ -1,6 +1,74 @@
 part of 'water_code_page.dart';
 
-enum _EntryResult { saved, cleared }
+enum _EntryResult { saved, savedConverted, cleared }
+
+const String _waterAuthorizeConvertedToast = '已转为长效水控入口并加密保存';
+
+Future<bool> _confirmAuthorizeClipboardSave(BuildContext context) async {
+  final wc = _WaterColors.of(context);
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      backgroundColor: wc.card,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedSuperellipseBorder(
+        borderRadius: BorderRadius.circular(22),
+        side: BorderSide(color: wc.line, width: 0.8),
+      ),
+      title: Text(
+        '检测到易校园断网水控链接',
+        style: TextStyle(
+          color: wc.ink,
+          fontSize: 17,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+      content: Text(
+        '检测到易校园断网水控链接，是否转为长效入口并保存？',
+        style: TextStyle(color: wc.sub, fontSize: 14, height: 1.45),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(dialogContext).pop(false),
+          style: TextButton.styleFrom(foregroundColor: wc.sub),
+          child: const Text('暂不'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(dialogContext).pop(true),
+          style: FilledButton.styleFrom(
+            backgroundColor: wc.primaryBg,
+            foregroundColor: wc.primaryFg,
+            shape: RoundedSuperellipseBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+          ),
+          child: const Text('转为长效并保存'),
+        ),
+      ],
+    ),
+  );
+  return confirmed == true;
+}
+
+Future<WaterEntryUrlResolution?> _readPendingAuthorizeClipboard({
+  bool ignoreHandled = false,
+}) async {
+  final ClipboardData? data;
+  try {
+    data = await Clipboard.getData(Clipboard.kTextPlain);
+  } on PlatformException {
+    return null;
+  }
+  final text = data?.text?.trim() ?? '';
+  if (text.isEmpty) return null;
+  final resolution = resolveWaterEntryUrl(text);
+  if (!resolution.isConvertedFromAuthorize) return null;
+  if (!ignoreHandled && !WaterAuthorizeClipboardTracker.shouldPromptFor(text)) {
+    return null;
+  }
+  WaterAuthorizeClipboardTracker.markHandled(text);
+  return resolution;
+}
 
 Widget _waterDropBadge(BuildContext context) {
   final dark = Theme.of(context).brightness == Brightness.dark;
@@ -74,7 +142,7 @@ class _WaterEntryForm extends StatefulWidget {
   });
 
   final bool editing;
-  final VoidCallback onSaved;
+  final void Function({bool convertedFromAuthorize}) onSaved;
   final VoidCallback onCleared;
 
   @override
@@ -85,10 +153,11 @@ class _WaterEntryFormState extends State<_WaterEntryForm>
     with WidgetsBindingObserver {
   final _controller = TextEditingController();
   final _pasteFocus = FocusNode(canRequestFocus: false, skipTraversal: true);
-  final _assist = const AssistBridge();
+  WarmMorphScope? _morphScope;
+  bool _routeSettled = true;
+  bool _pendingResumeClipboardCheck = false;
   bool _busy = false;
-  bool _waitingSettings = false;
-  bool _waitingCapture = false;
+  bool _authorizePromptVisible = false;
   String? _error;
 
   @override
@@ -98,113 +167,140 @@ class _WaterEntryFormState extends State<_WaterEntryForm>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final nextScope = WarmMorphScope.maybeOf(context);
+    if (nextScope != _morphScope) {
+      _morphScope?.frameListenable.removeListener(_onMorphFrameChanged);
+      _morphScope = nextScope;
+      _morphScope?.frameListenable.addListener(_onMorphFrameChanged);
+    }
+    _onMorphFrameChanged();
+  }
+
+  @override
   void dispose() {
+    _morphScope?.frameListenable.removeListener(_onMorphFrameChanged);
     WidgetsBinding.instance.removeObserver(this);
     _pasteFocus.dispose();
     _controller.dispose();
     super.dispose();
   }
 
+  void _onMorphFrameChanged() {
+    final settled = _morphScope?.frameListenable.value.isSettled ?? true;
+    _routeSettled = settled;
+    if (settled && _pendingResumeClipboardCheck) {
+      _pendingResumeClipboardCheck = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _checkAuthorizeClipboardOnResume();
+      });
+    }
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed) return;
-    if (_waitingSettings) {
-      _waitingSettings = false;
-      _refreshAssistStatus();
+    if (!_routeSettled) {
+      _pendingResumeClipboardCheck = true;
       return;
     }
-    if (_waitingCapture) {
-      _waitingCapture = false;
-      _consumeCapturedLink();
-    }
+    _checkAuthorizeClipboardOnResume();
   }
 
-  Future<void> _refreshAssistStatus() async {
-    try {
-      final status = await _assist.getStatus();
-      if (!mounted) return;
-      if (status.accessibilityEnabled && status.serviceConnected) {
-        setState(() => _error = null);
-      } else {
-        setState(
-          () => _error = status.accessibilityEnabled
-              ? '无障碍服务未连接，请在设置中重新开启'
-              : '尚未开启无障碍服务',
-        );
-      }
-    } on AssistException catch (e) {
-      if (mounted) setState(() => _error = e.message);
-    }
-  }
-
-  Future<void> _consumeCapturedLink() async {
+  Future<void> _checkAuthorizeClipboardOnResume() async {
     await Future<void>.delayed(const Duration(milliseconds: 180));
-    if (!mounted) return;
+    if (!mounted || _busy || _authorizePromptVisible || !_routeSettled) {
+      return;
+    }
+    if (ModalRoute.of(context)?.isCurrent == false) return;
+    final resolution = await _readPendingAuthorizeClipboard();
+    if (!mounted || resolution == null || _authorizePromptVisible) return;
+    await _promptAndSaveAuthorizeUrl(resolution);
+  }
+
+  Future<void> _promptAndSaveAuthorizeUrl(
+    WaterEntryUrlResolution resolution, {
+    String? fallbackRawOnCancel,
+  }) async {
+    _authorizePromptVisible = true;
     try {
-      final result = await _assist.consumeCapturedWaterLink(
-        onlyIfPending: true,
-      );
+      final confirmed = await _confirmAuthorizeClipboardSave(context);
       if (!mounted) return;
-      if (result.saved) {
-        FocusManager.instance.primaryFocus?.unfocus();
-        widget.onSaved();
+      if (!confirmed) {
+        if (fallbackRawOnCancel != null && fallbackRawOnCancel.isNotEmpty) {
+          _controller.value = TextEditingValue(
+            text: fallbackRawOnCancel,
+            selection: TextSelection.collapsed(
+              offset: fallbackRawOnCancel.length,
+            ),
+          );
+          setState(() => _error = null);
+        }
         return;
       }
-      final msg = waterLinkCaptureMessage(result);
-      if (msg != null) setState(() => _error = msg);
-    } on AssistException catch (e) {
-      if (mounted) setState(() => _error = e.message);
+      setState(() {
+        _busy = true;
+        _error = null;
+      });
+      final ok = await WaterCodeBridge.saveUrl(resolution.resolvedUrl!);
+      if (!mounted) return;
+      if (ok) {
+        FocusManager.instance.primaryFocus?.unfocus();
+        widget.onSaved(convertedFromAuthorize: true);
+      } else {
+        setState(() {
+          _busy = false;
+          _error = '保存失败，请重试';
+        });
+      }
+    } finally {
+      _authorizePromptVisible = false;
     }
   }
 
-  Future<void> _startCapture() async {
-    if (_busy) return;
-    setState(() {
-      _busy = true;
-      _error = null;
+  Future<void> _openTutorial() async {
+    PaperHaptics.tap();
+    FocusManager.instance.primaryFocus?.unfocus();
+    final returnedToPaste = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => const WaterLinkTutorialScreen(),
+      ),
+    );
+    if (!mounted || returnedToPaste != true) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _handleReturnFromTutorial();
     });
+  }
+
+  Future<void> _handleReturnFromTutorial() async {
+    if (!mounted || _busy || _authorizePromptVisible) return;
+    final ClipboardData? data;
     try {
-      final status = await _assist.getStatus();
-      if (!mounted) return;
-      if (!status.accessibilityEnabled || !status.serviceConnected) {
-        _waitingSettings = true;
-        final opened = await _assist.openAccessibilitySettings();
-        if (!mounted) return;
-        setState(() {
-          _busy = false;
-          _error = opened
-              ? (status.accessibilityEnabled
-                    ? '无障碍服务未连接，请在系统设置中重新开启'
-                    : '请开启无障碍服务后返回重试')
-              : '无法打开系统无障碍设置';
-        });
-        return;
-      }
-      final started = await _assist.startWaterLinkCapture();
-      if (!mounted) return;
-      if (started.status == 'started') {
-        _waitingCapture = true;
-        setState(() => _busy = false);
-        return;
-      }
-      if (started.status == 'accessibility_required' ||
-          started.status == 'service_disconnected') {
-        _waitingSettings = true;
-        await _assist.openAccessibilitySettings();
-      }
-      if (!mounted) return;
-      setState(() {
-        _busy = false;
-        _error = waterLinkStartErrorMessage(started.status);
-      });
-    } on AssistException catch (e) {
-      if (mounted) {
-        setState(() {
-          _busy = false;
-          _error = e.message;
-        });
-      }
+      data = await Clipboard.getData(Clipboard.kTextPlain);
+    } on PlatformException {
+      if (mounted) setState(() => _error = '请手动粘贴链接');
+      return;
     }
+    if (!mounted) return;
+    final text = data?.text?.trim() ?? '';
+    if (text.isEmpty) {
+      setState(() => _error = '剪贴板中没有链接');
+      return;
+    }
+    final resolution = resolveWaterEntryUrl(text);
+    if (resolution.isConvertedFromAuthorize) {
+      WaterAuthorizeClipboardTracker.markHandled(text);
+      await _promptAndSaveAuthorizeUrl(resolution, fallbackRawOnCancel: text);
+      return;
+    }
+    _controller.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+    setState(
+      () => _error = resolution.isValid ? null : resolution.errorMessage,
+    );
   }
 
   Future<void> _paste() async {
@@ -224,21 +320,35 @@ class _WaterEntryFormState extends State<_WaterEntryForm>
 
   Future<void> _submit({bool clear = false}) async {
     if (_busy) return;
-    if (!clear && !isWaterUrl(_controller.text)) {
-      setState(() => _error = '请输入有效的 HTTP 或 HTTPS 链接');
-      return;
+    WaterEntryUrlResolution? resolution;
+    if (!clear) {
+      resolution = resolveWaterEntryUrl(_controller.text);
+      if (!resolution.isValid) {
+        setState(
+          () => _error = resolution!.errorMessage ?? '请输入有效的 HTTP 或 HTTPS 链接',
+        );
+        return;
+      }
+      if (resolution.isConvertedFromAuthorize) {
+        WaterAuthorizeClipboardTracker.markHandled(_controller.text);
+      }
     }
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
     final ok = clear
         ? await WaterCodeBridge.clearUrl()
-        : await WaterCodeBridge.saveUrl(_controller.text);
+        : await WaterCodeBridge.saveUrl(resolution!.resolvedUrl!);
     if (!mounted) return;
     if (ok) {
       FocusManager.instance.primaryFocus?.unfocus();
       if (clear) {
         widget.onCleared();
       } else {
-        widget.onSaved();
+        widget.onSaved(
+          convertedFromAuthorize: resolution?.isConvertedFromAuthorize ?? false,
+        );
       }
     } else {
       setState(() {
@@ -248,96 +358,169 @@ class _WaterEntryFormState extends State<_WaterEntryForm>
     }
   }
 
+  Widget _buildTutorialBanner(_WaterColors wc) {
+    return PaperPressable(
+      key: const ValueKey('water-tutorial-entry'),
+      weight: PressWeight.light,
+      borderRadius: BorderRadius.circular(16),
+      haptic: false,
+      onTap: _busy ? null : _openTutorial,
+      child: DecoratedBox(
+        decoration: ShapeDecoration(
+          color: wc.recess,
+          shape: RoundedSuperellipseBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(color: wc.recessBorder, width: wc.dark ? 0.8 : 0.7),
+          ),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 11, 12, 11),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '15 秒断网获取长效链接',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: wc.ink,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                        height: 1.25,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '免抓包 · 绑定一次自动续期',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: wc.sub,
+                        fontSize: 11.5,
+                        height: 1.3,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    '图文教程',
+                    style: TextStyle(
+                      color: wc.accent,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(width: 2),
+                  Icon(
+                    CupertinoIcons.chevron_right,
+                    size: 13.5,
+                    color: wc.accent,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final wc = _WaterColors.of(context);
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(24, 0, 24, 20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          DecoratedBox(
-            decoration: ShapeDecoration(
-              color: wc.groove,
-              shape: RoundedSuperellipseBorder(
-                borderRadius: BorderRadius.circular(16),
-                side: wc.dark
-                    ? const BorderSide(color: Color(0x14FFFFFF), width: 0.8)
-                    : BorderSide.none,
+    return RepaintBoundary(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(24, 0, 24, 18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _buildTutorialBanner(wc),
+            const SizedBox(height: 12),
+            DecoratedBox(
+              decoration: ShapeDecoration(
+                color: wc.groove,
+                shape: RoundedSuperellipseBorder(
+                  borderRadius: BorderRadius.circular(16),
+                  side: wc.dark
+                      ? const BorderSide(color: Color(0x14FFFFFF), width: 0.8)
+                      : BorderSide.none,
+                ),
               ),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _controller,
-                    keyboardType: TextInputType.url,
-                    autocorrect: false,
-                    enableSuggestions: false,
-                    enableIMEPersonalizedLearning: false,
-                    scrollPadding: const EdgeInsets.only(bottom: 12),
-                    style: TextStyle(color: wc.ink, fontSize: 15),
-                    onChanged: (_) {
-                      if (_error != null) {
-                        setState(() => _error = null);
-                      }
-                    },
-                    onSubmitted: (_) => _submit(),
-                    decoration: InputDecoration(
-                      filled: false,
-                      border: InputBorder.none,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 16,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _controller,
+                      keyboardType: TextInputType.url,
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      enableIMEPersonalizedLearning: false,
+                      scrollPadding: const EdgeInsets.only(bottom: 12),
+                      style: TextStyle(color: wc.ink, fontSize: 15),
+                      onChanged: (_) {
+                        if (_error != null) {
+                          setState(() => _error = null);
+                        }
+                      },
+                      onSubmitted: (_) => _submit(),
+                      decoration: InputDecoration(
+                        filled: false,
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 15,
+                        ),
+                        hintText: '粘贴水控链接',
+                        hintStyle: TextStyle(color: wc.soft),
                       ),
-                      hintText: '粘贴水控链接',
-                      hintStyle: TextStyle(color: wc.soft),
                     ),
                   ),
-                ),
-                TextButton(
-                  focusNode: _pasteFocus,
-                  onPressed: _paste,
-                  child: Text('粘贴', style: TextStyle(color: wc.accent)),
-                ),
-              ],
-            ),
-          ),
-          if (_error != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Text(
-                _error!,
-                style: TextStyle(color: wc.warning, fontSize: 13),
+                  TextButton(
+                    focusNode: _pasteFocus,
+                    onPressed: _paste,
+                    child: Text('粘贴', style: TextStyle(color: wc.accent)),
+                  ),
+                ],
               ),
             ),
-          const SizedBox(height: 20),
-          _button(context, '保存并打开', _busy ? null : _submit),
-          const SizedBox(height: 10),
-          _button(context, '去易校园获取', () async {
-            if (!await _launchCampus() && mounted) {
-              setState(() => _error = '暂时无法打开易校园');
-            }
-          }, secondary: true),
-          const SizedBox(height: 10),
-          _button(
-            context,
-            '无障碍一键获取',
-            _busy ? null : _startCapture,
-            secondary: true,
-          ),
-          if (widget.editing)
-            TextButton(
-              onPressed: _busy ? null : () => _submit(clear: true),
-              child: Text(
-                '清除已存链接',
-                style: TextStyle(color: wc.sub, fontSize: 13),
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 7),
+                child: Text(
+                  _error!,
+                  style: TextStyle(color: wc.warning, fontSize: 12.5),
+                ),
               ),
-            ),
-        ],
+            const SizedBox(height: 16),
+            _button(context, '保存并打开', _busy ? null : _submit),
+            const SizedBox(height: 10),
+            _button(context, '去易校园获取', () async {
+              if (!await _launchCampus() && mounted) {
+                setState(() => _error = '暂时无法打开易校园');
+              }
+            }, secondary: true),
+            if (widget.editing)
+              TextButton(
+                onPressed: _busy ? null : () => _submit(clear: true),
+                child: Text(
+                  '清除已存链接',
+                  style: TextStyle(color: wc.sub, fontSize: 13),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -393,7 +576,12 @@ class WaterCodeEntrySheet extends StatelessWidget {
           child: WarmMorphBodySlot(
             child: _WaterEntryForm(
               editing: editing,
-              onSaved: () => Navigator.pop(context, _EntryResult.saved),
+              onSaved: ({bool convertedFromAuthorize = false}) => Navigator.pop(
+                context,
+                convertedFromAuthorize
+                    ? _EntryResult.savedConverted
+                    : _EntryResult.saved,
+              ),
               onCleared: () => Navigator.pop(context, _EntryResult.cleared),
             ),
           ),

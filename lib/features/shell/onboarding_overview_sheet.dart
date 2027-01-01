@@ -152,7 +152,7 @@ class _OnboardingOverviewCard extends StatelessWidget {
         bg: dark ? const Color(0x285B9BFF) : const Color(0xFFE7F0FD),
         fg: dark ? const Color(0xFF7DB2FF) : const Color(0xFF2563EB),
         title: '可选无障碍辅助',
-        body: '支持自动跳过开屏广告与快捷取链；完全在手机本地运行，不上传隐私，可随时在「设置」中按需开启或关闭。',
+        body: '支持自动跳过应用开屏广告；完全在手机本地运行，不上传隐私，可随时在「设置」中按需开启或关闭。',
       ),
     ];
 

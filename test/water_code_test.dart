@@ -13,6 +13,7 @@ import 'package:renai_campus/core/ui/warm_morph_card_dialog.dart';
 import 'package:renai_campus/features/water/water_code.dart';
 import 'package:renai_campus/features/water/water_code_cache.dart';
 import 'package:renai_campus/features/water/water_code_page.dart';
+import 'package:renai_campus/features/water/water_link_tutorial_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const _url = 'https://ykt.tjrac.edu.cn/uwc_webapp/index.html?token=demo#/menu';
@@ -159,6 +160,7 @@ void main() {
 
   setUp(() {
     WaterCodeSessionCache.instance.resetForTest();
+    WaterAuthorizeClipboardTracker.resetForTest();
     SharedPreferences.setMockInitialValues({});
     calls.clear();
     views.clear();
@@ -1479,4 +1481,225 @@ void main() {
       expect(t.takeException(), isNull);
     },
   );
+
+  test(
+    'offline authorize URL converts Http/http/https to exact getCodeV2 and rejects bad unionid',
+    () async {
+      const fakeUnionId = '1234567890123456789';
+      const expectedGetCodeV2 =
+          'https://open.xiaofubao.com/routeauth/auth/route/ua/authorize/getCodeV2'
+          '?ymAppId=2402536380937764865'
+          '&callbackUrl=https%3A%2F%2Fykt.tjrac.edu.cn%2Fuias%2Fauthentication%2Findex%2Feschool%2Fcallback%3FappEnvIp%3Dhttp%253A%252F%252Fykt.tjrac.edu.cn%252Fuwc_webapp%252F%2523%252Fhome%26appId%3D615c5336e3784f70826cf65f8e1d5fde'
+          '&authType=2'
+          '&authAppid=16314038'
+          '&unionid=$fakeUnionId';
+
+      for (final raw in [
+        '  Http://ykt.tjrac.edu.cn/uias/eschool/authorize/url?unionid=$fakeUnionId  ',
+        'http://ykt.tjrac.edu.cn/uias/eschool/authorize/url/?foo=1&unionid=$fakeUnionId',
+        'https://YKT.TJRAC.EDU.CN/uias/eschool/authorize/url?unionid=$fakeUnionId',
+      ]) {
+        final resolved = resolveWaterEntryUrl(raw);
+        expect(resolved.kind, WaterEntryUrlKind.convertedFromAuthorize);
+        expect(resolved.resolvedUrl, expectedGetCodeV2);
+        expect(isWaterUrl(raw), isTrue);
+
+        calls.clear();
+        saved = null;
+        expect(await WaterCodeBridge.saveUrl(raw), isTrue);
+        expect(saved, expectedGetCodeV2);
+      }
+
+      // Direct getCodeV2 remains backward-compatible with exact encoding preserved.
+      calls.clear();
+      saved = null;
+      final direct = resolveWaterEntryUrl(expectedGetCodeV2);
+      expect(direct.kind, WaterEntryUrlKind.directGetCodeV2);
+      expect(direct.resolvedUrl, expectedGetCodeV2);
+      expect(await WaterCodeBridge.saveUrl(expectedGetCodeV2), isTrue);
+      expect(saved, expectedGetCodeV2);
+
+      // uwc_webapp short link is recognized separately.
+      const uwcShort = 'http://ykt.tjrac.edu.cn/uwc_webapp/#/home?token=demo';
+      expect(resolveWaterEntryUrl(uwcShort).kind, WaterEntryUrlKind.uwcShortLink);
+
+      // Missing or invalid unionid must be rejected without leaking unionid plaintext.
+      for (final bad in [
+        'Http://ykt.tjrac.edu.cn/uias/eschool/authorize/url',
+        'http://ykt.tjrac.edu.cn/uias/eschool/authorize/url?foo=bar',
+        'https://ykt.tjrac.edu.cn/uias/eschool/authorize/url?unionid=',
+        'Http://ykt.tjrac.edu.cn/uias/eschool/authorize/url?unionid=12345',
+        'http://ykt.tjrac.edu.cn/uias/eschool/authorize/url?unionid=abc123456',
+        'https://ykt.tjrac.edu.cn/uias/eschool/authorize/url?unionid=123456789012345678901234567890123',
+      ]) {
+        calls.clear();
+        final resolved = resolveWaterEntryUrl(bad);
+        expect(resolved.kind, WaterEntryUrlKind.invalidAuthorizeUnionId);
+        expect(resolved.isValid, isFalse);
+        expect(resolved.errorMessage, isNotNull);
+        expect(resolved.errorMessage!, isNot(contains('abc123456')));
+        expect(resolved.errorMessage!, isNot(contains('1234567890')));
+        expect(await WaterCodeBridge.saveUrl(bad), isFalse);
+        expect(calls, isEmpty);
+      }
+
+      // Clipboard fingerprint must never contain plaintext unionid.
+      final fp = waterAuthorizeClipboardFingerprint(
+        'Http://ykt.tjrac.edu.cn/uias/eschool/authorize/url?unionid=$fakeUnionId',
+      );
+      expect(fp, isNot(contains(fakeUnionId)));
+    },
+  );
+
+  testWidgets(
+    'slim setup card opens illustrated tutorial screen, removes accessibility water capture, validates bad authorize URL, and handles return-to-paste + foreground resume',
+    (t) async {
+      const fakeUnionId = '1234567890123456789';
+      const rawAuthorize =
+          'Http://ykt.tjrac.edu.cn/uias/eschool/authorize/url?unionid=$fakeUnionId';
+      const expectedGetCodeV2 = '$waterLongTermGetCodeV2Prefix$fakeUnionId';
+
+      String clipboardText = ' $_url ';
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.getData') return {'text': clipboardText};
+        if (call.method == 'Clipboard.setData') copied = call.arguments['text'];
+        return null;
+      });
+
+      await home(t);
+      await t.pumpAndSettle();
+
+      // Slim setup card shows compact tutorial row and zero accessibility water capture entries.
+      expect(find.text('15 秒断网获取长效链接'), findsOneWidget);
+      expect(find.text('免抓包 · 绑定一次自动续期'), findsOneWidget);
+      expect(find.text('图文教程'), findsOneWidget);
+      expect(find.textContaining('无障碍一键获取'), findsNothing);
+
+      // Invalid authorize link shows friendly unionid error without saving.
+      await t.enterText(
+        find.byType(TextField),
+        'Http://ykt.tjrac.edu.cn/uias/eschool/authorize/url?unionid=notdigits',
+      );
+      await t.tap(find.text('保存并打开'));
+      await t.pump();
+      expect(
+        find.text('该易校园授权链接中的 unionid 无效（需为 6-32 位纯数字），请重新复制完整链接'),
+        findsOneWidget,
+      );
+      expect(saved, isNull);
+
+      // Tap tutorial entry -> slides in horizontally via global WarmSlidePageTransitionsBuilder.
+      await t.tap(find.byKey(const ValueKey('water-tutorial-entry')));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 80));
+      expect(find.byType(WaterLinkTutorialScreen), findsOneWidget);
+      final midTransitionLeft = t
+          .getTopLeft(find.byType(WaterLinkTutorialScreen))
+          .dx;
+      expect(midTransitionLeft, greaterThan(0));
+      await t.pumpAndSettle();
+      expect(
+        t.getTopLeft(find.byType(WaterLinkTutorialScreen)).dx,
+        closeTo(0, 0.5),
+      );
+      expect(find.text('长效水码获取教程'), findsOneWidget);
+      expect(find.text('停在统一水控入口'), findsOneWidget);
+      expect(find.text('开启飞行模式并点击'), findsOneWidget);
+      expect(find.text('报错页复制链接'), findsOneWidget);
+      await t.scrollUntilVisible(
+        find.textContaining('VPN'),
+        200,
+        scrollable: find.byType(Scrollable).last,
+      );
+      expect(find.text('返回仁爱校园粘贴保存'), findsOneWidget);
+      expect(find.textContaining('VPN'), findsOneWidget);
+      expect(find.textContaining(fakeUnionId), findsNothing);
+
+      // Bottom "去易校园操作" and "我已复制，返回粘贴" must both have balanced widths.
+      final openCampusWidth = t
+          .getSize(find.byKey(const ValueKey('water-tutorial-open-campus')))
+          .width;
+      final returnPasteWidth = t
+          .getSize(find.byKey(const ValueKey('water-tutorial-return-paste')))
+          .width;
+      expect(openCampusWidth, greaterThan(120));
+      expect(returnPasteWidth, greaterThan(150));
+
+      // Bottom "去易校园操作" launches 易校园 via external_app_launcher.
+      await t.tap(find.byKey(const ValueKey('water-tutorial-open-campus')));
+      await t.pump();
+      expect(calls.last.method, 'launchPackage');
+      expect(calls.last.arguments, {'packageName': yixiaoyuanPackageName});
+
+      // Bottom "我已复制，返回粘贴" pops back and triggers authorize link confirmation.
+      clipboardText = rawAuthorize;
+      await t.tap(find.byKey(const ValueKey('water-tutorial-return-paste')));
+      await t.pumpAndSettle();
+
+      expect(
+        find.text('检测到易校园断网水控链接，是否转为长效入口并保存？'),
+        findsOneWidget,
+      );
+      expect(find.textContaining(fakeUnionId), findsNothing);
+
+      // Confirm conversion & save -> stores exact getCodeV2, shows toast, and starts session.
+      await t.tap(find.text('转为长效并保存'));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 450));
+      expect(saved, expectedGetCodeV2);
+      expect(find.text('已转为长效水控入口并加密保存'), findsOneWidget);
+      expect(calls.last.method, 'startSession');
+
+      // Native session lands in ready state; overflow menu has no accessibility capture entry.
+      await send(t, {'status': 'ready'});
+      await t.pumpAndSettle();
+      expect(find.text('用水码已就绪'), findsOneWidget);
+      await t.tap(find.byKey(const ValueKey('water-more-button')));
+      await t.pump();
+      expect(find.textContaining('无障碍'), findsNothing);
+      await t.tapAt(const Offset(10, 100));
+      await t.pump();
+
+      // Resuming again with the same clipboard link must not re-prompt.
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await t.pump(const Duration(milliseconds: 220));
+      await t.pumpAndSettle();
+      expect(
+        find.text('检测到易校园断网水控链接，是否转为长效入口并保存？'),
+        findsNothing,
+      );
+
+      // Resuming with a NEW authorize link in code mode prompts cleanly.
+      const fakeUnionId2 = '9876543210987654321';
+      clipboardText =
+          'https://ykt.tjrac.edu.cn/uias/eschool/authorize/url/?unionid=$fakeUnionId2';
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await t.pump(const Duration(milliseconds: 220));
+      await t.pumpAndSettle();
+      expect(
+        find.text('检测到易校园断网水控链接，是否转为长效入口并保存？'),
+        findsOneWidget,
+      );
+      expect(find.textContaining(fakeUnionId2), findsNothing);
+      await t.tap(find.text('暂不'));
+      await t.pumpAndSettle();
+
+      await t.pump(const Duration(seconds: 3));
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets('WaterLinkTutorialScreen renders cleanly in dark mode', (t) async {
+    await t.pumpWidget(
+      MaterialApp(
+        theme: ThemeData.dark(useMaterial3: true),
+        home: const WaterLinkTutorialScreen(),
+      ),
+    );
+    await t.pumpAndSettle();
+    expect(find.text('长效水码获取教程'), findsOneWidget);
+    expect(find.text('去易校园操作'), findsOneWidget);
+    expect(find.text('我已复制，返回粘贴'), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
 }

@@ -2,29 +2,40 @@ package io.github.yoim1ya2.renaicampus.water
 
 import android.content.Context
 import android.content.SharedPreferences
-import android.net.Uri
-import android.util.Base64
 import com.aggapp.core.storage.SafeEncryptedPrefs
+import java.io.ByteArrayOutputStream
+import java.util.Base64
 import java.util.Locale
-import org.json.JSONObject
 
-internal class WaterCodePrefs(context: Context) {
-    private val prefs: SharedPreferences = openEncryptedWithMigration(context.applicationContext)
+internal class WaterCodePrefs internal constructor(
+    private val prefs: SharedPreferences,
+) {
+    constructor(context: Context) : this(openEncryptedWithMigration(context.applicationContext))
 
     fun getUrl(): String? = validatedUrl(prefs.getString(KEY_SAVED_URL, null))
 
     fun saveUrl(raw: String): Boolean {
-        val url = validatedUrl(raw) ?: return false
-        return prefs.edit()
-            .putString(KEY_SAVED_URL, url)
-            .remove(KEY_CACHED_UWC_ENTRY_URL)
-            .remove(KEY_LEGACY_CACHED_ENTRY_URL)
-            .remove(KEY_CACHED_ENTRY_EXP_MS)
-            .remove(KEY_CACHED_ENTRY_EXP_PARSED)
-            .remove(KEY_LAST_EXCHANGE_AT_MS)
-            .remove(KEY_WAF_BLOCKED_UNTIL_MS)
-            .commit()
+        return when (val resolved = resolveEntryUrl(raw)) {
+            is EntryUrlResolution.Primary -> savePrimaryUrl(resolved.url)
+            is EntryUrlResolution.UwcShortLink -> {
+                // 落地短链仅写入独立缓存，绝不覆盖加密主入口。
+                saveCachedUwcEntryUrl(resolved.url)
+            }
+            EntryUrlResolution.InvalidAuthorizeUnionId,
+            EntryUrlResolution.InvalidUrl,
+            -> false
+        }
     }
+
+    private fun savePrimaryUrl(url: String): Boolean = prefs.edit()
+        .putString(KEY_SAVED_URL, url)
+        .remove(KEY_CACHED_UWC_ENTRY_URL)
+        .remove(KEY_LEGACY_CACHED_ENTRY_URL)
+        .remove(KEY_CACHED_ENTRY_EXP_MS)
+        .remove(KEY_CACHED_ENTRY_EXP_PARSED)
+        .remove(KEY_LAST_EXCHANGE_AT_MS)
+        .remove(KEY_WAF_BLOCKED_UNTIL_MS)
+        .commit()
 
     fun clearUrl(): Boolean = prefs.edit()
         .remove(KEY_SAVED_URL)
@@ -215,6 +226,16 @@ internal class WaterCodePrefs(context: Context) {
         const val EXCHANGE_COOLDOWN_MS = 90 * 1000L
         const val WAF_CIRCUIT_BREAKER_MS = 10 * 60 * 1000L
 
+        const val LONG_TERM_GET_CODE_V2_PREFIX =
+            "https://open.xiaofubao.com/routeauth/auth/route/ua/authorize/getCodeV2" +
+                "?ymAppId=2402536380937764865" +
+                "&callbackUrl=https%3A%2F%2Fykt.tjrac.edu.cn%2Fuias%2Fauthentication%2Findex%2Feschool%2Fcallback%3FappEnvIp%3Dhttp%253A%252F%252Fykt.tjrac.edu.cn%252Fuwc_webapp%252F%2523%252Fhome%26appId%3D615c5336e3784f70826cf65f8e1d5fde" +
+                "&authType=2" +
+                "&authAppid=16314038" +
+                "&unionid="
+
+        private val UNION_ID_REGEX = Regex("^[0-9]{6,32}$")
+        private val JWT_EXP_REGEX = Regex("""(?:^|[{,\s])"exp"\s*:\s*"?(\d+(?:\.\d+)?)"?(?=\s*[,}\s]|$)""")
         private val PRIMARY_HASH_ROUTES = setOf("", "/home", "home", "/index", "index", "/main", "main")
 
         fun isAllowedWaterHost(host: String?): Boolean {
@@ -228,36 +249,142 @@ internal class WaterCodePrefs(context: Context) {
                 clean.endsWith(".17wanxiao.com")
         }
 
+        internal data class ParsedHttpUrl(
+            val normalizedUrl: String,
+            val scheme: String,
+            val host: String,
+            val encodedPath: String,
+            val encodedQuery: String,
+            val encodedFragment: String,
+        )
+
+        internal sealed interface EntryUrlResolution {
+            data class Primary(val url: String, val convertedFromAuthorize: Boolean = false) : EntryUrlResolution
+            data class UwcShortLink(val url: String) : EntryUrlResolution
+            data object InvalidAuthorizeUnionId : EntryUrlResolution
+            data object InvalidUrl : EntryUrlResolution
+        }
+
+        internal fun parseHttpUrl(raw: String?): ParsedHttpUrl? {
+            val trimmed = raw?.trim() ?: return null
+            if (trimmed.isEmpty()) return null
+            if (trimmed.any { it.isWhitespace() || it.isISOControl() || it == '\\' }) return null
+            val schemeEnd = trimmed.indexOf("://")
+            if (schemeEnd <= 0) return null
+            val scheme = trimmed.substring(0, schemeEnd).lowercase(Locale.ROOT)
+            if (scheme != "http" && scheme != "https") return null
+            val normalizedUrl = scheme + trimmed.substring(schemeEnd)
+            val afterScheme = normalizedUrl.substring(scheme.length + 3)
+
+            var authorityEnd = afterScheme.length
+            for (i in afterScheme.indices) {
+                val c = afterScheme[i]
+                if (c == '/' || c == '?' || c == '#') {
+                    authorityEnd = i
+                    break
+                }
+            }
+            val authority = afterScheme.substring(0, authorityEnd)
+            if (authority.isEmpty()) return null
+            val hostPort = authority.substringAfterLast('@')
+            if (hostPort.isEmpty()) return null
+
+            val host: String
+            if (hostPort.startsWith("[")) {
+                val closing = hostPort.indexOf(']')
+                if (closing <= 1) return null
+                host = hostPort.substring(1, closing)
+                val remainder = hostPort.substring(closing + 1)
+                if (remainder.isNotEmpty() && (!remainder.startsWith(":") || remainder.drop(1).any { it !in '0'..'9' })) {
+                    return null
+                }
+            } else {
+                val colon = hostPort.indexOf(':')
+                if (colon >= 0) {
+                    host = hostPort.substring(0, colon)
+                    val port = hostPort.substring(colon + 1)
+                    if (port.any { it !in '0'..'9' }) return null
+                } else {
+                    host = hostPort
+                }
+            }
+            if (host.isBlank()) return null
+
+            val rest = afterScheme.substring(authorityEnd)
+            val hashIdx = rest.indexOf('#')
+            val beforeHash = if (hashIdx >= 0) rest.substring(0, hashIdx) else rest
+            val encodedFragment = if (hashIdx >= 0) rest.substring(hashIdx + 1) else ""
+            val queryIdx = beforeHash.indexOf('?')
+            val encodedPath = if (queryIdx >= 0) beforeHash.substring(0, queryIdx) else beforeHash
+            val encodedQuery = if (queryIdx >= 0) beforeHash.substring(queryIdx + 1) else ""
+
+            return ParsedHttpUrl(
+                normalizedUrl = normalizedUrl,
+                scheme = scheme,
+                host = host,
+                encodedPath = encodedPath,
+                encodedQuery = encodedQuery,
+                encodedFragment = encodedFragment,
+            )
+        }
+
+        internal fun resolveEntryUrl(raw: String?): EntryUrlResolution {
+            val parsed = parseHttpUrl(raw) ?: return EntryUrlResolution.InvalidUrl
+            if (!isAllowedWaterHost(parsed.host)) return EntryUrlResolution.InvalidUrl
+            if (isAuthorizeEntryUrl(parsed)) {
+                val unionId = extractQueryParam(parsed.encodedQuery, "unionid")
+                if (unionId == null || !UNION_ID_REGEX.matches(unionId)) {
+                    return EntryUrlResolution.InvalidAuthorizeUnionId
+                }
+                return EntryUrlResolution.Primary(
+                    url = LONG_TERM_GET_CODE_V2_PREFIX + unionId,
+                    convertedFromAuthorize = true,
+                )
+            }
+            val host = parsed.host.lowercase(Locale.ROOT)
+            val path = parsed.encodedPath.lowercase(Locale.ROOT)
+            if (host == "ykt.tjrac.edu.cn" && (path == "/uwc_webapp" || path.startsWith("/uwc_webapp/"))) {
+                return EntryUrlResolution.UwcShortLink(parsed.normalizedUrl)
+            }
+            return EntryUrlResolution.Primary(parsed.normalizedUrl)
+        }
+
+        private fun isAuthorizeEntryUrl(parsed: ParsedHttpUrl): Boolean {
+            if (!parsed.host.equals("ykt.tjrac.edu.cn", ignoreCase = true)) return false
+            val path = parsed.encodedPath.lowercase(Locale.ROOT)
+            return path == "/uias/eschool/authorize/url" || path == "/uias/eschool/authorize/url/"
+        }
+
+        fun isAuthorizeEntryUrl(raw: String?): Boolean {
+            val parsed = parseHttpUrl(raw) ?: return false
+            return isAuthorizeEntryUrl(parsed)
+        }
+
         fun validatedUrl(raw: String?): String? {
-            val url = raw?.trim() ?: return null
-            if (url.any { it.isWhitespace() || it.isISOControl() || it == '\\' }) return null
-            val uri = Uri.parse(url).normalizeScheme()
-            if (uri.scheme !in setOf("http", "https") || !isAllowedWaterHost(uri.host)) return null
-            return uri.toString()
+            val parsed = parseHttpUrl(raw) ?: return null
+            if (!isAllowedWaterHost(parsed.host)) return null
+            return parsed.normalizedUrl
         }
 
         fun isAuthExchangeUrl(raw: String?): Boolean {
-            val url = validatedUrl(raw) ?: return false
-            val host = Uri.parse(url).host?.lowercase(Locale.ROOT) ?: return false
-            return host == "open.xiaofubao.com"
+            val parsed = parseHttpUrl(raw) ?: return false
+            return parsed.host.equals("open.xiaofubao.com", ignoreCase = true)
         }
 
         fun isStrictAuthExchangeEntryUrl(raw: String?): Boolean {
-            val url = validatedUrl(raw) ?: return false
-            if (!isAuthExchangeUrl(url)) return false
-            val path = Uri.parse(url).path.orEmpty().lowercase(Locale.ROOT)
-            return path.contains("/getcodev2")
+            val parsed = parseHttpUrl(raw) ?: return false
+            if (!parsed.host.equals("open.xiaofubao.com", ignoreCase = true)) return false
+            return parsed.encodedPath.lowercase(Locale.ROOT).contains("/getcodev2")
         }
 
         fun isTjracWaterHost(raw: String?): Boolean {
-            val url = validatedUrl(raw) ?: return false
-            val host = Uri.parse(url).host?.lowercase(Locale.ROOT) ?: return false
-            return host == "ykt.tjrac.edu.cn"
+            val parsed = parseHttpUrl(raw) ?: return false
+            return parsed.host.equals("ykt.tjrac.edu.cn", ignoreCase = true)
         }
 
         fun isUwcWebAppPath(raw: String?): Boolean {
-            val url = validatedUrl(raw) ?: return false
-            val path = Uri.parse(url).path.orEmpty().lowercase(Locale.ROOT)
+            val parsed = parseHttpUrl(raw) ?: return false
+            val path = parsed.encodedPath.lowercase(Locale.ROOT)
             return path == "/uwc_webapp" || path.startsWith("/uwc_webapp/")
         }
 
@@ -267,52 +394,74 @@ internal class WaterCodePrefs(context: Context) {
         }
 
         fun isPrimaryWaterEntryUrl(raw: String?): Boolean {
-            val url = validatedUrl(raw) ?: return false
-            if (isAuthExchangeUrl(url)) return false
-            val uri = Uri.parse(url)
-            val path = uri.path.orEmpty().lowercase(Locale.ROOT).trimEnd('/')
+            val parsed = parseHttpUrl(raw) ?: return false
+            if (parsed.host.equals("open.xiaofubao.com", ignoreCase = true)) return false
+            val path = parsed.encodedPath.lowercase(Locale.ROOT).trimEnd('/')
             val isPrimaryPath = path == "/uwc_webapp" ||
                 path.endsWith("/uwc_webapp") ||
                 path == "/uwc_webapp/index.html" ||
                 path.endsWith("/uwc_webapp/index.html")
             if (!isPrimaryPath) return false
-            val fragRoute = uri.encodedFragment.orEmpty()
+            val fragRoute = parsed.encodedFragment
                 .substringBefore('?')
                 .trim()
                 .lowercase(Locale.ROOT)
                 .trimEnd('/')
             if (fragRoute !in PRIMARY_HASH_ROUTES) return false
-            return extractToken(uri) != null
+            return extractToken(parsed) != null
         }
 
         fun extractToken(raw: String?): String? {
-            val url = validatedUrl(raw) ?: return null
-            return extractToken(Uri.parse(url))
+            val parsed = parseHttpUrl(raw) ?: return null
+            return extractToken(parsed)
         }
 
-        private fun extractToken(uri: Uri): String? {
-            val fromQuery = uri.getQueryParameter("token")?.trim()
+        private fun extractToken(parsed: ParsedHttpUrl): String? {
+            val fromQuery = extractQueryParam(parsed.encodedQuery, "token")?.trim()
             if (!fromQuery.isNullOrEmpty()) return fromQuery
-            val queryNames = runCatching { uri.queryParameterNames }.getOrNull().orEmpty()
-            for (name in queryNames) {
-                if (name.equals("token", ignoreCase = true)) {
-                    val value = uri.getQueryParameter(name)?.trim()
-                    if (!value.isNullOrEmpty()) return value
-                }
-            }
-            val frag = uri.encodedFragment.orEmpty()
-            val queryPart = frag.substringAfter('?', "")
+            val queryPart = parsed.encodedFragment.substringAfter('?', "")
             if (queryPart.isEmpty()) return null
-            for (pair in queryPart.split('&')) {
+            val fromFragment = extractQueryParam(queryPart, "token")?.trim()
+            return fromFragment?.takeIf { it.isNotEmpty() }
+        }
+
+        private fun extractQueryParam(encodedQuery: String, name: String): String? {
+            if (encodedQuery.isEmpty()) return null
+            var caseInsensitiveMatch: String? = null
+            for (pair in encodedQuery.split('&')) {
+                if (pair.isEmpty()) continue
                 val eq = pair.indexOf('=')
                 if (eq <= 0) continue
-                val key = Uri.decode(pair.substring(0, eq)).trim()
-                if (key.equals("token", ignoreCase = true)) {
-                    val value = Uri.decode(pair.substring(eq + 1)).trim()
-                    if (value.isNotEmpty()) return value
+                val key = decodePercent(pair.substring(0, eq)).trim()
+                val value = decodePercent(pair.substring(eq + 1))
+                if (key == name) return value
+                if (caseInsensitiveMatch == null && key.equals(name, ignoreCase = true)) {
+                    caseInsensitiveMatch = value
                 }
             }
-            return null
+            return caseInsensitiveMatch
+        }
+
+        private fun decodePercent(input: String): String {
+            if ('%' !in input) return input
+            val out = ByteArrayOutputStream(input.length)
+            var i = 0
+            while (i < input.length) {
+                val c = input[i]
+                if (c == '%' && i + 2 < input.length) {
+                    val hi = Character.digit(input[i + 1], 16)
+                    val lo = Character.digit(input[i + 2], 16)
+                    if (hi >= 0 && lo >= 0) {
+                        out.write((hi shl 4) or lo)
+                        i += 3
+                        continue
+                    }
+                }
+                val bytes = c.toString().toByteArray(Charsets.UTF_8)
+                out.write(bytes)
+                i++
+            }
+            return String(out.toByteArray(), Charsets.UTF_8)
         }
 
         fun parseJwtExpMs(token: String): Long? {
@@ -326,10 +475,10 @@ internal class WaterCodePrefs(context: Context) {
                     3 -> "$b64="
                     else -> return@runCatching null
                 }
-                val bytes = Base64.decode(padded, Base64.DEFAULT)
-                val json = JSONObject(String(bytes, Charsets.UTF_8))
-                if (!json.has("exp") || json.isNull("exp")) return@runCatching null
-                val raw = json.opt("exp")?.toString()?.toDoubleOrNull()?.toLong() ?: return@runCatching null
+                val bytes = Base64.getDecoder().decode(padded)
+                val payload = String(bytes, Charsets.UTF_8)
+                val match = JWT_EXP_REGEX.find(payload) ?: return@runCatching null
+                val raw = match.groupValues[1].toDoubleOrNull()?.toLong() ?: return@runCatching null
                 if (raw <= 0L) return@runCatching null
                 if (raw < 10_000_000_000L) raw * 1000L else raw
             }.getOrNull()

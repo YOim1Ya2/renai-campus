@@ -1,59 +1,44 @@
 import 'package:flutter/foundation.dart'
-    show TargetPlatform, defaultTargetPlatform, kIsWeb;
+    show TargetPlatform, defaultTargetPlatform, kIsWeb, visibleForTesting;
 import 'package:flutter/services.dart';
 
-import '../../core/platform/assist_bridge.dart';
 import 'water_code_cache.dart';
 
-String? waterLinkCaptureMessage(WaterLinkCaptureResult result) {
-  switch (result.status) {
-    case 'saved_uwc_cache':
-      return '已缓存水控一级入口，可直接获取用水码';
-    case 'saved_primary_entry':
-      return '已更新水控主入口链接';
-    case 'token_expired':
-      return '剪贴板中的水控链接已过期，未覆盖现有链接';
-    case 'secondary_page_rejected':
-      return '检测到二级用水码页，请在水控一级页复制链接';
-    case 'missing_token':
-      return '链接缺少凭证参数，未写入';
-    case 'invalid_primary_entry':
-      return '入口链接不完整，未覆盖现有链接';
-    case 'clipboard_empty':
-    case 'not_water_link':
-    case 'invalid_url':
-      return '未在剪贴板检测到有效水控链接';
-    case 'save_failed':
-      return '保存失败，请重试';
-    case 'capture_failed':
-      return switch (result.reason) {
-        'timeout_at_launch' => '取链超时（启动易校园）',
-        'timeout_at_splash' => '取链超时（等待开屏）',
-        'timeout_at_water_entry' => '取链超时（未找到统一水控）',
-        'timeout_at_water_home' => '取链超时（等待水控页）',
-        'timeout_at_more_menu' => '取链超时（未找到更多菜单）',
-        'timeout_at_copy_link' => '取链超时（未找到复制链接）',
-        'user_left_app' => '已离开易校园，取链已取消',
-        'keyguard' => '屏幕已锁定，取链已取消',
-        'service_disconnected' => '无障碍服务已断开',
-        'sensitive_page' => '检测到登录或验证页，请先手动完成',
-        'launch_failed' => '暂时无法打开易校园',
-        _ => '一键取链未完成，请重试',
-      };
-    case 'no_pending_task':
-      return null;
-    default:
-      return '未获取到有效水控链接';
-  }
+const String waterLongTermGetCodeV2Prefix =
+    'https://open.xiaofubao.com/routeauth/auth/route/ua/authorize/getCodeV2'
+    '?ymAppId=2402536380937764865'
+    '&callbackUrl=https%3A%2F%2Fykt.tjrac.edu.cn%2Fuias%2Fauthentication%2Findex%2Feschool%2Fcallback%3FappEnvIp%3Dhttp%253A%252F%252Fykt.tjrac.edu.cn%252Fuwc_webapp%252F%2523%252Fhome%26appId%3D615c5336e3784f70826cf65f8e1d5fde'
+    '&authType=2'
+    '&authAppid=16314038'
+    '&unionid=';
+
+final RegExp _waterSchemePrefix = RegExp(r'^https?://', caseSensitive: false);
+final RegExp _waterUnionIdPattern = RegExp(r'^[0-9]{6,32}$');
+
+enum WaterEntryUrlKind {
+  convertedFromAuthorize,
+  directGetCodeV2,
+  uwcShortLink,
+  otherValid,
+  invalidAuthorizeUnionId,
+  invalidUrl,
 }
 
-String waterLinkStartErrorMessage(String status) => switch (status) {
-  'app_not_installed' => '未检测到易校园',
-  'target_unverified' => '暂时无法确认易校园应用',
-  'service_disconnected' => '无障碍服务未连接，请在设置中重新开启',
-  'accessibility_required' => '请先开启无障碍服务',
-  _ => '暂时无法启动一键取链',
-};
+class WaterEntryUrlResolution {
+  const WaterEntryUrlResolution({
+    required this.kind,
+    this.resolvedUrl,
+    this.errorMessage,
+  });
+
+  final WaterEntryUrlKind kind;
+  final String? resolvedUrl;
+  final String? errorMessage;
+
+  bool get isValid => resolvedUrl != null;
+  bool get isConvertedFromAuthorize =>
+      kind == WaterEntryUrlKind.convertedFromAuthorize;
+}
 
 bool isAllowedWaterHost(String host) {
   final clean = host.trim().toLowerCase().replaceAll(RegExp(r'\.+$'), '');
@@ -66,14 +51,139 @@ bool isAllowedWaterHost(String host) {
       clean.endsWith('.17wanxiao.com');
 }
 
-bool isWaterUrl(String? raw) {
+String? normalizeWaterUrl(String? raw) {
   final text = raw?.trim() ?? '';
-  if (RegExp(r'[\s\\\x00-\x1f\x7f]').hasMatch(text)) return false;
-  final uri = Uri.tryParse(text);
-  return uri != null &&
-      (uri.isScheme('https') || uri.isScheme('http')) &&
-      uri.hasAuthority &&
-      isAllowedWaterHost(uri.host);
+  if (text.isEmpty || RegExp(r'[\s\\\x00-\x1f\x7f]').hasMatch(text)) {
+    return null;
+  }
+  final schemeMatch = _waterSchemePrefix.firstMatch(text);
+  if (schemeMatch == null) return null;
+  final normalized =
+      schemeMatch.group(0)!.toLowerCase() + text.substring(schemeMatch.end);
+  final uri = Uri.tryParse(normalized);
+  if (uri == null ||
+      !(uri.isScheme('https') || uri.isScheme('http')) ||
+      !uri.hasAuthority ||
+      !isAllowedWaterHost(uri.host)) {
+    return null;
+  }
+  return normalized;
+}
+
+String? _extractWaterQueryParam(String rawQuery, String name) {
+  if (rawQuery.isEmpty) return null;
+  String? caseInsensitive;
+  for (final pair in rawQuery.split('&')) {
+    if (pair.isEmpty) continue;
+    final eq = pair.indexOf('=');
+    if (eq <= 0) continue;
+    final rawKey = pair.substring(0, eq);
+    final rawValue = pair.substring(eq + 1);
+    String key;
+    String value;
+    try {
+      key = Uri.decodeComponent(rawKey).trim();
+      value = Uri.decodeComponent(rawValue);
+    } on ArgumentError {
+      key = rawKey.trim();
+      value = rawValue;
+    }
+    if (key == name) return value;
+    if (caseInsensitive == null && key.toLowerCase() == name.toLowerCase()) {
+      caseInsensitive = value;
+    }
+  }
+  return caseInsensitive;
+}
+
+bool _isAuthorizeWaterUri(Uri uri) {
+  if (uri.host.toLowerCase() != 'ykt.tjrac.edu.cn') return false;
+  final path = uri.path.toLowerCase();
+  return path == '/uias/eschool/authorize/url' ||
+      path == '/uias/eschool/authorize/url/';
+}
+
+WaterEntryUrlResolution resolveWaterEntryUrl(String? raw) {
+  final normalized = normalizeWaterUrl(raw);
+  if (normalized == null) {
+    return const WaterEntryUrlResolution(
+      kind: WaterEntryUrlKind.invalidUrl,
+      errorMessage: '请输入有效的官方 HTTP 或 HTTPS 水控链接',
+    );
+  }
+  final uri = Uri.parse(normalized);
+  if (_isAuthorizeWaterUri(uri)) {
+    final unionId = _extractWaterQueryParam(uri.query, 'unionid');
+    if (unionId == null || unionId.isEmpty) {
+      return const WaterEntryUrlResolution(
+        kind: WaterEntryUrlKind.invalidAuthorizeUnionId,
+        errorMessage: '该易校园授权链接缺少 unionid 参数，请断网后重新复制完整链接',
+      );
+    }
+    if (!_waterUnionIdPattern.hasMatch(unionId)) {
+      return const WaterEntryUrlResolution(
+        kind: WaterEntryUrlKind.invalidAuthorizeUnionId,
+        errorMessage: '该易校园授权链接中的 unionid 无效（需为 6-32 位纯数字），请重新复制完整链接',
+      );
+    }
+    return WaterEntryUrlResolution(
+      kind: WaterEntryUrlKind.convertedFromAuthorize,
+      resolvedUrl: '$waterLongTermGetCodeV2Prefix$unionId',
+    );
+  }
+
+  final host = uri.host.toLowerCase();
+  final path = uri.path.toLowerCase();
+  if (host == 'open.xiaofubao.com' && path.contains('/getcodev2')) {
+    return WaterEntryUrlResolution(
+      kind: WaterEntryUrlKind.directGetCodeV2,
+      resolvedUrl: normalized,
+    );
+  }
+  if (host == 'ykt.tjrac.edu.cn' &&
+      (path == '/uwc_webapp' || path.startsWith('/uwc_webapp/'))) {
+    return WaterEntryUrlResolution(
+      kind: WaterEntryUrlKind.uwcShortLink,
+      resolvedUrl: normalized,
+    );
+  }
+  return WaterEntryUrlResolution(
+    kind: WaterEntryUrlKind.otherValid,
+    resolvedUrl: normalized,
+  );
+}
+
+bool isWaterUrl(String? raw) => resolveWaterEntryUrl(raw).isValid;
+
+/// Non-reversible in-memory fingerprint for deduplicating clipboard authorize
+/// link prompts without retaining raw unionid text.
+String waterAuthorizeClipboardFingerprint(String raw) {
+  final normalized = normalizeWaterUrl(raw) ?? raw.trim();
+  var h1 = 0x811c9dc5;
+  var h2 = 0x9e3779b9;
+  for (final unit in normalized.codeUnits) {
+    h1 = ((h1 ^ unit) * 0x01000193) & 0xffffffff;
+    h2 = ((h2 ^ (unit + 0x5f)) * 0x85ebca6b) & 0xffffffff;
+  }
+  return '${normalized.length}:${h1.toRadixString(16)}:${h2.toRadixString(16)}';
+}
+
+abstract final class WaterAuthorizeClipboardTracker {
+  static String? _lastHandledFingerprint;
+
+  static bool shouldPromptFor(String raw) {
+    final fp = waterAuthorizeClipboardFingerprint(raw);
+    return fp != _lastHandledFingerprint;
+  }
+
+  static void markHandled(String raw) {
+    _lastHandledFingerprint = waterAuthorizeClipboardFingerprint(raw);
+  }
+
+  @visibleForTesting
+  static void resetForTest() {
+    _lastHandledFingerprint = null;
+  }
 }
 
 enum WaterStatus { loading, ready, active, ended, missingAuth, needManual, error }
@@ -200,8 +310,9 @@ abstract final class WaterCodeBridge {
   }
 
   static Future<bool> saveUrl(String url) async {
-    if (!isWaterUrl(url)) return false;
-    final ok = await _call('saveUrl', {'url': url.trim()});
+    final resolution = resolveWaterEntryUrl(url);
+    if (!resolution.isValid) return false;
+    final ok = await _call('saveUrl', {'url': resolution.resolvedUrl!});
     if (ok) WaterCodeSessionCache.instance.clearAndBumpGeneration();
     return ok;
   }
