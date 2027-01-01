@@ -17,6 +17,7 @@ import '../../core/schedule_transfer.dart';
 import '../../core/semester.dart';
 import '../../core/timetable_background.dart';
 import '../../core/ui/actions.dart';
+import '../../core/ui/ambient_surface_scope.dart';
 import '../../core/ui/dot_matrix_loader.dart';
 import '../../core/ui/paper_haptics.dart';
 import '../../core/ui/paper_pressable.dart';
@@ -1138,8 +1139,10 @@ class _TimetableScreenState extends State<TimetableScreen> {
       builder: (context, previewBg, _) {
         final bg = previewBg ?? state.timetableBackground;
         final hasBg = bg.hasImage;
+        final ambientActive = !hasBg && AmbientSurfaceScope.of(context);
         return Material(
-          color: tc.paper,
+          type: ambientActive ? MaterialType.transparency : MaterialType.canvas,
+          color: ambientActive ? null : tc.paper,
           child: Stack(
             fit: StackFit.expand,
             children: [
@@ -1552,6 +1555,7 @@ class _TimetableScreenState extends State<TimetableScreen> {
                                     slotHeight: slotHeight,
                                     textScale: textScale,
                                     hasBackground: hasBg,
+                                    ambientActive: ambientActive,
                                     cardOpacity: bg.cardOpacity,
                                     onRefresh: viewingImported != null
                                         ? () async {

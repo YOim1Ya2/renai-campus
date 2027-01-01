@@ -372,7 +372,7 @@ void main() {
                     )
                     .decoration
                 as ShapeDecoration;
-        expect(decoration.color, WarmPaper.card);
+        expect(decoration.color, WarmPaper.card.withValues(alpha: 0.88));
         expect(decoration.gradient, isNull);
         expect(decoration.shadows, isNull);
         final shape = decoration.shape as RoundedSuperellipseBorder;
@@ -385,7 +385,7 @@ void main() {
         find.byKey(const ValueKey('today-courses-card')),
       );
       final background = WarmGroupedCard.backgroundDecoration(cardContext);
-      expect(background.color, WarmPaper.card);
+      expect(background.color, WarmPaper.card.withValues(alpha: 0.88));
       expect(background.gradient, isNull);
       expect(background.shadows, isNull);
       final foreground = WarmGroupedCard.foregroundDecoration(cardContext);

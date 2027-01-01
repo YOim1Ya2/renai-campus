@@ -8,9 +8,12 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../core/ambient_background.dart';
 import '../../core/app_state.dart';
 import '../../core/exam_reminders.dart';
 import '../../core/ui/actions.dart';
+import '../../core/ui/ambient_koi_background.dart';
+import '../../core/ui/ambient_surface_scope.dart';
 import '../../core/ui/app_update_dialog.dart';
 import '../../core/ui/fade_indexed_stack.dart';
 import '../../core/ui/portal_expired_banner.dart';
@@ -58,7 +61,13 @@ class _HomeShellState extends State<HomeShell> {
   final _reminder = GlobalKey<_ReminderHostState>();
   final _express = GlobalKey<ExpressDockState>();
   final _index = ValueNotifier(0);
+  final _koiController = AmbientKoiController();
+  late AmbientBackgroundConfig _ambientConfig;
   static const _nativeChannel = MethodChannel('newclass/native');
+  // 64dp PrismLiquidDock + 12dp bottom margin + 14dp clear air-gap above the
+  // 1.04x hold / breakout lens so the 30fps koi layer stays physically disjoint
+  // from dock BackdropFilter sampling.
+  static const double _dockExclusionBase = 64.0 + 12.0 + 14.0;
   Timer? _midnight;
   Timer? _onboardingTimer;
   Timer? _updateCheckTimer;
@@ -70,6 +79,8 @@ class _HomeShellState extends State<HomeShell> {
   @override
   void initState() {
     super.initState();
+    _ambientConfig = widget.state.ambientBackground;
+    widget.state.addListener(_onStateAmbientChanged);
     _lifecycle = AppLifecycleListener(
       onResume: () {
         _scheduleMidnight();
@@ -158,13 +169,31 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   @override
+  void didUpdateWidget(covariant HomeShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.state != widget.state) {
+      oldWidget.state.removeListener(_onStateAmbientChanged);
+      _ambientConfig = widget.state.ambientBackground;
+      widget.state.addListener(_onStateAmbientChanged);
+    }
+  }
+
+  void _onStateAmbientChanged() {
+    final next = widget.state.ambientBackground;
+    if (next == _ambientConfig || !mounted) return;
+    setState(() => _ambientConfig = next);
+  }
+
+  @override
   void dispose() {
+    widget.state.removeListener(_onStateAmbientChanged);
     _nativeChannel.setMethodCallHandler(null);
     _midnight?.cancel();
     _onboardingTimer?.cancel();
     _updateCheckTimer?.cancel();
     _lifecycle.dispose();
     _index.dispose();
+    _koiController.dispose();
     super.dispose();
   }
 
@@ -194,41 +223,96 @@ class _HomeShellState extends State<HomeShell> {
 
   @override
   Widget build(BuildContext context) {
+    final viewPadding = MediaQuery.viewPaddingOf(context);
+    final ambientConfig = state.ambientBackground;
+    final ambientEnabled = ambientConfig.enabled;
+    final dockExclusion = _dockExclusionBase + viewPadding.bottom;
+    final surfaceColor = Theme.of(context).colorScheme.surface;
+
     final pages = [
       TimetableScreen(state: state),
       CampusScreen(state: state, onOpenTimetable: () => _selectTab(1)),
       SettingsScreen(state: state, updateService: widget.updateService),
     ];
+    final tabsBody = RepaintBoundary(
+      child: ValueListenableBuilder<int>(
+        valueListenable: _index,
+        builder: (context, index, _) => FadeIndexedStack(
+          index: index,
+          backgroundColor: ambientEnabled ? Colors.transparent : surfaceColor,
+          children: [
+            TodayScreen(
+              state: state,
+              active: index == 0,
+              onOpen: _openTodayDestination,
+              onOpenExpress: (source) =>
+                  _express.currentState?.open(source: source) ??
+                  Future<void>.value(),
+              onRecentExams: () {
+                if (_reminder.currentState?.openRecent() != true) {
+                  _openTodayDestination(TodayDestination.exams);
+                }
+              },
+            ),
+            ...pages,
+          ],
+        ),
+      ),
+    );
+
+    final Widget scaffoldBody;
+    if (ambientEnabled) {
+      scaffoldBody = LayoutBuilder(
+        builder: (context, constraints) {
+          final swimHeight = math.max(
+            0.0,
+            constraints.maxHeight - dockExclusion,
+          );
+          return GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onTapUp: (details) {
+              final pos = details.localPosition;
+              if (pos.dy >= 0.0 && pos.dy < swimHeight) {
+                _koiController.notifyTap(pos);
+              }
+            },
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                ColoredBox(color: surfaceColor),
+                Positioned(
+                  key: const ValueKey('home-ambient-koi-layer'),
+                  left: 0,
+                  right: 0,
+                  top: 0,
+                  bottom: dockExclusion,
+                  child: IgnorePointer(
+                    child: RepaintBoundary(
+                      child: AmbientKoiBackground(
+                        key: const ValueKey('home-ambient-koi-bg'),
+                        style: ambientConfig.style,
+                        topSafe: viewPadding.top,
+                        controller: _koiController,
+                      ),
+                    ),
+                  ),
+                ),
+                AmbientSurfaceScope(active: true, child: tabsBody),
+              ],
+            ),
+          );
+        },
+      );
+    } else {
+      scaffoldBody = tabsBody;
+    }
+
     final shell = _LockShellBottomInsets(
       child: RepaintBoundary(
         child: Scaffold(
           extendBody: true,
           resizeToAvoidBottomInset: false,
-          body: RepaintBoundary(
-            child: ValueListenableBuilder<int>(
-              valueListenable: _index,
-              builder: (context, index, _) => FadeIndexedStack(
-                index: index,
-                backgroundColor: Theme.of(context).colorScheme.surface,
-                children: [
-                  TodayScreen(
-                    state: state,
-                    active: index == 0,
-                    onOpen: _openTodayDestination,
-                    onOpenExpress: (source) =>
-                        _express.currentState?.open(source: source) ??
-                        Future<void>.value(),
-                    onRecentExams: () {
-                      if (_reminder.currentState?.openRecent() != true) {
-                        _openTodayDestination(TodayDestination.exams);
-                      }
-                    },
-                  ),
-                  ...pages,
-                ],
-              ),
-            ),
-          ),
+          body: scaffoldBody,
           bottomNavigationBar: ExpressDock(
             key: _express,
             dock: PrismLiquidDock.controlled(

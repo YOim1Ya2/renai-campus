@@ -2,6 +2,7 @@ import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 
 import '../../theme/palette.dart';
+import 'ambient_surface_scope.dart';
 import 'paper_haptics.dart';
 import 'paper_pressable.dart';
 import 'portal_widgets.dart';
@@ -57,8 +58,10 @@ class WarmGroupedCard extends StatelessWidget {
   /// Shared background decoration matching [WarmGroupedCard], reusable for
   /// `DecoratedSliver` grouped cards that back lazy `SliverList.builder` rows.
   static ShapeDecoration backgroundDecoration(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return ShapeDecoration(shape: _shape, color: colors.surfaceContainerLowest);
+    return ShapeDecoration(
+      shape: _shape,
+      color: AmbientSurfaceScope.cardColor(context),
+    );
   }
 
   /// Shared foreground hairline border matching [WarmGroupedCard].

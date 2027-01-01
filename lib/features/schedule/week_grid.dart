@@ -499,6 +499,7 @@ class _WeekGrid extends StatelessWidget {
     required this.onBlock,
     this.onAddAt,
     this.hasBackground = false,
+    this.ambientActive = false,
     this.cardOpacity = TimetableBackgroundConfig.defaultCardOpacity,
   });
 
@@ -515,6 +516,7 @@ class _WeekGrid extends StatelessWidget {
   final ValueChanged<_MergedCourseBlock> onBlock;
   final void Function(int day, int section)? onAddAt;
   final bool hasBackground;
+  final bool ambientActive;
   final double cardOpacity;
 
   Color _currentTimeColor(BuildContext context, _TtColors tc) {
@@ -545,7 +547,7 @@ class _WeekGrid extends StatelessWidget {
         final dayWidth = (bounds.maxWidth - axisWidth) / 7;
         return WarmScrollEdgeFade(
           top: false,
-          bottom: !hasBackground,
+          bottom: !hasBackground && !ambientActive,
           bottomHeight: math.max(
             28.0,
             MediaQuery.viewPaddingOf(context).bottom + 12.0,
@@ -666,6 +668,7 @@ class _WeekGrid extends StatelessWidget {
                               ),
                             ),
                             hasBackground: hasBackground,
+                            ambientActive: ambientActive,
                             cardOpacity: cardOpacity,
                             onTap: () => onBlock(block),
                           ),
@@ -679,9 +682,14 @@ class _WeekGrid extends StatelessWidget {
                                       color: tc.card.withValues(alpha: 0.78),
                                       shape: const StadiumBorder(),
                                     )
+                                  : ambientActive
+                                  ? ShapeDecoration(
+                                      color: tc.paper.withValues(alpha: 0.78),
+                                      shape: const StadiumBorder(),
+                                    )
                                   : BoxDecoration(color: tc.paper),
                               child: Padding(
-                                padding: hasBackground
+                                padding: (hasBackground || ambientActive)
                                     ? const EdgeInsets.symmetric(
                                         horizontal: 16,
                                         vertical: 8,
@@ -814,6 +822,7 @@ class _CourseTile extends StatelessWidget {
     required this.ongoing,
     required this.onTap,
     this.hasBackground = false,
+    this.ambientActive = false,
     this.cardOpacity = TimetableBackgroundConfig.defaultCardOpacity,
   });
 
@@ -823,6 +832,7 @@ class _CourseTile extends StatelessWidget {
   final bool ongoing;
   final VoidCallback onTap;
   final bool hasBackground;
+  final bool ambientActive;
   final double cardOpacity;
 
   @override
@@ -835,6 +845,11 @@ class _CourseTile extends StatelessWidget {
         ? Color.alphaBlend(
             accent.withValues(alpha: tc.dark ? 0.24 : 0.14),
             tc.card.withValues(alpha: cardOpacity),
+          )
+        : ambientActive
+        ? Color.alphaBlend(
+            accent.withValues(alpha: tc.dark ? 0.18 : 0.11),
+            tc.paper.withValues(alpha: tc.dark ? 0.76 : 0.78),
           )
         : accent.withValues(alpha: tc.dark ? 0.16 : 0.10);
     final borderColor = accent.withValues(

@@ -11,6 +11,7 @@ import '../../core/models/course.dart';
 import '../../core/models/schedule_data.dart';
 import '../../core/platform/assist_bridge.dart';
 import '../../core/ui/actions.dart';
+import '../../core/ui/ambient_surface_scope.dart';
 import '../../core/ui/paper_haptics.dart';
 import '../../core/ui/paper_pressable.dart';
 import '../../core/ui/portal_widgets.dart';
@@ -282,7 +283,7 @@ class _TodayScreenState extends State<TodayScreen> {
       ),
     );
     // The shared tab stack paints a warm background for every palette.
-    return isWarmToday(context)
+    return (isWarmToday(context) || AmbientSurfaceScope.of(context))
         ? page
         : ColoredBox(color: colors.surface, child: page);
   }

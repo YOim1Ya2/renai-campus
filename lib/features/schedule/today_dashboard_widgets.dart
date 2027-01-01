@@ -127,7 +127,7 @@ class _TopActionRow extends StatelessWidget {
       fontWeight: FontWeight.w600,
       height: 1.15,
     );
-    final surfaceColor = colors.surfaceContainerLowest;
+    final surfaceColor = AmbientSurfaceScope.cardColor(context);
     final borderSide = _todayCardBorder(context);
     const sourceShadow = BoxShadow(
                   color: Colors.transparent,
@@ -1091,8 +1091,7 @@ class _MorphableCourseRowState extends State<_MorphableCourseRow> {
     PaperHaptics.tap();
 
     final course = widget.item.course;
-    final colors = Theme.of(context).colorScheme;
-    final cardSurface = colors.surfaceContainerLowest;
+    final cardSurface = AmbientSurfaceScope.cardColor(context);
     final sourceSurface = widget.item.isHighlighted
         ? Color.alphaBlend(widget.highlightBg, cardSurface)
         : cardSurface;

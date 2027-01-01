@@ -10,6 +10,7 @@ import '../data/tjrac_api.dart';
 import '../data/tjrac_mapper.dart';
 import '../data/tjrac_models.dart';
 import '../theme/palette.dart';
+import 'ambient_background.dart';
 import 'course_edits.dart';
 import 'exam_reminders.dart';
 import 'models/course.dart';
@@ -61,6 +62,7 @@ class AppState extends ChangeNotifier {
   static const reduceGlassKey = 'app.reduceGlass.v1';
   static const hapticStrengthKey = 'app.hapticStrength.v1';
   static const onboardingOverviewSeenKey = 'app.onboardingOverviewSeen.v1';
+  static const ambientBackgroundKey = 'app.ambientBackground.v1';
   static const timetableBackgroundKey = 'timetable.background.v1';
   static const importedSchedulesKey = 'tjrac.importedSchedules.v1';
   static const _legacySecretKeys = ['academic_account', 'academic_password', 'jwgl_cookies'];
@@ -140,6 +142,7 @@ class AppState extends ChangeNotifier {
   List<ScheduleSlot> slots = defaultTimetableSlots;
   TimetableBackgroundConfig timetableBackground =
       TimetableBackgroundConfig.none;
+  AmbientBackgroundConfig ambientBackground = AmbientBackgroundConfig.defaults;
   List<ImportedSchedule> importedSchedules = const [];
   AppPalette palette = AppPalette.standard;
   AppThemeMode themeMode = AppThemeMode.system;
@@ -181,6 +184,9 @@ class AppState extends ChangeNotifier {
     slots = parseSlots(prefs.getString(slotsKey));
     timetableBackground = TimetableBackgroundConfig.decode(
       prefs.getString(timetableBackgroundKey),
+    );
+    ambientBackground = AmbientBackgroundConfig.decode(
+      prefs.getString(ambientBackgroundKey),
     );
     _loadImportedSchedules();
     palette = AppPalette.lookup(prefs.getString(paletteKey)) ?? AppPalette.standard;
@@ -549,6 +555,7 @@ class AppState extends ChangeNotifier {
       _starts.clear();
       slots = defaultTimetableSlots;
       timetableBackground = TimetableBackgroundConfig.none;
+      ambientBackground = AmbientBackgroundConfig.defaults;
       importedSchedules = const [];
       remindersEnabled = true;
       reminderDays = 7;
@@ -566,6 +573,7 @@ class AppState extends ChangeNotifier {
       await prefs.remove(reminderKey);
       await prefs.remove(slotsKey);
       await prefs.remove(timetableBackgroundKey);
+      await prefs.remove(ambientBackgroundKey);
       await prefs.remove(importedSchedulesKey);
       await prefs.remove(paletteKey);
       await prefs.remove(darkModeKey);
@@ -964,6 +972,15 @@ class AppState extends ChangeNotifier {
     reduceGlass = value;
     await prefs.setBool(reduceGlassKey, value);
     notifyListeners();
+  }
+
+  Future<bool> setAmbientBackground(AmbientBackgroundConfig value) async {
+    if (ambientBackground == value) return true;
+    final saved = await _writeLocal(ambientBackgroundKey, value.encode());
+    if (!saved) return false;
+    ambientBackground = value;
+    notifyListeners();
+    return true;
   }
 
   Future<void> markOnboardingOverviewSeen() async {

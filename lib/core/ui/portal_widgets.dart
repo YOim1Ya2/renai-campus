@@ -7,6 +7,7 @@ import '../../data/tjrac_api.dart';
 import '../../theme/palette.dart';
 import '../app_state.dart';
 import 'actions.dart';
+import 'ambient_surface_scope.dart';
 import 'dot_matrix_loader.dart';
 import 'paper_haptics.dart';
 import 'paper_pressable.dart';

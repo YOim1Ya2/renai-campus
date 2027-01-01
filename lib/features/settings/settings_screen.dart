@@ -12,6 +12,7 @@ import '../../core/platform/assist_bridge.dart';
 import '../../core/platform/timetable_tools_bridge.dart';
 import '../../core/reminders/class_reminder_service.dart';
 import '../../core/ui/actions.dart';
+import '../../core/ui/ambient_surface_scope.dart';
 import '../../core/ui/app_update_dialog.dart';
 import '../../core/ui/assist_settings.dart';
 import '../../core/ui/dot_matrix_loader.dart';
@@ -29,6 +30,7 @@ import '../../data/app_update_service.dart';
 import '../../theme/palette.dart';
 import '../water/water_code.dart';
 import '../water/water_code_cache.dart';
+import 'ambient_background_page.dart';
 import 'app_icon_settings_screen.dart';
 import 'class_reminder_screen.dart';
 import 'desktop_widgets_screen.dart';
@@ -361,6 +363,15 @@ class SettingsScreen extends StatelessWidget {
                         dark: dark,
                         warm: warm,
                       ),
+                      const WarmCardDivider(indent: 52, endIndent: 16),
+                      _AmbientBackgroundEntryRow(
+                        key: const ValueKey('settings-ambient-background'),
+                        state: state,
+                        rowTitleStyle: rowTitleStyle,
+                        muted: muted,
+                        dark: dark,
+                        warm: warm,
+                      ),
                     ],
                   ),
                 ),
@@ -436,7 +447,9 @@ class SettingsScreen extends StatelessWidget {
       ),
     );
 
-    return ColoredBox(color: colors.surface, child: page);
+    return AmbientSurfaceScope.of(context)
+        ? page
+        : ColoredBox(color: colors.surface, child: page);
   }
 
   Widget _section(BuildContext context, String title) {
@@ -735,6 +748,69 @@ class _AppIconEntryRowState extends State<_AppIconEntryRow>
           ),
         );
         if (mounted) unawaited(_refreshIcon());
+      },
+    );
+  }
+}
+
+class _AmbientBackgroundEntryRow extends StatelessWidget {
+  const _AmbientBackgroundEntryRow({
+    super.key,
+    required this.state,
+    required this.rowTitleStyle,
+    required this.muted,
+    required this.dark,
+    required this.warm,
+  });
+
+  final AppState state;
+  final TextStyle? rowTitleStyle;
+  final Color muted;
+  final bool dark;
+  final bool warm;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return ListenableBuilder(
+      listenable: state,
+      builder: (context, _) {
+        final statusLabel = state.ambientBackground.summaryLabel;
+        return WarmGroupRow(
+          minHeight: 68,
+          leading: WarmIconBadge(
+            icon: CupertinoIcons.sparkles,
+            background: dark
+                ? const Color(0xFF1F272B)
+                : (warm ? const Color(0xFFE9ECEE) : colors.primaryContainer),
+            foreground: dark
+                ? const Color(0xFFA7C6D6)
+                : (warm ? const Color(0xFF3E5C76) : colors.onPrimaryContainer),
+          ),
+          title: Text('动态背景', style: rowTitleStyle),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                statusLabel,
+                key: const ValueKey('settings-ambient-background-status'),
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w500,
+                  color: muted,
+                ),
+              ),
+              const SizedBox(width: 4),
+              const WarmChevron(),
+            ],
+          ),
+          onTap: () => Navigator.push<void>(
+            context,
+            MaterialPageRoute<void>(
+              builder: (_) => AmbientBackgroundPage(state: state),
+            ),
+          ),
+        );
       },
     );
   }
@@ -1217,7 +1293,10 @@ class _DangerSessionAction extends StatelessWidget {
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final danger = dark ? const Color(0xFFFFB4AB) : const Color(0xFFA52E2A);
-    final background = dark ? const Color(0xFF1F1F1D) : WarmPaper.card;
+    final background = AmbientSurfaceScope.cardColor(
+      context,
+      dark ? const Color(0xFF1F1F1D) : WarmPaper.card,
+    );
     final enabled = onTap != null;
 
     return Semantics(

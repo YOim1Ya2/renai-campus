@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'ambient_surface_scope.dart';
+
 /// Top and bottom linear-gradient scroll edge fades overlaid via
 /// [IgnorePointer] (no `ShaderMask` so scrolling content stays crisp and fast).
 class WarmScrollEdgeFade extends StatelessWidget {
@@ -27,9 +29,15 @@ class WarmScrollEdgeFade extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final mediaPadding = MediaQuery.paddingOf(context);
+    final ambientActive = AmbientSurfaceScope.of(context);
     final fadeColor = color ?? Theme.of(context).colorScheme.surface;
+    final topTail = ambientActive ? 10.0 : 20.0;
+    final topMidAlpha = ambientActive ? 0.72 : 0.82;
     final resolvedTopHeight =
-        topHeight ?? (mediaPadding.top > 0 ? mediaPadding.top + 20.0 : 14.0);
+        topHeight ??
+        (mediaPadding.top > 0
+            ? mediaPadding.top + topTail
+            : (ambientActive ? 8.0 : 14.0));
     final resolvedBottomHeight =
         bottomHeight ?? (mediaPadding.bottom > 0 ? mediaPadding.bottom + 8.0 : 0.0);
 
@@ -52,11 +60,11 @@ class WarmScrollEdgeFade extends StatelessWidget {
                     colors: mediaPadding.top > 0 && topHeight == null
                         ? [
                             fadeColor,
-                            fadeColor.withValues(alpha: 0.82),
+                            fadeColor.withValues(alpha: topMidAlpha),
                             fadeColor.withValues(alpha: 0.0),
                           ]
                         : [
-                            fadeColor.withValues(alpha: 0.82),
+                            fadeColor.withValues(alpha: topMidAlpha),
                             fadeColor.withValues(alpha: 0.0),
                           ],
                     stops: mediaPadding.top > 0 && topHeight == null

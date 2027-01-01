@@ -68,9 +68,9 @@ class _TodayCardState extends State<TodayCard> {
     final baseShape = RoundedSuperellipseBorder(borderRadius: radius);
     final shape = RoundedSuperellipseBorder(borderRadius: radius, side: side);
     final decoration = ShapeDecoration(
-        shape: shape,
-        color: colors.surfaceContainerLowest,
-      );
+      shape: shape,
+      color: AmbientSurfaceScope.cardColor(context),
+    );
 
     final surface = DecoratedBox(
       decoration: decoration,
