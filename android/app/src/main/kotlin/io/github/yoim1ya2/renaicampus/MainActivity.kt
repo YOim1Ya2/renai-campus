@@ -25,6 +25,7 @@ import io.github.yoim1ya2.renaicampus.icon.AppIconBridge
 import io.github.yoim1ya2.renaicampus.web.WebSessionCleaner
 import io.github.yoim1ya2.renaicampus.reminder.ClassReminderBridge
 import io.github.yoim1ya2.renaicampus.timetable.TimetableToolsBridge
+import io.github.yoim1ya2.renaicampus.updater.AppUpdaterBridge
 import io.github.yoim1ya2.renaicampus.water.WaterCodeModuleBridge
 import io.github.yoim1ya2.renaicampus.widget.TodayScheduleWidgetProvider
 
@@ -34,6 +35,7 @@ class MainActivity : FlutterActivity() {
     private var assistBridge: AssistModuleBridge? = null
     private var timetableToolsBridge: TimetableToolsBridge? = null
     private var appIconBridge: AppIconBridge? = null
+    private var appUpdaterBridge: AppUpdaterBridge? = null
     private var nativeChannel: MethodChannel? = null
     private var pendingRoute: String? = null
     private val channelName = "newclass/native"
@@ -133,6 +135,14 @@ class MainActivity : FlutterActivity() {
             flutterEngine.dartExecutor.binaryMessenger,
             AppIconBridge.CHANNEL,
         ).setMethodCallHandler { call, result -> iconBridge.onMethodCall(call, result) }
+        // 应用内更新下载校验与覆盖安装：独立通道，不触碰 newclass/native 契约。
+        appUpdaterBridge?.dispose()
+        val updaterBridge = AppUpdaterBridge(applicationContext)
+        appUpdaterBridge = updaterBridge
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            AppUpdaterBridge.CHANNEL,
+        ).setMethodCallHandler { call, result -> updaterBridge.onMethodCall(call, result) }
         water = WaterCodeModuleBridge(
             this, flutterEngine.dartExecutor.binaryMessenger, flutterEngine.platformViewsController.registry,
         )
@@ -192,6 +202,8 @@ class MainActivity : FlutterActivity() {
         timetableToolsBridge = null
         appIconBridge?.dispose()
         appIconBridge = null
+        appUpdaterBridge?.dispose()
+        appUpdaterBridge = null
         water?.dispose()
         water = null
         super.cleanUpFlutterEngine(flutterEngine)

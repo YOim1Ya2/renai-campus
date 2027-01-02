@@ -7,6 +7,10 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'app_update_downloader.dart';
+
+export 'app_update_downloader.dart';
+
 /// Current installed app version metadata.
 class AppVersionInfo {
   const AppVersionInfo({required this.versionName, required this.buildNumber});
@@ -37,6 +41,9 @@ class AppUpdateInfo {
     required this.minSupportedBuildNumber,
     required this.releaseNotes,
     required this.downloadUrl,
+    this.apkDownloadUrls = const [],
+    this.apkSha256,
+    this.apkSizeBytes,
     this.updatedAt,
   });
 
@@ -45,9 +52,22 @@ class AppUpdateInfo {
   final int minSupportedBuildNumber;
   final List<String> releaseNotes;
   final String downloadUrl;
+
+  /// Optional prioritized HTTPS direct APK download mirrors for Android in-app
+  /// updates. Empty when absent or when no valid HTTPS URLs are present.
+  final List<String> apkDownloadUrls;
+
+  /// Optional 64-char lowercase SHA-256 checksum for the APK.
+  final String? apkSha256;
+
+  /// Optional APK file size in bytes (fallback when HTTP `Content-Length` is
+  /// absent).
+  final int? apkSizeBytes;
   final String? updatedAt;
 
   Uri get downloadUri => Uri.parse(downloadUrl);
+
+  bool get hasInAppDownloadUrls => apkDownloadUrls.isNotEmpty;
 
   /// Parses and validates a `version.json` payload. Returns `null` when
   /// required fields are missing, malformed, or `downloadUrl` is not `https://`.
@@ -75,6 +95,9 @@ class AppUpdateInfo {
     if (!_isSafeHttpsUrl(downloadUrl)) return null;
 
     final notes = _parseReleaseNotes(decoded['releaseNotes']);
+    final apkDownloadUrls = _parseApkDownloadUrls(decoded['apkDownloadUrls']);
+    final apkSha256 = _parseOptionalSha256(decoded['apkSha256']);
+    final apkSizeBytes = _parsePositiveInt(decoded['apkSizeBytes']);
 
     final rawUpdatedAt = decoded['updatedAt'];
     final updatedAt = rawUpdatedAt is String && rawUpdatedAt.trim().isNotEmpty
@@ -87,6 +110,9 @@ class AppUpdateInfo {
       minSupportedBuildNumber: minSupported,
       releaseNotes: List<String>.unmodifiable(notes),
       downloadUrl: downloadUrl,
+      apkDownloadUrls: apkDownloadUrls,
+      apkSha256: apkSha256,
+      apkSizeBytes: apkSizeBytes,
       updatedAt: updatedAt,
     );
   }
@@ -101,6 +127,27 @@ class AppUpdateInfo {
     final uri = Uri.tryParse(raw);
     if (uri == null) return false;
     return uri.scheme.toLowerCase() == 'https' && uri.host.isNotEmpty;
+  }
+
+  static List<String> _parseApkDownloadUrls(Object? raw) {
+    if (raw is! List) return const [];
+    final seen = <String>{};
+    final result = <String>[];
+    for (final item in raw) {
+      if (item is! String) continue;
+      final trimmed = item.trim();
+      if (!_isSafeHttpsUrl(trimmed)) continue;
+      if (seen.add(trimmed)) {
+        result.add(trimmed);
+      }
+    }
+    return List<String>.unmodifiable(result);
+  }
+
+  static String? _parseOptionalSha256(Object? raw) {
+    if (raw is! String) return null;
+    final trimmed = raw.trim().toLowerCase();
+    return trimmed.isEmpty ? null : trimmed;
   }
 
   static List<String> _parseReleaseNotes(Object? raw) {
@@ -201,7 +248,7 @@ class AppVersionReader {
   }
 }
 
-/// Checks static `version.json` over dual HTTPS endpoints with fallback.
+/// Checks static `version.json` over prioritized HTTPS endpoints with fallback.
 class AppUpdateService {
   AppUpdateService({
     http.Client? client,
@@ -209,15 +256,19 @@ class AppUpdateService {
     Duration timeout = const Duration(seconds: 6),
     AppVersionProvider? versionProvider,
     SharedPreferences? prefs,
+    AppUpdateDownloader? downloader,
   }) : _client = client,
        _endpoints = endpoints ?? defaultEndpoints,
        _timeout = timeout,
        _versionProvider = versionProvider ?? AppVersionReader.read,
-       _prefs = prefs;
+       _prefs = prefs,
+       _downloader = downloader;
 
   static const String ignoredBuildKey = 'app_update_ignored_build_number';
 
   static final List<Uri> defaultEndpoints = List<Uri>.unmodifiable([
+    // 预留自有官网 version.json 直链位：未来接入自有域名时置于最前，保留下方双回退。
+    // Uri.parse('https://example.com/version.json'),
     Uri.parse(
       'https://cdn.jsdelivr.net/gh/YOim1Ya2/renai-campus@main/version.json',
     ),
@@ -231,6 +282,11 @@ class AppUpdateService {
   final Duration _timeout;
   final AppVersionProvider _versionProvider;
   final SharedPreferences? _prefs;
+  AppUpdateDownloader? _downloader;
+
+  AppUpdateDownloader get downloader => _downloader ??= AppUpdateDownloader();
+
+  Future<void> cleanupResidualFiles() => downloader.cleanupResidualFiles();
 
   Future<AppVersionInfo> getCurrentVersion() async {
     try {
@@ -269,6 +325,9 @@ class AppUpdateService {
   /// previously ignored by the user is reported as [AppUpdateStatus.ignored].
   /// Manual checks (`silent: false`) bypass the ignored build filter.
   Future<AppUpdateCheckResult> checkForUpdate({bool silent = false}) async {
+    if (silent) {
+      unawaited(cleanupResidualFiles());
+    }
     final current = await getCurrentVersion();
     final ownsClient = _client == null;
     final client = _client ?? http.Client();
