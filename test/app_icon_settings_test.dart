@@ -300,7 +300,11 @@ void main() {
           expect(find.text('经典图标'), findsOneWidget);
           expect(find.text('预设二'), findsOneWidget);
           expect(find.text('预设三'), findsOneWidget);
-          expect(find.text('当前：默认图标'), findsOneWidget);
+          expect(
+            find.byKey(const ValueKey('app-icon-selected-default')),
+            findsOneWidget,
+          );
+          expect(find.byKey(const ValueKey('custom-icon-preview-tap')), findsOneWidget);
           expect(find.byKey(const ValueKey('custom-icon-pick-button')), findsOneWidget);
           expect(find.byKey(const ValueKey('custom-icon-pin-button')), findsOneWidget);
           expect(t.takeException(), isNull);
@@ -349,7 +353,10 @@ void main() {
         await t.tap(find.byKey(const ValueKey('app-icon-switch-confirm-cancel')));
         await t.pumpAndSettle();
         expect(bridge.setCalls, isEmpty);
-        expect(find.text('当前：默认图标'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('app-icon-selected-default')),
+          findsOneWidget,
+        );
 
         // Confirm -> switches to classic.
         await t.tap(find.byKey(const ValueKey('app-icon-preset-classic')));
@@ -357,15 +364,26 @@ void main() {
         await t.tap(find.byKey(const ValueKey('app-icon-switch-confirm-submit')));
         await t.pumpAndSettle();
         expect(bridge.setCalls, [AppIconPreset.classic]);
-        expect(find.text('当前：经典图标'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('app-icon-selected-classic')),
+          findsOneWidget,
+        );
 
-        // Custom shortcut pick + label + pin + open permissions.
+        // Tapping the live preview tile directly opens the photo picker too.
+        final previewTap = find.byKey(const ValueKey('custom-icon-preview-tap'));
+        await t.ensureVisible(previewTap);
+        await t.pumpAndSettle();
+        await t.tap(previewTap);
+        await t.pumpAndSettle();
+        expect(bridge.pickCalls, 1);
+
+        // Secondary pick button also triggers photo picker.
         final pickBtn = find.byKey(const ValueKey('custom-icon-pick-button'));
         await t.ensureVisible(pickBtn);
         await t.pumpAndSettle();
         await t.tap(pickBtn);
         await t.pumpAndSettle();
-        expect(bridge.pickCalls, 1);
+        expect(bridge.pickCalls, 2);
 
         await t.enterText(
           find.byKey(const ValueKey('custom-icon-label-field')),

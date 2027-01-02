@@ -85,7 +85,7 @@ class _AppIconSettingsScreenState extends State<AppIconSettingsScreen>
     }
     if (!_supportsNative) {
       PaperHaptics.tick();
-      showMessage(context, '当前系统暂不支持直接替换主图标，请参考下方系统「快捷指令」指引');
+      showMessage(context, '当前系统暂不支持直接切换主图标');
       return;
     }
 
@@ -201,6 +201,7 @@ class _AppIconSettingsScreenState extends State<AppIconSettingsScreen>
     final muted = warm ? WarmPaper.inkMuted : colors.onSurfaceVariant;
     final viewPadding = MediaQuery.viewPaddingOf(context);
     final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+    final reducedMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
 
     final primaryBtnBg = dark
         ? colors.primary
@@ -223,20 +224,15 @@ class _AppIconSettingsScreenState extends State<AppIconSettingsScreen>
         ? Colors.white.withValues(alpha: 0.09)
         : (warm ? WarmPaper.hairline : colors.outlineVariant);
 
-    final guideTitleStyle = theme.textTheme.titleMedium?.copyWith(
+    final rowTitleStyle = theme.textTheme.titleMedium?.copyWith(
       fontSize: 15,
       fontWeight: FontWeight.w600,
       height: 1.25,
       color: ink,
     );
-    final guideSubtitleStyle = theme.textTheme.bodySmall?.copyWith(
-      fontSize: 12.5,
-      fontWeight: FontWeight.w400,
-      height: 1.45,
-      color: muted,
-    );
 
     final presets = AppIconPreset.values;
+    final canPin = _pickedImagePath != null && !_creatingShortcut;
 
     return Scaffold(
       appBar: AppBar(title: const Text('桌面图标')),
@@ -252,37 +248,13 @@ class _AppIconSettingsScreenState extends State<AppIconSettingsScreen>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _sectionHeading(context, '内置图标（替换主图标）'),
+                  _sectionHeading(context, '内置图标'),
                   WarmGroupedCard(
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
+                      padding: const EdgeInsets.all(14),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  '选择桌面主图标',
-                                  style: theme.textTheme.titleMedium?.copyWith(
-                                    fontSize: 15.5,
-                                    fontWeight: FontWeight.w600,
-                                    color: ink,
-                                  ),
-                                ),
-                              ),
-                              Text(
-                                '当前：${_currentPreset.label}',
-                                key: const ValueKey('app-icon-current-label'),
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w500,
-                                  color: muted,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 14),
                           Row(
                             children: [
                               Expanded(
@@ -290,6 +262,7 @@ class _AppIconSettingsScreenState extends State<AppIconSettingsScreen>
                                   preset: presets[0],
                                   selected: _currentPreset == presets[0],
                                   disabled: _switching,
+                                  reducedMotion: reducedMotion,
                                   onTap: () => _selectPreset(presets[0]),
                                 ),
                               ),
@@ -299,6 +272,7 @@ class _AppIconSettingsScreenState extends State<AppIconSettingsScreen>
                                   preset: presets[1],
                                   selected: _currentPreset == presets[1],
                                   disabled: _switching,
+                                  reducedMotion: reducedMotion,
                                   onTap: () => _selectPreset(presets[1]),
                                 ),
                               ),
@@ -312,6 +286,7 @@ class _AppIconSettingsScreenState extends State<AppIconSettingsScreen>
                                   preset: presets[2],
                                   selected: _currentPreset == presets[2],
                                   disabled: _switching,
+                                  reducedMotion: reducedMotion,
                                   onTap: () => _selectPreset(presets[2]),
                                 ),
                               ),
@@ -321,34 +296,8 @@ class _AppIconSettingsScreenState extends State<AppIconSettingsScreen>
                                   preset: presets[3],
                                   selected: _currentPreset == presets[3],
                                   disabled: _switching,
+                                  reducedMotion: reducedMotion,
                                   onTap: () => _selectPreset(presets[3]),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 12),
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Padding(
-                                padding: const EdgeInsets.only(top: 2),
-                                child: Icon(
-                                  CupertinoIcons.info_circle,
-                                  size: 13.5,
-                                  color: muted,
-                                ),
-                              ),
-                              const SizedBox(width: 6),
-                              Expanded(
-                                child: Text(
-                                  _supportsNative
-                                      ? '更换主图标后桌面需等待 2~5 秒刷新，应用可能自动退回桌面。'
-                                      : 'iOS 暂不支持直接切换内置主图标，可通过下方系统「快捷指令」自由定制桌面图标。',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    height: 1.45,
-                                    color: secondary,
-                                  ),
                                 ),
                               ),
                             ],
@@ -358,7 +307,7 @@ class _AppIconSettingsScreenState extends State<AppIconSettingsScreen>
                     ),
                   ),
                   const SizedBox(height: 22),
-                  _sectionHeading(context, '自定义相册图标（桌面快捷方式）'),
+                  _sectionHeading(context, '自定义图标'),
                   if (_supportsNative)
                     WarmGroupedCard(
                       child: Column(
@@ -366,145 +315,144 @@ class _AppIconSettingsScreenState extends State<AppIconSettingsScreen>
                         children: [
                           Padding(
                             padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                _ShortcutPreviewTile(
-                                  imagePath: _pickedImagePath,
-                                  label: _effectiveShortcutLabel,
-                                  dark: dark,
-                                  warm: warm,
-                                ),
-                                const SizedBox(width: 14),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        '相册自选桌面图标',
-                                        style: theme.textTheme.titleMedium
-                                            ?.copyWith(
-                                              fontSize: 15.5,
-                                              fontWeight: FontWeight.w600,
-                                              color: ink,
-                                            ),
-                                      ),
-                                      const SizedBox(height: 5),
-                                      Text(
-                                        '从相册选图并居中裁方后添加到桌面。受 Android 系统机制限制，快捷方式右下角会保留原应用小角标。',
-                                        style: TextStyle(
-                                          fontSize: 12.5,
-                                          height: 1.45,
-                                          color: secondary,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const WarmCardDivider(indent: 16, endIndent: 16),
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                Text(
-                                  '桌面名称',
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
-                                    color: ink,
-                                  ),
+                                Row(
+                                  crossAxisAlignment: CrossAxisAlignment.center,
+                                  children: [
+                                    _ShortcutPreviewTile(
+                                      imagePath: _pickedImagePath,
+                                      label: _effectiveShortcutLabel,
+                                      dark: dark,
+                                      warm: warm,
+                                      reducedMotion: reducedMotion,
+                                      onTap: _pickingImage ? null : _pickImage,
+                                    ),
+                                    const SizedBox(width: 14),
+                                    Expanded(
+                                      child: Padding(
+                                        padding: const EdgeInsets.only(
+                                          bottom: 18,
+                                        ),
+                                        child: TextField(
+                                          key: const ValueKey(
+                                            'custom-icon-label-field',
+                                          ),
+                                          controller: _labelController,
+                                          maxLength: 24,
+                                          textInputAction: TextInputAction.done,
+                                          onChanged: (_) => setState(() {}),
+                                          style: TextStyle(
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.w500,
+                                            color: ink,
+                                          ),
+                                          decoration: InputDecoration(
+                                            hintText: '图标名称',
+                                            hintStyle: TextStyle(
+                                              fontSize: 14.5,
+                                              color: muted,
+                                            ),
+                                            counterText: '',
+                                            isDense: true,
+                                            filled: true,
+                                            fillColor: secondaryBtnBg,
+                                            contentPadding:
+                                                const EdgeInsets.symmetric(
+                                                  horizontal: 14,
+                                                  vertical: 13,
+                                                ),
+                                            suffixIcon:
+                                                _labelController.text.isNotEmpty
+                                                ? GestureDetector(
+                                                    behavior: HitTestBehavior
+                                                        .opaque,
+                                                    onTap: () {
+                                                      PaperHaptics.tick();
+                                                      _labelController.clear();
+                                                      setState(() {});
+                                                    },
+                                                    child: Icon(
+                                                      CupertinoIcons
+                                                          .xmark_circle_fill,
+                                                      size: 17,
+                                                      color: muted,
+                                                    ),
+                                                  )
+                                                : null,
+                                            border: OutlineInputBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(14),
+                                              borderSide: BorderSide(
+                                                color: secondaryBtnBorder,
+                                                width: 0.7,
+                                              ),
+                                            ),
+                                            enabledBorder: OutlineInputBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(14),
+                                              borderSide: BorderSide(
+                                                color: secondaryBtnBorder,
+                                                width: 0.7,
+                                              ),
+                                            ),
+                                            focusedBorder: OutlineInputBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(14),
+                                              borderSide: BorderSide(
+                                                color: dark
+                                                    ? colors.primary
+                                                    : (warm
+                                                          ? WarmPaper.ink
+                                                          : colors.primary),
+                                                width: 1.2,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                                const SizedBox(height: 8),
-                                TextField(
-                                  key: const ValueKey(
-                                    'custom-icon-label-field',
-                                  ),
-                                  controller: _labelController,
-                                  maxLength: 24,
-                                  textInputAction: TextInputAction.done,
-                                  onChanged: (_) => setState(() {}),
-                                  style: TextStyle(fontSize: 14.5, color: ink),
-                                  decoration: InputDecoration(
-                                    hintText: '留空默认「仁爱校园」',
-                                    hintStyle: TextStyle(
-                                      fontSize: 14,
-                                      color: muted,
-                                    ),
-                                    counterText: '',
-                                    isDense: true,
-                                    filled: true,
-                                    fillColor: secondaryBtnBg,
-                                    contentPadding: const EdgeInsets.symmetric(
-                                      horizontal: 14,
-                                      vertical: 12,
-                                    ),
-                                    border: OutlineInputBorder(
-                                      borderRadius: BorderRadius.circular(14),
-                                      borderSide: BorderSide(
-                                        color: secondaryBtnBorder,
-                                        width: 0.7,
-                                      ),
-                                    ),
-                                    enabledBorder: OutlineInputBorder(
-                                      borderRadius: BorderRadius.circular(14),
-                                      borderSide: BorderSide(
-                                        color: secondaryBtnBorder,
-                                        width: 0.7,
-                                      ),
-                                    ),
-                                    focusedBorder: OutlineInputBorder(
-                                      borderRadius: BorderRadius.circular(14),
-                                      borderSide: BorderSide(
-                                        color: colors.primary,
-                                        width: 1.2,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(height: 12),
+                                const SizedBox(height: 14),
                                 LayoutBuilder(
                                   builder: (context, constraints) {
                                     final stackVertically =
                                         textScale > 1.3 ||
-                                        constraints.maxWidth < 280;
+                                        constraints.maxWidth < 260;
                                     final pickButton = _IconActionButton(
                                       key: const ValueKey(
                                         'custom-icon-pick-button',
                                       ),
                                       label: _pickingImage
-                                          ? '正在打开…'
+                                          ? '打开相册…'
                                           : (_pickedImagePath != null
-                                                ? '重新选图'
-                                                : '从相册选图'),
+                                                ? '换图'
+                                                : '选图'),
                                       icon: CupertinoIcons.photo,
                                       background: secondaryBtnBg,
                                       foreground: ink,
                                       borderColor: secondaryBtnBorder,
+                                      reducedMotion: reducedMotion,
                                       onTap: _pickingImage ? null : _pickImage,
                                     );
-                                    final canPin =
-                                        _pickedImagePath != null &&
-                                        !_creatingShortcut;
                                     final pinButton = _IconActionButton(
                                       key: const ValueKey(
                                         'custom-icon-pin-button',
                                       ),
                                       label: _creatingShortcut
-                                          ? '正在添加…'
+                                          ? '添加中…'
                                           : '添加到桌面',
                                       icon: CupertinoIcons.plus_app,
                                       background: canPin
                                           ? primaryBtnBg
                                           : primaryBtnBg.withValues(
-                                              alpha: 0.38,
+                                              alpha: 0.34,
                                             ),
                                       foreground: primaryBtnFg,
                                       borderColor: Colors.transparent,
+                                      reducedMotion: reducedMotion,
                                       onTap: canPin ? _createShortcut : null,
                                     );
                                     if (stackVertically) {
@@ -520,9 +468,9 @@ class _AppIconSettingsScreenState extends State<AppIconSettingsScreen>
                                     }
                                     return Row(
                                       children: [
-                                        Expanded(flex: 5, child: pickButton),
+                                        Expanded(flex: 4, child: pickButton),
                                         const SizedBox(width: 10),
-                                        Expanded(flex: 5, child: pinButton),
+                                        Expanded(flex: 6, child: pinButton),
                                       ],
                                     );
                                   },
@@ -577,10 +525,10 @@ class _AppIconSettingsScreenState extends State<AppIconSettingsScreen>
                           const WarmCardDivider(indent: 52, endIndent: 16),
                           WarmGroupRow(
                             key: const ValueKey('app-icon-open-permissions'),
-                            minHeight: 72,
+                            minHeight: 56,
                             padding: const EdgeInsets.symmetric(
                               horizontal: 16,
-                              vertical: 14,
+                              vertical: 10,
                             ),
                             leading: WarmIconBadge(
                               icon: CupertinoIcons.lock_shield,
@@ -591,14 +539,7 @@ class _AppIconSettingsScreenState extends State<AppIconSettingsScreen>
                                         ? const Color(0xFF1D8A5E)
                                         : colors.primary),
                             ),
-                            title: Text(
-                              '开启「桌面快捷方式」权限',
-                              style: guideTitleStyle,
-                            ),
-                            subtitle: Text(
-                              '小米、vivo、OPPO、华为等系统默认拦截快捷方式弹窗；点此前往应用权限开启后再试。',
-                              style: guideSubtitleStyle,
-                            ),
+                            title: Text('桌面快捷方式权限', style: rowTitleStyle),
                             trailing: const WarmChevron(),
                             onTap: _openAppPermissions,
                           ),
@@ -609,10 +550,10 @@ class _AppIconSettingsScreenState extends State<AppIconSettingsScreen>
                     WarmGroupedCard(
                       key: const ValueKey('ios-shortcuts-icon-tip'),
                       child: WarmGroupRow(
-                        minHeight: 76,
+                        minHeight: 60,
                         padding: const EdgeInsets.symmetric(
                           horizontal: 16,
-                          vertical: 14,
+                          vertical: 12,
                         ),
                         leading: WarmIconBadge(
                           icon: CupertinoIcons.sparkles,
@@ -624,12 +565,8 @@ class _AppIconSettingsScreenState extends State<AppIconSettingsScreen>
                                     : colors.primary),
                         ),
                         title: Text(
-                          '使用系统「快捷指令」自定义图标',
-                          style: guideTitleStyle,
-                        ),
-                        subtitle: Text(
-                          '打开系统自带的「快捷指令」App → 新建「打开 App」并选择「仁爱校园」→ 点击分享选择「添加到主屏幕」，即可自由选择相册图片并命名。',
-                          style: guideSubtitleStyle,
+                          '使用系统「快捷指令」自定义',
+                          style: rowTitleStyle,
                         ),
                       ),
                     ),
@@ -648,12 +585,14 @@ class _PresetIconTile extends StatelessWidget {
     required this.preset,
     required this.selected,
     required this.disabled,
+    required this.reducedMotion,
     required this.onTap,
   });
 
   final AppIconPreset preset;
   final bool selected;
   final bool disabled;
+  final bool reducedMotion;
   final VoidCallback onTap;
 
   @override
@@ -663,9 +602,12 @@ class _PresetIconTile extends StatelessWidget {
     final warm = isWarmToday(context);
     final ink = warm ? WarmPaper.ink : colors.onSurface;
     final muted = warm ? WarmPaper.inkMuted : colors.onSurfaceVariant;
+    final animDuration = reducedMotion
+        ? Duration.zero
+        : const Duration(milliseconds: 220);
 
     final wellColor = dark
-        ? Colors.white.withValues(alpha: selected ? 0.09 : 0.04)
+        ? Colors.white.withValues(alpha: selected ? 0.10 : 0.04)
         : (warm
               ? (selected ? WarmPaper.card : WarmPaper.groove)
               : (selected
@@ -679,104 +621,136 @@ class _PresetIconTile extends StatelessWidget {
     final iconBorder = dark
         ? Colors.white.withValues(alpha: 0.14)
         : Colors.black.withValues(alpha: 0.08);
+    final accentColor = dark
+        ? colors.primary
+        : (warm ? WarmPaper.ink : colors.primary);
 
-    return PaperPressable(
-      key: ValueKey('app-icon-preset-${preset.key}'),
-      weight: PressWeight.light,
-      haptic: false,
-      borderRadius: BorderRadius.circular(18),
-      onTap: disabled ? null : onTap,
-      child: DecoratedBox(
-        decoration: ShapeDecoration(
-          color: wellColor,
-          shape: RoundedSuperellipseBorder(
-            borderRadius: BorderRadius.circular(18),
-            side: BorderSide(
-              color: borderColor,
-              width: selected ? 1.5 : 0.7,
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: preset.label,
+      child: PaperPressable(
+        key: ValueKey('app-icon-preset-${preset.key}'),
+        weight: PressWeight.light,
+        haptic: false,
+        borderRadius: BorderRadius.circular(18),
+        onTap: disabled ? null : onTap,
+        child: AnimatedContainer(
+          duration: animDuration,
+          curve: Curves.easeOutCubic,
+          decoration: ShapeDecoration(
+            color: wellColor,
+            shape: RoundedSuperellipseBorder(
+              borderRadius: BorderRadius.circular(18),
+              side: BorderSide(
+                color: borderColor,
+                width: selected ? 1.5 : 0.7,
+              ),
             ),
+            shadows: selected && !dark
+                ? [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.04),
+                      blurRadius: 10,
+                      offset: const Offset(0, 3),
+                    ),
+                  ]
+                : null,
           ),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 14, 12, 12),
-          child: Stack(
-            children: [
-              Positioned(
-                top: 0,
-                right: 0,
-                child: AnimatedOpacity(
-                  opacity: selected ? 1 : 0,
-                  duration: const Duration(milliseconds: 160),
-                  child: Icon(
-                    CupertinoIcons.checkmark_circle_fill,
-                    size: 18,
-                    color: dark
-                        ? colors.primary
-                        : (warm ? WarmPaper.ink : colors.primary),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 16, 12, 13),
+            child: Stack(
+              children: [
+                Positioned(
+                  top: 0,
+                  right: 0,
+                  child: AnimatedScale(
+                    scale: selected ? 1.0 : 0.65,
+                    duration: animDuration,
+                    curve: Curves.easeOutBack,
+                    child: AnimatedOpacity(
+                      opacity: selected ? 1.0 : 0.0,
+                      duration: animDuration,
+                      child: Icon(
+                        CupertinoIcons.checkmark_circle_fill,
+                        key: selected
+                            ? ValueKey('app-icon-selected-${preset.key}')
+                            : null,
+                        size: 18,
+                        color: accentColor,
+                      ),
+                    ),
                   ),
                 ),
-              ),
-              Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 60,
-                      height: 60,
-                      decoration: ShapeDecoration(
-                        shape: RoundedSuperellipseBorder(
-                          borderRadius: BorderRadius.circular(15),
-                          side: BorderSide(color: iconBorder, width: 0.7),
-                        ),
-                        shadows: [
-                          BoxShadow(
-                            color: Colors.black.withValues(
-                              alpha: dark ? 0.28 : 0.08,
+                Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      AnimatedScale(
+                        scale: selected ? 1.03 : 0.97,
+                        duration: animDuration,
+                        curve: Curves.easeOutCubic,
+                        child: Container(
+                          width: 68,
+                          height: 68,
+                          decoration: ShapeDecoration(
+                            shape: RoundedSuperellipseBorder(
+                              borderRadius: BorderRadius.circular(17),
+                              side: BorderSide(color: iconBorder, width: 0.7),
                             ),
-                            blurRadius: 10,
-                            offset: const Offset(0, 3),
+                            shadows: [
+                              BoxShadow(
+                                color: Colors.black.withValues(
+                                  alpha: dark
+                                      ? (selected ? 0.36 : 0.22)
+                                      : (selected ? 0.12 : 0.06),
+                                ),
+                                blurRadius: selected ? 14 : 8,
+                                offset: Offset(0, selected ? 5 : 2),
+                              ),
+                            ],
                           ),
-                        ],
-                      ),
-                      child: ClipPath(
-                        clipper: ShapeBorderClipper(
-                          shape: RoundedSuperellipseBorder(
-                            borderRadius: BorderRadius.circular(15),
-                          ),
-                        ),
-                        child: Image.asset(
-                          preset.assetPath,
-                          width: 60,
-                          height: 60,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, _, _) => ColoredBox(
-                            color: colors.surfaceContainerHighest,
-                            child: Icon(
-                              CupertinoIcons.app_fill,
-                              size: 28,
-                              color: muted,
+                          child: ClipPath(
+                            clipper: ShapeBorderClipper(
+                              shape: RoundedSuperellipseBorder(
+                                borderRadius: BorderRadius.circular(17),
+                              ),
+                            ),
+                            child: Image.asset(
+                              preset.assetPath,
+                              width: 68,
+                              height: 68,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, _, _) => ColoredBox(
+                                color: colors.surfaceContainerHighest,
+                                child: Icon(
+                                  CupertinoIcons.app_fill,
+                                  size: 30,
+                                  color: muted,
+                                ),
+                              ),
                             ),
                           ),
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 10),
-                    Text(
-                      preset.label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: selected
-                            ? FontWeight.w600
-                            : FontWeight.w500,
-                        color: ink,
+                      const SizedBox(height: 11),
+                      Text(
+                        preset.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: selected
+                              ? FontWeight.w600
+                              : FontWeight.w500,
+                          color: selected ? ink : muted,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -790,16 +764,21 @@ class _ShortcutPreviewTile extends StatelessWidget {
     required this.label,
     required this.dark,
     required this.warm,
+    required this.reducedMotion,
+    required this.onTap,
   });
 
   final String? imagePath;
   final String label;
   final bool dark;
   final bool warm;
+  final bool reducedMotion;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final ink = warm ? WarmPaper.ink : colors.onSurface;
     final muted = warm ? WarmPaper.inkMuted : colors.onSurfaceVariant;
     final placeholderBg = dark
         ? Colors.white.withValues(alpha: 0.08)
@@ -807,45 +786,120 @@ class _ShortcutPreviewTile extends StatelessWidget {
     final borderColor = dark
         ? Colors.white.withValues(alpha: 0.14)
         : Colors.black.withValues(alpha: 0.09);
+    final badgeBg = dark
+        ? colors.primary
+        : (warm ? WarmPaper.ink : colors.primary);
+    final badgeFg = dark
+        ? colors.onPrimary
+        : (warm ? WarmPaper.card : colors.onPrimary);
+    final hasImage = imagePath != null;
 
     return SizedBox(
-      width: 72,
+      width: 78,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Container(
-            width: 64,
-            height: 64,
-            decoration: ShapeDecoration(
-              color: placeholderBg,
-              shape: RoundedSuperellipseBorder(
-                borderRadius: BorderRadius.circular(16),
-                side: BorderSide(color: borderColor, width: 0.8),
-              ),
-            ),
-            child: ClipPath(
-              clipper: ShapeBorderClipper(
-                shape: RoundedSuperellipseBorder(
-                  borderRadius: BorderRadius.circular(16),
-                ),
-              ),
-              child: imagePath != null
-                  ? Image.file(
-                      File(imagePath!),
-                      key: const ValueKey('custom-icon-preview-image'),
-                      width: 64,
-                      height: 64,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) => Icon(
-                        CupertinoIcons.photo,
-                        size: 26,
-                        color: muted,
+          PaperPressable(
+            key: const ValueKey('custom-icon-preview-tap'),
+            weight: PressWeight.light,
+            haptic: false,
+            borderRadius: BorderRadius.circular(18),
+            onTap: onTap,
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                AnimatedContainer(
+                  duration: reducedMotion
+                      ? Duration.zero
+                      : const Duration(milliseconds: 200),
+                  width: 72,
+                  height: 72,
+                  decoration: ShapeDecoration(
+                    color: placeholderBg,
+                    shape: RoundedSuperellipseBorder(
+                      borderRadius: BorderRadius.circular(18),
+                      side: BorderSide(
+                        color: hasImage
+                            ? (dark
+                                  ? Colors.white.withValues(alpha: 0.20)
+                                  : Colors.black.withValues(alpha: 0.12))
+                            : borderColor,
+                        width: 0.8,
                       ),
-                    )
-                  : Icon(CupertinoIcons.photo, size: 26, color: muted),
+                    ),
+                    shadows: hasImage
+                        ? [
+                            BoxShadow(
+                              color: Colors.black.withValues(
+                                alpha: dark ? 0.34 : 0.12,
+                              ),
+                              blurRadius: 12,
+                              offset: const Offset(0, 4),
+                            ),
+                          ]
+                        : null,
+                  ),
+                  child: ClipPath(
+                    clipper: ShapeBorderClipper(
+                      shape: RoundedSuperellipseBorder(
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                    ),
+                    child: AnimatedSwitcher(
+                      duration: reducedMotion
+                          ? Duration.zero
+                          : const Duration(milliseconds: 200),
+                      child: hasImage
+                          ? Image.file(
+                              File(imagePath!),
+                              key: const ValueKey('custom-icon-preview-image'),
+                              width: 72,
+                              height: 72,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, _, _) => Icon(
+                                CupertinoIcons.photo,
+                                size: 28,
+                                color: muted,
+                              ),
+                            )
+                          : Icon(
+                              CupertinoIcons.photo_on_rectangle,
+                              key: const ValueKey('custom-icon-preview-empty'),
+                              size: 28,
+                              color: muted,
+                            ),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  right: -4,
+                  bottom: -4,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: badgeBg,
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: colors.surfaceContainerLowest,
+                        width: 2.0,
+                      ),
+                    ),
+                    child: SizedBox(
+                      width: 22,
+                      height: 22,
+                      child: Icon(
+                        hasImage
+                            ? CupertinoIcons.camera_fill
+                            : CupertinoIcons.plus,
+                        size: 11.5,
+                        color: badgeFg,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
           Text(
             label,
             key: const ValueKey('custom-icon-preview-label'),
@@ -853,9 +907,9 @@ class _ShortcutPreviewTile extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             textAlign: TextAlign.center,
             style: TextStyle(
-              fontSize: 11.5,
+              fontSize: 12,
               fontWeight: FontWeight.w500,
-              color: muted,
+              color: hasImage ? ink : muted,
             ),
           ),
         ],
@@ -872,6 +926,7 @@ class _IconActionButton extends StatelessWidget {
     required this.background,
     required this.foreground,
     required this.borderColor,
+    required this.reducedMotion,
     required this.onTap,
   });
 
@@ -880,6 +935,7 @@ class _IconActionButton extends StatelessWidget {
   final Color background;
   final Color foreground;
   final Color borderColor;
+  final bool reducedMotion;
   final VoidCallback? onTap;
 
   @override
@@ -889,7 +945,11 @@ class _IconActionButton extends StatelessWidget {
       haptic: false,
       borderRadius: BorderRadius.circular(14),
       onTap: onTap,
-      child: DecoratedBox(
+      child: AnimatedContainer(
+        duration: reducedMotion
+            ? Duration.zero
+            : const Duration(milliseconds: 180),
+        curve: Curves.easeOutCubic,
         decoration: ShapeDecoration(
           color: background,
           shape: RoundedSuperellipseBorder(
@@ -900,7 +960,7 @@ class _IconActionButton extends StatelessWidget {
           ),
         ),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 42),
+          constraints: const BoxConstraints(minHeight: 44),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             child: Row(
