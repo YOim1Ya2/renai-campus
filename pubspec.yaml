@@ -1,7 +1,7 @@
 name: renai_campus
 description: "天津仁爱学院一站式 Android 校园应用（仁爱校园）"
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.1.0+3
 
 environment:
   sdk: ^3.14.0

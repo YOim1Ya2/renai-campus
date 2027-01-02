@@ -226,6 +226,43 @@ void main() {
       expect(newerSilent.status, AppUpdateStatus.updateAvailable);
       expect(newerSilent.hasUpdate, isTrue);
     });
+
+    test('resolveDefaultEndpoints prepends valid HTTPS override and ignores invalid values', () {
+      final baseline = AppUpdateService.resolveDefaultEndpoints();
+      expect(baseline, AppUpdateService.defaultEndpoints);
+      expect(baseline.length, 2);
+
+      const override =
+          'https://raw.githubusercontent.com/YOim1Ya2/renai-campus/integration/renai-campus/version.json';
+      final withOverride = AppUpdateService.resolveDefaultEndpoints(
+        overrideUrl: '  $override  ',
+      );
+      expect(withOverride.first, Uri.parse(override));
+      expect(withOverride.sublist(1), baseline);
+
+      // Deduplicates when override matches an existing default endpoint.
+      final deduped = AppUpdateService.resolveDefaultEndpoints(
+        overrideUrl: baseline.last.toString(),
+      );
+      expect(deduped.first, baseline.last);
+      expect(deduped.length, baseline.length);
+
+      // Non-https, empty, or malformed overrides keep default endpoints unchanged.
+      for (final invalid in [
+        '',
+        '   ',
+        'http://example.com/version.json',
+        'javascript:alert(1)',
+        'https://',
+        'not a url',
+      ]) {
+        expect(
+          AppUpdateService.resolveDefaultEndpoints(overrideUrl: invalid),
+          baseline,
+          reason: 'invalid=$invalid',
+        );
+      }
+    });
   });
 
   group('Update UI integration', () {

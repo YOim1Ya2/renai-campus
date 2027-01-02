@@ -266,7 +266,7 @@ class AppUpdateService {
 
   static const String ignoredBuildKey = 'app_update_ignored_build_number';
 
-  static final List<Uri> defaultEndpoints = List<Uri>.unmodifiable([
+  static final List<Uri> _builtinEndpoints = List<Uri>.unmodifiable([
     // 预留自有官网 version.json 直链位：未来接入自有域名时置于最前，保留下方双回退。
     // Uri.parse('https://example.com/version.json'),
     Uri.parse(
@@ -276,6 +276,27 @@ class AppUpdateService {
       'https://raw.githubusercontent.com/YOim1Ya2/renai-campus/main/version.json',
     ),
   ]);
+
+  static final List<Uri> defaultEndpoints = resolveDefaultEndpoints(
+    overrideUrl: const String.fromEnvironment('UPDATE_MANIFEST_URL'),
+  );
+
+  @visibleForTesting
+  static List<Uri> resolveDefaultEndpoints({String overrideUrl = ''}) {
+    final trimmed = overrideUrl.trim();
+    if (trimmed.isEmpty) return _builtinEndpoints;
+    final uri = Uri.tryParse(trimmed);
+    if (uri == null ||
+        uri.scheme.toLowerCase() != 'https' ||
+        uri.host.isEmpty) {
+      return _builtinEndpoints;
+    }
+    return List<Uri>.unmodifiable([
+      uri,
+      for (final endpoint in _builtinEndpoints)
+        if (endpoint != uri) endpoint,
+    ]);
+  }
 
   final http.Client? _client;
   final List<Uri> _endpoints;

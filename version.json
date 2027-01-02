@@ -1,13 +1,16 @@
 {
-  "latestVersion": "1.0.0",
-  "latestBuildNumber": 1,
+  "latestVersion": "1.1.0",
+  "latestBuildNumber": 3,
   "minSupportedBuildNumber": 1,
   "releaseNotes": [
-    "v1.0.0 正式版基线"
+    "支持 Android 应用内下载更新、SHA-256 完整性校验与覆盖安装",
+    "本次为 v1.1.0-rc1 应用内更新真机演练验证包"
   ],
-  "downloadUrl": "https://github.com/YOim1Ya2/renai-campus/releases/latest",
-  "apkDownloadUrls": [],
-  "apkSha256": "",
-  "apkSizeBytes": 0,
-  "updatedAt": "2026-12-29"
+  "downloadUrl": "https://github.com/YOim1Ya2/renai-campus/releases/tag/v1.1.0-rc1",
+  "apkDownloadUrls": [
+    "https://github.com/YOim1Ya2/renai-campus/releases/download/v1.1.0-rc1/Renai-v1.1.0-arm64.apk"
+  ],
+  "apkSha256": "cf312cee9d8113d878c19223609e941bcf980cadce360bd6eb824d1f303d88d3",
+  "apkSizeBytes": 15002011,
+  "updatedAt": "2027-01-02"
 }
