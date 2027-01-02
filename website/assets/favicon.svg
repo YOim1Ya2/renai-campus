@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="108" height="108" role="img" aria-label="仁爱校园 R 点阵图标">
+  <defs>
+    <radialGradient id="paper-bg" cx="28" cy="22" r="115" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FDFBF7" />
+      <stop offset="55%" stop-color="#F7F5F0" />
+      <stop offset="100%" stop-color="#EFECE4" />
+    </radialGradient>
+    <radialGradient id="ink-dot" cx="35%" cy="32%" r="72%">
+      <stop offset="0%" stop-color="#3B3935" />
+      <stop offset="55%" stop-color="#1B1A18" />
+      <stop offset="100%" stop-color="#11100E" />
+    </radialGradient>
+    <radialGradient id="water-glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#007AFF" stop-opacity="0.34" />
+      <stop offset="55%" stop-color="#007AFF" stop-opacity="0.10" />
+      <stop offset="100%" stop-color="#007AFF" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="water-dot" cx="36%" cy="32%" r="70%">
+      <stop offset="0%" stop-color="#8AC6FF" />
+      <stop offset="50%" stop-color="#1E8EFF" />
+      <stop offset="100%" stop-color="#0066E0" />
+    </radialGradient>
+  </defs>
+
+  <rect x="2" y="2" width="104" height="104" rx="24" fill="url(#paper-bg)" stroke="#181816" stroke-opacity="0.08" stroke-width="1" />
+
+  <!-- Subtle contact shadows matching ic_launcher_classic_foreground.xml -->
+  <g fill="#1B1A18" fill-opacity="0.12">
+    <circle cx="37.2" cy="33.9" r="3.45" />
+    <circle cx="45.6" cy="33.9" r="3.45" />
+    <circle cx="54.0" cy="33.9" r="3.45" />
+    <circle cx="62.4" cy="33.9" r="3.45" />
+    <circle cx="37.2" cy="42.3" r="3.45" />
+    <circle cx="45.6" cy="42.3" r="3.45" />
+    <circle cx="70.8" cy="42.3" r="3.45" />
+    <circle cx="37.2" cy="50.7" r="3.45" />
+    <circle cx="45.6" cy="50.7" r="3.45" />
+    <circle cx="70.8" cy="50.7" r="3.45" />
+    <circle cx="37.2" cy="59.1" r="3.45" />
+    <circle cx="45.6" cy="59.1" r="3.45" />
+    <circle cx="54.0" cy="59.1" r="3.45" />
+    <circle cx="62.4" cy="59.1" r="3.45" />
+    <circle cx="37.2" cy="67.5" r="3.45" />
+    <circle cx="45.6" cy="67.5" r="3.45" />
+    <circle cx="62.4" cy="67.5" r="3.45" />
+    <circle cx="37.2" cy="75.9" r="3.45" />
+    <circle cx="45.6" cy="75.9" r="3.45" />
+  </g>
+
+  <!-- 19 dark ink dot-matrix nodes forming 5x6 R -->
+  <g fill="url(#ink-dot)">
+    <!-- Row 0 -->
+    <circle cx="37.2" cy="33.0" r="3.25" />
+    <circle cx="45.6" cy="33.0" r="3.25" />
+    <circle cx="54.0" cy="33.0" r="3.25" />
+    <circle cx="62.4" cy="33.0" r="3.25" />
+    <!-- Row 1 -->
+    <circle cx="37.2" cy="41.4" r="3.25" />
+    <circle cx="45.6" cy="41.4" r="3.25" />
+    <circle cx="70.8" cy="41.4" r="3.25" />
+    <!-- Row 2 -->
+    <circle cx="37.2" cy="49.8" r="3.25" />
+    <circle cx="45.6" cy="49.8" r="3.25" />
+    <circle cx="70.8" cy="49.8" r="3.25" />
+    <!-- Row 3 -->
+    <circle cx="37.2" cy="58.2" r="3.25" />
+    <circle cx="45.6" cy="58.2" r="3.25" />
+    <circle cx="54.0" cy="58.2" r="3.25" />
+    <circle cx="62.4" cy="58.2" r="3.25" />
+    <!-- Row 4 -->
+    <circle cx="37.2" cy="66.6" r="3.25" />
+    <circle cx="45.6" cy="66.6" r="3.25" />
+    <circle cx="62.4" cy="66.6" r="3.25" />
+    <!-- Row 5 -->
+    <circle cx="37.2" cy="75.0" r="3.25" />
+    <circle cx="45.6" cy="75.0" r="3.25" />
+  </g>
+
+  <!-- 20th dot: Water-code blue liquid glass accent at (4, 5) = (70.8, 75.0) -->
+  <circle cx="70.8" cy="75.0" r="5.8" fill="url(#water-glow)" />
+  <circle cx="70.8" cy="75.0" r="3.35" fill="url(#water-dot)" />
+  <circle cx="69.8" cy="73.9" r="0.95" fill="#FFFFFF" fill-opacity="0.8" />
+</svg>

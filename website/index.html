@@ -1,0 +1,863 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="light dark" />
+  <meta name="description" content="仁爱校园（Renai）——个人开发者维护的天津仁爱学院开源校园工具：暖石纸与液态玻璃设计，课表、成绩、水码、桌面小组件、快递取件与七套纸感配色。" />
+  <title>仁爱校园 · 天津仁爱学院开源校园工具</title>
+  <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg" />
+  <script>
+    (function () {
+      var mode = "system";
+      try {
+        var saved = localStorage.getItem("renai_theme_mode");
+        if (saved === "light" || saved === "dark") mode = saved;
+      } catch (e) {}
+      var meta = document.querySelector('meta[name="color-scheme"]');
+      if (meta) meta.content = mode === "system" ? "light dark" : mode;
+      var prefersDark = false;
+      try {
+        prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+      } catch (e) {}
+      var resolved = mode === "system" ? (prefersDark ? "dark" : "light") : mode;
+      var root = document.documentElement;
+      root.dataset.themeMode = mode;
+      root.dataset.theme = resolved;
+    })();
+  </script>
+  <link rel="stylesheet" href="./styles/tokens.css" />
+  <link rel="stylesheet" href="./styles/layout.css" />
+  <link rel="stylesheet" href="./styles/components.css" />
+  <script defer src="./scripts/config.js"></script>
+  <script defer src="./scripts/widget-demo.js"></script>
+  <script defer src="./scripts/fluid-card.js"></script>
+  <script defer src="./scripts/main.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#overview">跳到主要内容</a>
+
+  <!-- ================================================================
+       Floating 48px Minimalist Hairline Glass Navigation Bar
+       ================================================================ -->
+  <header id="site-header" class="site-header">
+    <div class="container nav-inner">
+      <a class="brand-link" href="#overview" aria-label="Renai 仁爱校园返回顶部">
+        <!-- Exact 20-dot 5x6 dot-matrix R from ic_launcher_classic_foreground.xml -->
+        <svg class="brand-r-svg" viewBox="28 24 52 60" aria-hidden="true" focusable="false">
+          <circle class="r-dot" cx="37.2" cy="33.0" r="3.25" style="--d: 0" />
+          <circle class="r-dot" cx="45.6" cy="33.0" r="3.25" style="--d: 1" />
+          <circle class="r-dot" cx="54.0" cy="33.0" r="3.25" style="--d: 2" />
+          <circle class="r-dot" cx="62.4" cy="33.0" r="3.25" style="--d: 3" />
+          <circle class="r-dot" cx="37.2" cy="41.4" r="3.25" style="--d: 1" />
+          <circle class="r-dot" cx="45.6" cy="41.4" r="3.25" style="--d: 2" />
+          <circle class="r-dot" cx="70.8" cy="41.4" r="3.25" style="--d: 5" />
+          <circle class="r-dot" cx="37.2" cy="49.8" r="3.25" style="--d: 2" />
+          <circle class="r-dot" cx="45.6" cy="49.8" r="3.25" style="--d: 3" />
+          <circle class="r-dot" cx="70.8" cy="49.8" r="3.25" style="--d: 6" />
+          <circle class="r-dot" cx="37.2" cy="58.2" r="3.25" style="--d: 3" />
+          <circle class="r-dot" cx="45.6" cy="58.2" r="3.25" style="--d: 4" />
+          <circle class="r-dot" cx="54.0" cy="58.2" r="3.25" style="--d: 5" />
+          <circle class="r-dot" cx="62.4" cy="58.2" r="3.25" style="--d: 6" />
+          <circle class="r-dot" cx="37.2" cy="66.6" r="3.25" style="--d: 4" />
+          <circle class="r-dot" cx="45.6" cy="66.6" r="3.25" style="--d: 5" />
+          <circle class="r-dot" cx="62.4" cy="66.6" r="3.25" style="--d: 7" />
+          <circle class="r-dot" cx="37.2" cy="75.0" r="3.25" style="--d: 5" />
+          <circle class="r-dot" cx="45.6" cy="75.0" r="3.25" style="--d: 6" />
+          <circle class="r-dot-water" cx="70.8" cy="75.0" r="3.35" style="--d: 9" />
+        </svg>
+        <span class="brand-wordmark">Renai</span>
+      </a>
+
+      <nav class="nav-links" aria-label="页面导航">
+        <a class="nav-link" href="#gallery">亮点</a>
+        <a class="nav-link" href="#craft">手感</a>
+        <a class="nav-link" href="#themes">配色</a>
+        <a class="nav-link" href="#download">下载</a>
+      </nav>
+
+      <div class="nav-actions">
+        <div class="theme-segment" role="group" aria-label="深浅色外观切换">
+          <button type="button" class="theme-btn" data-theme-choice="system" aria-pressed="true" aria-label="跟随系统外观" title="跟随系统">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+              <rect x="3" y="4" width="14" height="10" rx="2" />
+              <path d="M7 17h6M10 14v3" stroke-linecap="round" />
+            </svg>
+          </button>
+          <button type="button" class="theme-btn" data-theme-choice="light" aria-pressed="false" aria-label="浅色暖纸白" title="浅色">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+              <circle cx="10" cy="10" r="3.5" />
+              <path d="M10 2.6v1.8M10 15.6v1.8M2.6 10h1.8M15.6 10h1.8M4.8 4.8l1.3 1.3M13.9 13.9l1.3 1.3M15.2 4.8l-1.3 1.3M6.1 13.9l-1.3 1.3" stroke-linecap="round" />
+            </svg>
+          </button>
+          <button type="button" class="theme-btn" data-theme-choice="dark" aria-pressed="false" aria-label="深色深暖炭" title="深色">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+              <path d="M15.4 12.6A6 6 0 0 1 7.4 4.6a6.2 6.2 0 1 0 8 8Z" stroke-linejoin="round" />
+            </svg>
+          </button>
+        </div>
+
+        <a id="nav-download-btn" class="nav-download-btn" data-apk-download href="https://github.com/YOim1Ya2/renai-campus/releases/download/v1.1.0-rc1/Renai-v1.1.0-arm64.apk">获取</a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- ================================================================
+         ACT 1: Cinematic Opening Hero + 3-Phone Scroll-Driven Triptych
+         ================================================================ -->
+    <section id="overview" class="hero-section">
+      <div class="container">
+        <div class="hero-copy">
+          <p class="hero-kicker">
+            <span>天津仁爱学院开源校园工具</span>
+            <span class="kicker-dot" aria-hidden="true">·</span>
+            <span class="hero-version-inline tabular-nums">
+              <span id="version-loader" class="dot-matrix-loader" aria-hidden="true">
+                <span style="--diag: 0; --static-op: 1"></span>
+                <span style="--diag: 1; --static-op: 0.76"></span>
+                <span style="--diag: 2; --static-op: 0.54"></span>
+                <span style="--diag: 1; --static-op: 0.76"></span>
+                <span style="--diag: 2; --static-op: 0.54"></span>
+                <span style="--diag: 3; --static-op: 0.36"></span>
+                <span style="--diag: 2; --static-op: 0.54"></span>
+                <span style="--diag: 3; --static-op: 0.36"></span>
+                <span style="--diag: 4; --static-op: 0.22"></span>
+              </span>
+              <span id="hero-version-text">v1.1.0</span>
+            </span>
+          </p>
+
+          <h1 class="hero-title">仁爱校园</h1>
+          <p class="hero-claim">课表、水码与校园日常，轻若无物。</p>
+
+          <div class="hero-cta-row">
+            <a id="primary-apk-btn" class="btn-pill-primary" data-apk-download href="https://github.com/YOim1Ya2/renai-campus/releases/download/v1.1.0-rc1/Renai-v1.1.0-arm64.apk">
+              下载 Android 版
+            </a>
+            <div class="hero-sub-links">
+              <button type="button" class="text-link" data-open-ios>iOS 侧载 ›</button>
+              <a class="text-link text-link--muted" href="#download">校验码 ›</a>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Sculpted 3-Phone Circular Focal Ring Stage -->
+      <div class="hero-triptych-shell">
+        <div class="hero-ambient-glow" aria-hidden="true"></div>
+        <div id="hero-triptych" class="hero-triptych" data-active-index="1" role="region" aria-roledescription="carousel" aria-label="仁爱校园真机界面三屏循环展示">
+          <!-- Phone 0: 7-Column Translucent Timetable -->
+          <button type="button" class="triptych-phone" data-phone-index="0" data-phone-id="timetable" data-pos="left" aria-label="切换到琉璃周课表界面">
+            <span class="device-frame">
+              <span class="device-screen">
+                <span class="device-notch-bar" aria-hidden="true">
+                  <span class="device-time tabular-nums">9:41</span>
+                  <span class="device-island"></span>
+                  <span class="device-signal">5G</span>
+                </span>
+                <img
+                  class="device-img"
+                  data-light-src="./assets/screens/timetable-light.webp"
+                  data-dark-src="./assets/screens/timetable-dark.webp"
+                  src="./assets/screens/timetable-light.webp"
+                  alt="仁爱校园 7 列琉璃周课表真机界面"
+                  width="760"
+                  height="1576"
+                  decoding="async"
+                />
+              </span>
+            </span>
+          </button>
+
+          <!-- Phone 1 (Initial Center LCP): Today Screen with Pixel Koi + Liquid Glass Dock -->
+          <button type="button" class="triptych-phone" data-phone-index="1" data-phone-id="today" data-pos="center" aria-label="切换到今日主界面">
+            <span class="device-frame">
+              <span class="device-screen">
+                <span class="device-notch-bar" aria-hidden="true">
+                  <span class="device-time tabular-nums">9:41</span>
+                  <span class="device-island"></span>
+                  <span class="device-signal">5G</span>
+                </span>
+                <img
+                  class="device-img"
+                  data-light-src="./assets/screens/today-light.webp"
+                  data-dark-src="./assets/screens/today-dark.webp"
+                  src="./assets/screens/today-light.webp"
+                  alt="仁爱校园今日页真机界面，暖石纸底与水墨像素锦鲤"
+                  width="760"
+                  height="1576"
+                  fetchpriority="high"
+                  decoding="async"
+                />
+              </span>
+            </span>
+          </button>
+
+          <!-- Phone 2: Campus Academic Hub (Light) / Twilight Desktop Widget (Dark) -->
+          <button type="button" class="triptych-phone" data-phone-index="2" data-phone-id="campus" data-pos="right" aria-label="切换到校园与桌面小组件界面">
+            <span class="device-frame">
+              <span class="device-screen">
+                <span class="device-notch-bar" aria-hidden="true">
+                  <span class="device-time tabular-nums">9:41</span>
+                  <span class="device-island"></span>
+                  <span class="device-signal">5G</span>
+                </span>
+                <img
+                  class="device-img"
+                  data-light-src="./assets/screens/campus-light.webp"
+                  data-dark-src="./assets/screens/widget-dark-phone.webp"
+                  src="./assets/screens/campus-light.webp"
+                  alt="仁爱校园学业速览、本学期水韵进度与桌面小组件真机界面"
+                  width="760"
+                  height="1576"
+                  decoding="async"
+                />
+              </span>
+            </span>
+          </button>
+        </div>
+
+        <div class="triptych-switcher" role="group" aria-label="循环切换主视觉画面">
+          <button type="button" class="triptych-pill" data-phone-pick="0" aria-pressed="false">琉璃课表</button>
+          <button type="button" class="triptych-pill" data-phone-pick="1" aria-pressed="true">今日</button>
+          <button type="button" class="triptych-pill" data-phone-pick="2" aria-pressed="false">校园</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================
+         ACT 2: Apple Signature Full-Bleed Horizontal Feature Gallery
+         ================================================================ -->
+    <section id="gallery" class="gallery-section" aria-labelledby="gallery-heading">
+      <div class="container">
+        <div class="gallery-header" data-reveal>
+          <div>
+            <p class="section-eyebrow">核心体验</p>
+            <h2 id="gallery-heading" class="section-heading">每一屏，都经得起细看。</h2>
+          </div>
+
+          <div class="carousel-nav-group">
+            <button id="carousel-prev" type="button" class="carousel-arrow" data-direction="previous" aria-label="上一张特性画卡">
+              <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+                <path d="M12.5 4.5 7 10l5.5 5.5" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </button>
+            <button id="carousel-next" type="button" class="carousel-arrow" data-direction="next" aria-label="下一张特性画卡">
+              <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+                <path d="M7.5 4.5 13 10l-5.5 5.5" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="carousel-region" role="region" aria-roledescription="carousel" aria-label="仁爱校园真机界面特写画廊">
+        <div id="feature-carousel" class="carousel-track" tabindex="0" role="group" aria-label="功能画卡列表">
+          <!-- Slide 1: 7-Column Glass Timetable (Bleed Top-Half Macro) -->
+          <article class="gallery-card gallery-card--bleed" role="group" aria-roledescription="slide" aria-label="第 1 张，共 6 张：琉璃周课表" data-marker-name="琉璃周课表">
+            <div class="gallery-card-head">
+              <h3 class="gallery-card-title">琉璃周课表</h3>
+              <p class="gallery-card-sub">七列跨节流光，长按空白格即添。</p>
+            </div>
+            <div class="gallery-bleed-device">
+              <img
+                class="gallery-bleed-img"
+                data-light-src="./assets/screens/timetable-macro-light.webp"
+                data-dark-src="./assets/screens/timetable-macro-dark.webp"
+                src="./assets/screens/timetable-macro-light.webp"
+                alt="7 列琉璃周课表真机特写"
+                width="960"
+                height="1280"
+                loading="lazy"
+                decoding="async"
+              />
+            </div>
+          </article>
+
+          <!-- Slide 2: Real 4x2 Desktop Widget on Twilight Wallpaper (Full-Bleed Keynote Photo) -->
+          <article class="gallery-card gallery-card--photo" role="group" aria-roledescription="slide" aria-label="第 2 张，共 6 张：桌面水韵小组件" data-marker-name="桌面小组件">
+            <img
+              class="gallery-photo-bg"
+              src="./assets/screens/widget-hero.webp"
+              alt="手机桌面 4×2 水韵毛玻璃课程小组件实拍"
+              width="1000"
+              height="1222"
+              loading="lazy"
+              decoding="async"
+            />
+            <div class="gallery-photo-scrim" aria-hidden="true"></div>
+            <div class="gallery-card-head gallery-card-head--over">
+              <h3 class="gallery-card-title">桌面水韵小组件</h3>
+              <p class="gallery-card-sub">抬眼即见下一节，色盘随课流转。</p>
+            </div>
+          </article>
+
+          <!-- Slide 3: 15-Second Offline Water-Code Modal -->
+          <article class="gallery-card gallery-card--studio" role="group" aria-roledescription="slide" aria-label="第 3 张，共 6 张：15 秒断网水码" data-marker-name="断网长效水码">
+            <div class="gallery-card-head">
+              <h3 class="gallery-card-title">15 秒断网出码</h3>
+              <p class="gallery-card-sub">飞行模式一次复制，免抓包长效预热。</p>
+            </div>
+            <div class="gallery-studio-frame">
+              <img
+                class="gallery-studio-img"
+                src="./assets/screens/water-modal.webp"
+                alt="仁爱校园用水码 15 秒断网长效绑定真机弹窗"
+                width="920"
+                height="968"
+                loading="lazy"
+                decoding="async"
+              />
+            </div>
+            <div class="gallery-step-whisper tabular-nums" aria-label="15 秒断网配置四步路径">
+              <span>01 进水控</span>
+              <span aria-hidden="true">→</span>
+              <span>02 开飞行</span>
+              <span aria-hidden="true">→</span>
+              <span>03 复制链接</span>
+              <span aria-hidden="true">→</span>
+              <span>04 自动绑定</span>
+            </div>
+          </article>
+
+          <!-- Slide 4: Obsidian Glass Lockscreen Reminder Notification (Full-Bleed Dark Photo) -->
+          <article class="gallery-card gallery-card--photo gallery-card--darkphoto" role="group" aria-roledescription="slide" aria-label="第 4 张，共 6 张：课前毛玻璃提醒" data-marker-name="课前提醒">
+            <img
+              class="gallery-photo-bg gallery-photo-bg--notif"
+              src="./assets/screens/notif-card.webp"
+              alt="Android 通知中心仁爱校园透明毛玻璃课前提醒实拍"
+              width="1000"
+              height="1250"
+              loading="lazy"
+              decoding="async"
+            />
+            <div class="gallery-photo-scrim gallery-photo-scrim--bottom" aria-hidden="true"></div>
+            <div class="gallery-card-head gallery-card-head--over-bottom">
+              <h3 class="gallery-card-title">课前提醒，抬腕可见</h3>
+              <p class="gallery-card-sub">透明大卡片直达周课表，零精确闹钟权限。</p>
+            </div>
+          </article>
+
+          <!-- Slide 5: Multi-Platform Express Pickup Modal -->
+          <article class="gallery-card gallery-card--studio" role="group" aria-roledescription="slide" aria-label="第 5 张，共 6 张：多驿站快递取件" data-marker-name="快递取件">
+            <div class="gallery-card-head">
+              <h3 class="gallery-card-title">多驿站快递取件</h3>
+              <p class="gallery-card-sub">身份码与待取件一页收拢，短信仅本地解析。</p>
+            </div>
+            <div class="gallery-studio-frame">
+              <img
+                class="gallery-studio-img"
+                src="./assets/screens/express-modal.webp"
+                alt="仁爱校园快递取件多平台聚合真机弹窗"
+                width="920"
+                height="904"
+                loading="lazy"
+                decoding="async"
+              />
+            </div>
+          </article>
+
+          <!-- Slide 6: Academic Hub & Campus Tools (Bleed Macro) -->
+          <article class="gallery-card gallery-card--bleed" role="group" aria-roledescription="slide" aria-label="第 6 张，共 6 张：学业与校园直达" data-marker-name="校园工具箱">
+            <div class="gallery-card-head">
+              <h3 class="gallery-card-title">学业与校园直达</h3>
+              <p class="gallery-card-sub">成绩、考试、空教室与校园地图，全量离线缓存。</p>
+            </div>
+            <div class="gallery-bleed-device">
+              <img
+                class="gallery-bleed-img"
+                src="./assets/screens/campus-macro.webp"
+                alt="仁爱校园学业速览、本学期进度与校园工具真机界面"
+                width="960"
+                height="1786"
+                loading="lazy"
+                decoding="async"
+              />
+            </div>
+          </article>
+        </div>
+
+        <p id="carousel-status" class="visually-hidden" role="status" aria-live="polite"></p>
+        <nav id="carousel-markers" class="carousel-markers" aria-label="选择画廊幻灯片"></nav>
+      </div>
+    </section>
+
+    <!-- ================================================================
+         ACT 3: Mid-Page Dark Editorial Interlude (#111110 Cinema Room)
+         Two living interactive exhibits that truly glow in the dark
+         ================================================================ -->
+    <section id="craft" class="dark-interlude" aria-labelledby="craft-heading">
+      <div class="dark-interlude-glow" aria-hidden="true"></div>
+      <div class="container">
+        <div class="section-intro section-intro--center" data-reveal>
+          <p class="section-eyebrow">原生手感</p>
+          <h2 id="craft-heading" class="section-heading">指尖的物理呼吸。</h2>
+          <p class="section-lead">直接在浏览器里，试一试应用内的丝绸流体与水韵毛玻璃。</p>
+        </div>
+
+        <div class="craft-stack">
+          <!-- Living Exhibit 1: Oversized Semester Watercolor Fluid Progress -->
+          <div class="craft-exhibit" data-reveal>
+            <div
+              id="fluid-card"
+              class="fluid-card-wrap"
+              role="slider"
+              tabindex="0"
+              aria-label="本学期水韵流体进度卡，左右拖动或按方向键预览第 1 至 20 周"
+              aria-valuemin="1"
+              aria-valuemax="20"
+              aria-valuenow="12"
+              aria-valuetext="第 12 / 20 周，60%"
+            >
+              <canvas id="fluid-canvas" class="fluid-canvas" aria-hidden="true"></canvas>
+              <div class="fluid-overlay">
+                <div class="fluid-top-row">
+                  <div>
+                    <p id="fluid-term-label" class="fluid-term">2026–2027 学年第一学期</p>
+                    <p id="fluid-week-label" class="fluid-week tabular-nums">第 12 / 20 周</p>
+                  </div>
+                  <div class="fluid-percent tabular-nums" aria-hidden="true">
+                    <span id="fluid-percent-num" class="fluid-percent-num">60</span>
+                    <span class="fluid-percent-unit">%</span>
+                  </div>
+                </div>
+
+                <div class="fluid-rail-row">
+                  <div class="fluid-rail" aria-hidden="true">
+                    <div id="fluid-rail-fill" class="fluid-rail-fill"></div>
+                    <div id="fluid-rail-thumb" class="fluid-rail-thumb"></div>
+                  </div>
+                  <span class="fluid-drag-hint">左右拖动预览 · 松手回弹</span>
+                </div>
+              </div>
+            </div>
+            <p class="craft-caption">
+              <strong>本学期水韵丝绸</strong> — 拖动预览任意教学周，松手感受阻尼弹簧回弹。
+            </p>
+          </div>
+
+          <!-- Living Exhibit 2: Interactive 4x2 Frosted Glass Desktop Widget Stage -->
+          <div class="craft-exhibit" data-reveal>
+            <div id="widget-stage" class="widget-stage" data-wallpaper="dark">
+              <div class="widget-stage-bar">
+                <div class="wallpaper-switch" role="group" aria-label="切换桌面壁纸环境">
+                  <button type="button" class="wallpaper-btn" data-wallpaper-choice="dark" aria-pressed="true">夜景壁纸</button>
+                  <button type="button" class="wallpaper-btn" data-wallpaper-choice="light" aria-pressed="false">浅纸壁纸</button>
+                </div>
+                <span class="widget-hue-caption">
+                  <span id="widget-hue-swatch" class="widget-hue-dot" aria-hidden="true"></span>
+                  <span id="widget-hue-label">翡翠松绿</span>
+                </span>
+              </div>
+
+              <div id="widget-card" class="widget-card">
+                <div class="widget-fluid-layer" aria-hidden="true"></div>
+                <div class="widget-shield-layer" aria-hidden="true"></div>
+                <div class="widget-glare-layer" aria-hidden="true"></div>
+                <div class="widget-inner">
+                  <div class="widget-top-bar">
+                    <button id="widget-date-btn" type="button" class="widget-date-btn tabular-nums" title="点击回到今天">
+                      今天 · 周三 · 第12周
+                    </button>
+                    <div class="widget-controls">
+                      <button id="widget-prev-btn" type="button" class="widget-icon-btn" aria-label="前一天课表">
+                        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                          <path d="M10 3.5 5.5 8 10 12.5" stroke-linecap="round" stroke-linejoin="round" />
+                        </svg>
+                      </button>
+                      <button id="widget-next-btn" type="button" class="widget-icon-btn" aria-label="后一天课表">
+                        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                          <path d="M6 3.5 10.5 8 6 12.5" stroke-linecap="round" stroke-linejoin="round" />
+                        </svg>
+                      </button>
+                      <button id="widget-refresh-btn" type="button" class="widget-icon-btn" aria-label="刷新小组件">
+                        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                          <path d="M13 8a5 5 0 1 1-1.3-3.4M13 2.8v2.6h-2.6" stroke-linecap="round" stroke-linejoin="round" />
+                        </svg>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div id="widget-focus-slot"></div>
+                  <div id="widget-queue-slot" class="widget-queue"></div>
+                </div>
+              </div>
+            </div>
+            <p class="craft-caption">
+              <strong>4×2 水韵毛玻璃小组件</strong> — 点按 &lt; / &gt; 按日翻页，右侧水韵随首节学科自动变色。
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================
+         ACT 4: Apple Color Picker Stage — 7 Restrained Paper Palettes
+         Zero developer hex tables: pure phone showcase + ambient paper halo
+         ================================================================ -->
+    <section id="themes" class="themes-section" aria-labelledby="themes-heading">
+      <div class="container">
+        <div class="section-intro section-intro--center" data-reveal>
+          <p class="section-eyebrow">纸感配色</p>
+          <h2 id="themes-heading" class="section-heading">七套纸感，明暗随心。</h2>
+        </div>
+
+        <div class="apple-picker-stage" data-reveal>
+          <div class="picker-visual">
+            <div class="picker-halo" aria-hidden="true"></div>
+            <div class="picker-device-wrap">
+              <div class="device-frame device-frame--picker">
+                <div class="device-screen">
+                  <div class="device-notch-bar" aria-hidden="true">
+                    <span class="device-time tabular-nums">9:41</span>
+                    <span class="device-island"></span>
+                    <span class="device-signal">5G</span>
+                  </div>
+                  <img
+                    class="device-img"
+                    data-light-src="./assets/screens/today-light.webp"
+                    data-dark-src="./assets/screens/today-dark.webp"
+                    src="./assets/screens/today-light.webp"
+                    alt="当前纸感配色真机视觉预览"
+                    width="760"
+                    height="1576"
+                    loading="lazy"
+                    decoding="async"
+                  />
+                  <div class="picker-paper-tint" aria-hidden="true"></div>
+                </div>
+              </div>
+
+              <!-- Tactile floating silk ribbon pill mirroring active palette -->
+              <div class="picker-silk-pill" aria-hidden="true">
+                <span class="picker-silk-dot"></span>
+                <span id="picker-silk-name">暖纸白</span>
+                <span id="picker-silk-mode" class="picker-silk-mode">浅色</span>
+              </div>
+            </div>
+          </div>
+
+          <div id="palette-swatches" class="palette-swatches" role="group" aria-label="切换七套纸感主题配色"></div>
+
+          <p class="palette-caption" aria-live="polite">
+            <strong id="palette-active-name">暖纸白</strong>
+            <span class="kicker-dot" aria-hidden="true">·</span>
+            <span id="palette-active-note">素雅温和，默认暖石纸底</span>
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================
+         ACT 5: Apple Bold Statement Interlude (Privacy & Craft Manifesto)
+         Zero boxes, zero code paths — monumental two-tone editorial type
+         ================================================================ -->
+    <section class="manifesto-section" aria-labelledby="manifesto-heading">
+      <div class="container">
+        <p id="manifesto-heading" class="section-eyebrow" data-reveal>工程底线</p>
+        <div class="manifesto-list">
+          <p class="manifesto-line" data-reveal>
+            <strong>零后端，零广告。</strong>所有请求直连校内教务，仅主动记住密码时以系统硬件密钥本地加密，且禁止云备份。
+          </p>
+          <p class="manifesto-line" data-reveal>
+            <strong>应用内验包更新。</strong>多源 HTTPS 流式下载，原生校验 SHA-256 摘要无误后无损覆盖升级。
+          </p>
+          <p class="manifesto-line" data-reveal>
+            <strong>极度克制的权限。</strong>零精确闹钟权限；无障碍服务默认关闭，仅用于可选开屏跳过。
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================
+         ACT 6: Pure Closing Download Finale + Collapsible Technical Drawers
+         ================================================================ -->
+    <section id="download" class="download-section" aria-labelledby="download-heading">
+      <div class="container">
+        <div class="finale-card" data-reveal>
+          <svg class="finale-mark" viewBox="28 24 52 60" aria-hidden="true" focusable="false">
+            <circle class="r-dot" cx="37.2" cy="33.0" r="3.25" />
+            <circle class="r-dot" cx="45.6" cy="33.0" r="3.25" />
+            <circle class="r-dot" cx="54.0" cy="33.0" r="3.25" />
+            <circle class="r-dot" cx="62.4" cy="33.0" r="3.25" />
+            <circle class="r-dot" cx="37.2" cy="41.4" r="3.25" />
+            <circle class="r-dot" cx="45.6" cy="41.4" r="3.25" />
+            <circle class="r-dot" cx="70.8" cy="41.4" r="3.25" />
+            <circle class="r-dot" cx="37.2" cy="49.8" r="3.25" />
+            <circle class="r-dot" cx="45.6" cy="49.8" r="3.25" />
+            <circle class="r-dot" cx="70.8" cy="49.8" r="3.25" />
+            <circle class="r-dot" cx="37.2" cy="58.2" r="3.25" />
+            <circle class="r-dot" cx="45.6" cy="58.2" r="3.25" />
+            <circle class="r-dot" cx="54.0" cy="58.2" r="3.25" />
+            <circle class="r-dot" cx="62.4" cy="58.2" r="3.25" />
+            <circle class="r-dot" cx="37.2" cy="66.6" r="3.25" />
+            <circle class="r-dot" cx="45.6" cy="66.6" r="3.25" />
+            <circle class="r-dot" cx="62.4" cy="66.6" r="3.25" />
+            <circle class="r-dot" cx="37.2" cy="75.0" r="3.25" />
+            <circle class="r-dot" cx="45.6" cy="75.0" r="3.25" />
+            <circle class="r-dot-water" cx="70.8" cy="75.0" r="3.35" />
+          </svg>
+
+          <h2 id="download-heading" class="finale-heading">现在，轻览仁爱。</h2>
+
+          <p class="finale-meta tabular-nums">
+            <span id="meta-version">v1.1.0 (Build 3)</span>
+            <span class="kicker-dot" aria-hidden="true">·</span>
+            <span id="meta-size">14.3 MB</span>
+            <span class="kicker-dot" aria-hidden="true">·</span>
+            <span id="meta-updated">2027-01-02</span>
+            <span class="kicker-dot" aria-hidden="true">·</span>
+            <span>Android arm64-v8a</span>
+          </p>
+
+          <div class="finale-actions">
+            <a id="spec-apk-btn" class="btn-pill-primary btn-pill-primary--lg" data-apk-download href="https://github.com/YOim1Ya2/renai-campus/releases/download/v1.1.0-rc1/Renai-v1.1.0-arm64.apk">
+              下载 Android 安装包 (.apk)
+            </a>
+            <div class="finale-links">
+              <a id="mirror-release-link" class="text-link" href="https://github.com/YOim1Ya2/renai-campus/releases/tag/v1.1.0-rc1" target="_blank" rel="noopener noreferrer">
+                GitHub Releases 备用源 ↗
+              </a>
+              <button type="button" class="text-link text-link--muted" data-open-ios>
+                iOS 未签名侧载 ›
+              </button>
+            </div>
+          </div>
+
+          <div class="sha-strip">
+            <span class="sha-tag mono">SHA-256</span>
+            <code id="sha256-value" class="sha-code">cf312cee9d8113d878c19223609e941bcf980cadce360bd6eb824d1f303d88d3</code>
+            <button id="copy-sha-btn" type="button" class="sha-copy-btn">
+              <span id="copy-sha-label">复制</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Default-Collapsed Hairline Drawers: Full Transparency Without Visual Clutter -->
+        <div class="drawer-list" data-reveal>
+          <!-- Drawer 1: Android Install Guide -->
+          <details class="drawer-item">
+            <summary class="drawer-trigger">
+              <span>安卓安装指引（vivo / 华为 / 小米非商店放行）</span>
+              <span class="drawer-plus" aria-hidden="true"></span>
+            </summary>
+            <div class="drawer-body">
+              <ol class="spec-steps tabular-nums">
+                <li>
+                  <span class="spec-step-num">01</span>
+                  <span><strong>使用系统浏览器下载</strong>：如在微信或 QQ 内打开本页，请点右上角「··· → 在浏览器中打开」，避免内置浏览器拦截或改写后缀为 <code class="mono">.apk.1</code>。</span>
+                </li>
+                <li>
+                  <span class="spec-step-num">02</span>
+                  <span><strong>单次放行非商店来源</strong>：vivo OriginOS、华为 HarmonyOS、小米 HyperOS 弹出「非应用商店来源」常规提醒时，选择「了解风险 · 继续安装」并授权单次安装来源即可。</span>
+                </li>
+                <li>
+                  <span class="spec-step-num">03</span>
+                  <span><strong>核对校验码与后续无感升级</strong>：安装前可比对上方 64 位 <code class="mono">SHA-256</code> 指纹；装好后，后续版本可直接在应用内自动验包并无损覆盖升级。</span>
+                </li>
+              </ol>
+            </div>
+          </details>
+
+          <!-- Drawer 2: Complete Permissions & HTTP Whitelist -->
+          <details class="drawer-item">
+            <summary class="drawer-trigger">
+              <span>完整权限清单与明文网络白名单（1.1.0+3）</span>
+              <span class="drawer-plus" aria-hidden="true"></span>
+            </summary>
+            <div class="drawer-body">
+              <table class="spec-table">
+                <thead>
+                  <tr>
+                    <th scope="col">权限 / 策略</th>
+                    <th scope="col">用途与隔离边界</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>
+                      <span class="spec-perm-title">网络访问（必需）</span>
+                      <span class="spec-perm-code">INTERNET · ACCESS_NETWORK_STATE</span>
+                    </td>
+                    <td>直连校内正方教务只读接口、校内公告与版本清单；零自有后端、零埋点统计。</td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <span class="spec-perm-title">应用内安装更新</span>
+                      <span class="spec-perm-code">REQUEST_INSTALL_PACKAGES</span>
+                    </td>
+                    <td>仅用于应用内覆盖升级；<code class="mono">UpdateFileProvider</code> 最小权限隔离于 <code class="mono">cacheDir/updates/</code>，先通过原生 SHA-256 校验才调起安装器。</td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <span class="spec-perm-title">提醒与开机恢复（可选）</span>
+                      <span class="spec-perm-code">POST_NOTIFICATIONS · RECEIVE_BOOT_COMPLETED</span>
+                    </td>
+                    <td>课前通知与重启恢复本地提醒队列；不申请 <code class="mono">SCHEDULE_EXACT_ALARM</code> / <code class="mono">USE_EXACT_ALARM</code>。</td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <span class="spec-perm-title">无障碍服务（可选，默认关闭）</span>
+                      <span class="spec-perm-code">BIND_ACCESSIBILITY_SERVICE</span>
+                    </td>
+                    <td>仅用于可选「全局开屏跳过」，全本地运行可随时关闭；已彻底移除无障碍取水码逻辑。</td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <span class="spec-perm-title">读取短信（可选按需）</span>
+                      <span class="spec-perm-code">READ_SMS</span>
+                    </td>
+                    <td>仅在用户主动触发快递取件码识别时本地匹配近期驿站短信，绝不上传。</td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <span class="spec-perm-title">电池优化与快捷方式（可选）</span>
+                      <span class="spec-perm-code">REQUEST_IGNORE_BATTERY_OPTIMIZATIONS · INSTALL_SHORTCUT</span>
+                    </td>
+                    <td>提升提醒稳定性或按需固定自定义图标快捷方式；拒绝不影响核心课表与成绩功能。</td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <span class="spec-perm-title">禁止系统云备份（强制关闭）</span>
+                      <span class="spec-perm-code">allowBackup="false" · fullBackupContent="false"</span>
+                    </td>
+                    <td>禁止系统云备份外泄本机课表缓存、教务 Cookie 与 Android Keystore 加密凭据。</td>
+                  </tr>
+                </tbody>
+              </table>
+
+              <p class="spec-whitelist-line">
+                <strong>明文 HTTP 白名单（<code class="mono">network_security_config.xml</code>）</strong>：全局默认禁用明文 HTTP（<code class="mono">cleartextTrafficPermitted="false"</code>），仅因校内与水控链路兼容放行 <code class="mono">*.tjrac.edu.cn</code>、<code class="mono">open.xiaofubao.com</code> 与 <code class="mono">compus.xiaofubao.com</code>。
+              </p>
+            </div>
+          </details>
+
+          <!-- Drawer 3: 5 Authentic Student FAQs -->
+          <details class="drawer-item">
+            <summary class="drawer-trigger">
+              <span>常见问题（账号安全、断网水码、无障碍与 iOS 区别）</span>
+              <span class="drawer-plus" aria-hidden="true"></span>
+            </summary>
+            <div class="drawer-body">
+              <div class="qa-stack">
+                <div class="qa-block">
+                  <h3>教务账号和密码会上传到开发者服务器吗？</h3>
+                  <p>不会。应用零自有后端、零统计埋点，所有请求直连校内正方教务。默认采用官方教务 WebView 登录，仅在你主动勾选记住密码时经 Android Keystore 的 <code class="mono">AES-GCM</code> 硬件级加密存本机，且 <code class="mono">allowBackup="false"</code> 禁止云备份，随时可一键清除。</p>
+                </div>
+                <div class="qa-block">
+                  <h3>安装时提示“非应用商店来源 / 风险应用”正常吗？</h3>
+                  <p>正常。个人开源工具未上架商业应用商店会触发系统常规侧载提醒。你可比对上方 64 位 <code class="mono">SHA-256</code> 校验码，也可前往 GitHub 审阅全部源码或自行编译。</p>
+                </div>
+                <div class="qa-block">
+                  <h3>为什么 15 秒断网复制的水控链接能跨天一直用？</h3>
+                  <p>飞行模式下点击易校园「统一水控」会停在携带长效授权参数的初始地址而不消耗。回到 Renai 后本机解析拼装并加密保存在本地，无需电脑抓包或无障碍常驻；冷启动静默预热、15 秒热复用，且水码仅存 15 分钟内存快照绝不落盘。</p>
+                </div>
+                <div class="qa-block">
+                  <h3>开启“开屏跳过”需要无障碍权限，会读取隐私吗？</h3>
+                  <p>完全可选、默认关闭。开启后仅在应用启动瞬间匹配极小面积的跳过控件，不联网、不读取输入与聊天记录，已彻底剥离其他用途，源码公开可查。</p>
+                </div>
+                <div class="qa-block">
+                  <h3>iPhone 可以使用吗？和安卓版有什么区别？</h3>
+                  <p>可通过 GitHub Releases 获取未签名 <code class="mono">.ipa</code>，借助 AltStore / SideStore / Sideloadly 侧载体验课表、成绩、考试、空教室、公告与校历等纯 Flutter 教务核心功能；桌面小组件、原生水码、快递取件与锁屏大卡片提醒暂为 Android 独占；免费 Apple ID 侧载需每 7 天续签一次。</p>
+                </div>
+              </div>
+            </div>
+          </details>
+
+          <!-- Drawer 4: Dynamic Release Notes -->
+          <details class="drawer-item">
+            <summary class="drawer-trigger">
+              <span>更新日志（<span id="changelog-summary-ver" class="tabular-nums">v1.1.0</span>）</span>
+              <span class="drawer-plus" aria-hidden="true"></span>
+            </summary>
+            <div class="drawer-body">
+              <div class="spec-changelog-meta tabular-nums">
+                <strong id="changelog-version">v1.1.0 · Build 3</strong>
+                <span id="changelog-date">2027-01-02</span>
+                <span id="changelog-min-build">最低兼容 Build 1</span>
+              </div>
+              <ul id="changelog-list" class="spec-changelog-list">
+                <li>支持 Android 应用内下载更新、SHA-256 完整性校验与覆盖安装</li>
+                <li>本次为 v1.1.0-rc1 应用内更新真机演练验证包</li>
+              </ul>
+              <p class="drawer-footer-link">
+                <a id="changelog-releases-link" class="text-link text-link--muted" href="https://github.com/YOim1Ya2/renai-campus/releases/tag/v1.1.0-rc1" target="_blank" rel="noopener noreferrer">
+                  在 GitHub 查看全部版本记录 ↗
+                </a>
+              </p>
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ================================================================
+       Apple-Style Low-Noise Footer
+       ================================================================ -->
+  <footer class="site-footer">
+    <div class="container">
+      <p class="footer-disclaimer">
+        仁爱校园（renai-campus）为个人开发者维护的开源校园工具（非官方），基于 MIT License 开源，仅供天津仁爱学院师生及开发者个人学习与校园日常非商业自用，与天津仁爱学院及各第三方平台无隶属或背书关系。
+      </p>
+      <div class="footer-bar">
+        <div class="footer-links">
+          <a id="footer-github-link" href="https://github.com/YOim1Ya2/renai-campus" target="_blank" rel="noopener noreferrer">GitHub 仓库</a>
+          <a id="footer-license-link" href="https://github.com/YOim1Ya2/renai-campus/blob/integration/renai-campus/LICENSE" target="_blank" rel="noopener noreferrer">MIT License</a>
+          <a id="footer-notices-link" href="https://github.com/YOim1Ya2/renai-campus/blob/integration/renai-campus/THIRD_PARTY_NOTICES.md" target="_blank" rel="noopener noreferrer">第三方开源致谢</a>
+        </div>
+        <div class="footer-links">
+          <a id="icp-record" href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">津ICP备XXXXXXXX号-1（备案号待填）</a>
+          <span id="psb-record">公网安备待备案</span>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Modal 1: iOS Unsigned Sideload (Beta) -->
+  <dialog id="ios-dialog" class="warm-dialog" closedby="any" aria-labelledby="ios-dialog-title">
+    <div class="dialog-inner">
+      <div class="dialog-head">
+        <h2 id="ios-dialog-title" class="dialog-title">iOS 未签名侧载（Beta）</h2>
+        <button type="button" class="dialog-close-btn" data-dialog-close aria-label="关闭弹窗">×</button>
+      </div>
+      <div class="dialog-body">
+        <p>
+          个人开源项目未加入付费 Apple Developer 计划，iOS 版以未签名 <code class="mono">.ipa</code> 托管在 GitHub Releases，需自签名侧载安装。
+        </p>
+        <ul class="dialog-list">
+          <li><strong>侧载工具</strong>：AltStore、SideStore 或 Sideloadly。</li>
+          <li><strong>7 天有效期</strong>：免费个人 Apple ID 签名应用每 7 天需续签一次。</li>
+          <li><strong>功能边界</strong>：支持课表、成绩、考试、空教室、公告与校历等纯 Flutter 核心功能；桌面小组件、原生水码、快递取件与锁屏提醒暂为 Android 独占。</li>
+        </ul>
+      </div>
+      <div class="dialog-actions">
+        <a id="ios-releases-link" class="btn-pill-primary" href="https://github.com/YOim1Ya2/renai-campus/releases" target="_blank" rel="noopener noreferrer">前往 GitHub Releases</a>
+        <button type="button" class="btn-pill-secondary" data-dialog-close>关闭</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Modal 2: WeChat / QQ In-App Browser Guard -->
+  <dialog id="inapp-dialog" class="warm-dialog" closedby="any" aria-labelledby="inapp-dialog-title">
+    <div class="dialog-inner">
+      <div class="dialog-head">
+        <h2 id="inapp-dialog-title" class="dialog-title">请在系统浏览器中下载</h2>
+        <button type="button" class="dialog-close-btn" data-dialog-close aria-label="关闭弹窗">×</button>
+      </div>
+      <div class="dialog-body">
+        <p>
+          检测到当前为微信或 QQ 内置浏览器，直接下载 <code class="mono">.apk</code> 通常会被拦截。请点右上角 <strong>··· → 在默认浏览器中打开</strong>，或复制直链到系统浏览器下载。
+        </p>
+      </div>
+      <div class="dialog-actions">
+        <button id="inapp-copy-url-btn" type="button" class="btn-pill-primary">复制 APK 下载直链</button>
+        <button id="inapp-copy-sha-btn" type="button" class="btn-pill-secondary">复制 SHA-256</button>
+      </div>
+    </div>
+  </dialog>
+
+  <div id="toast-banner" class="toast-banner" role="status" aria-live="polite" aria-atomic="true"></div>
+</body>
+</html>
