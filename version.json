@@ -1,0 +1,19 @@
+{
+  "latestVersion": "1.2.0",
+  "latestBuildNumber": 4,
+  "minSupportedBuildNumber": 1,
+  "releaseNotes": [
+    "新增 Android 应用内更新：支持自动检查更新、包内下载、SHA-256 完整性校验与一键覆盖安装",
+    "新增自定义课表背景与课表一键导出/导入、水墨锦鲤动态背景及自定义应用图标/照片桌面快捷方式",
+    "新增原生上课提醒通知与毛玻璃水光课表桌面小组件（支持切换日期与桌面预览）",
+    "用水码升级为断网提取 unionid 拼装长效水码并移除无障碍取水码；新增教务账号 Android Keystore 加密保存与自动填充",
+    "全面加固安全与稳定性：优化正方教务离线/考试/成绩、空教室与校园公告解析、顺丰/圆通快递取件、页面视差转场及液态玻璃底栏"
+  ],
+  "downloadUrl": "https://github.com/YOim1Ya2/renai-campus/releases/tag/v1.2.0",
+  "apkDownloadUrls": [
+    "https://github.com/YOim1Ya2/renai-campus/releases/download/v1.2.0/Renai-v1.2.0-arm64.apk"
+  ],
+  "apkSha256": "83af84519af5006ea8511d078701e6e5e90c0c8f9688a09a53720e4003c89eb6",
+  "apkSizeBytes": 15002015,
+  "updatedAt": "2027-01-02"
+}

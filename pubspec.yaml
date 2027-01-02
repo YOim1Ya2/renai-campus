@@ -1,7 +1,7 @@
 name: renai_campus
 description: "天津仁爱学院一站式 Android 校园应用（仁爱校园）"
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.2.0+4
 
 environment:
   sdk: ^3.14.0
@@ -20,11 +20,19 @@ dependencies:
   home_widget: ^0.10.0
   workmanager: ^0.10.10
   intl: ^0.20.3
+  url_launcher: ^6.3.1
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
+  webview_flutter_platform_interface: ^2.15.1
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/images/
+    - assets/icons/app_icons/
+  shaders:
+    - shaders/liquid_glass.frag
+    - shaders/semester_fluid.frag

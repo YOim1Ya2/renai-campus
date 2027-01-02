@@ -57,6 +57,17 @@ void main() {
       expect(data.notes.single, contains('示例实践课'));
       expect(data.semester, '2026-2027-1');
     });
+
+    test('parseWeeks handles mixed odd/even segments independently', () {
+      expect(TjracMapper.parseWeeks('1-5周(单),6-10周'), [1, 3, 5, 6, 7, 8, 9, 10]);
+      expect(TjracMapper.parseWeeks('1-8周(单),9-16周(双)'), [1, 3, 5, 7, 10, 12, 14, 16]);
+      expect(
+        TjracMapper.parseWeeks('1-16周'),
+        [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16],
+      );
+      expect(TjracMapper.parseWeeks('1-8周(双)'), [2, 4, 6, 8]);
+      expect(TjracMapper.parseWeeks('3周'), [3]);
+    });
   });
 
   group('cookie format', () {
@@ -82,13 +93,23 @@ void main() {
       });
     }
 
-    test('HTML login page or invalid JSON is session expiry', () async {
+    test('HTML login page or explicit expiry message is session expiry; non-JSON or missing keys are parse errors', () async {
+      const utf8Json = {'content-type': 'application/json; charset=utf-8'};
+      const utf8Text = {'content-type': 'text/plain; charset=utf-8'};
       final htmlApi = await apiWith((_) async => http.Response('<html><body>登录</body></html>', 200, headers: {'content-type': 'text/html; charset=UTF-8'}));
       await expectLater(htmlApi.fetchExams(const Semester(2026, 3)), throwsA(isA<ScheduleSessionExpiredException>()));
-      final badApi = await apiWith((_) async => http.Response('not-json', 200));
-      await expectLater(badApi.fetchGrades(const Semester(2026, 3)), throwsA(isA<ScheduleSessionExpiredException>()));
-      final schemaApi = await apiWith((_) async => http.Response('{"unexpected":true}', 200));
-      await expectLater(schemaApi.fetchSchedule(const Semester(2026, 3)), throwsA(isA<ScheduleSessionExpiredException>()));
+      final explicitExpiryApi = await apiWith((_) async => http.Response('{"msg":"会话失效，请重新登录"}', 200, headers: utf8Json));
+      await expectLater(explicitExpiryApi.fetchSchedule(const Semester(2026, 3)), throwsA(isA<ScheduleSessionExpiredException>()));
+      final badApi = await apiWith((_) async => http.Response('系统维护中，请稍后访问', 200, headers: utf8Text));
+      await expectLater(
+        badApi.fetchGrades(const Semester(2026, 3)),
+        throwsA(isA<ScheduleParseException>()),
+      );
+      final schemaApi = await apiWith((_) async => http.Response('{"unexpected":true}', 200, headers: utf8Json));
+      await expectLater(
+        schemaApi.fetchSchedule(const Semester(2026, 3)),
+        throwsA(isA<ScheduleParseException>()),
+      );
     });
   });
 

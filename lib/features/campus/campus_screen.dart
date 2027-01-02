@@ -1,70 +1,200 @@
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../../core/app_state.dart';
+import '../../core/exam_reminders.dart';
+import '../../core/ui/paper_haptics.dart';
+import '../../core/ui/paper_pressable.dart';
 import '../../core/ui/portal_widgets.dart';
+import '../../core/ui/taut_bouncing_scroll_physics.dart';
+import '../../core/ui/warm_grouped_card.dart';
+import '../../core/ui/warm_scroll_edge_fade.dart';
+import '../../data/tjrac_models.dart';
+import '../../theme/palette.dart';
 import '../exams/exam_screen.dart';
 import '../grades/grades_screen.dart';
+import 'academic_notices_screen.dart';
+import 'campus_external_links.dart';
+import 'campus_map_screen.dart';
+import 'empty_classroom_screen.dart';
+import 'school_calendar_screen.dart';
+import 'semester_fluid_card.dart';
+import 'yixiaoyuan_shortcuts.dart';
+
+part 'campus_widgets.dart';
 
 class CampusScreen extends StatelessWidget {
-  const CampusScreen({super.key, required this.state});
-  final AppState state;
-  static const _channel = MethodChannel('newclass/native');
-  static const payCodeUrl = 'pay.xiaofubao.com://school?pageId=payCode';
+  const CampusScreen({
+    super.key,
+    required this.state,
+    this.onOpenTimetable,
+    this.urlLauncher,
+  });
 
-  Future<void> _openXiaofubao(BuildContext context) async {
-    try {
-      final result = await _channel.invokeMethod<String>('openXiaofubaoPayCode', {'url': payCodeUrl});
-      if (!context.mounted) return;
-      if (result == 'not_installed') {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('未安装易校园，请先安装并登录后再使用付款码')));
-      } else if (result != 'ok') {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('暂时无法唤起易校园，请稍后重试')));
-      }
-    } catch (_) {
-      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('当前设备不支持该入口')));
-    }
-  }
+  final AppState state;
+  final VoidCallback? onOpenTimetable;
+  final CampusUrlLauncher? urlLauncher;
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    Widget portalCard({required Key key, required IconData icon, required String title, required String subtitle, required VoidCallback? onTap}) => Card(
-      clipBehavior: Clip.antiAlias,
-      child: ListTile(
-        key: key,
-        enabled: onTap != null,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        leading: Container(width: 44, height: 44, decoration: BoxDecoration(color: colors.primaryContainer, borderRadius: BorderRadius.circular(14)), child: Icon(icon, color: colors.onPrimaryContainer)),
-        title: Text(title, style: Theme.of(context).textTheme.titleMedium),
-        subtitle: Text(subtitle),
-        trailing: onTap == null ? const Chip(label: Text('后续开放')) : const Icon(Icons.chevron_right_rounded),
-        onTap: onTap,
-      ),
-    );
-    return SafeArea(
+    final mediaPadding = MediaQuery.paddingOf(context);
+    final now = state.now();
+    final defaultCalendarSemester =
+        (state.selectedSemester ?? state.defaultSemester).isSecond ? 2 : 1;
+
+    return WarmScrollEdgeFade(
+      topKey: const ValueKey('campus-top-fade'),
+      bottomKey: const ValueKey('campus-bottom-fade'),
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
+        physics: const TautBouncingScrollPhysics(
+          parent: AlwaysScrollableScrollPhysics(),
+        ),
+        padding: EdgeInsets.fromLTRB(
+          20,
+          mediaPadding.top + 16,
+          20,
+          mediaPadding.bottom + 88,
+        ),
         children: [
-          Text('校园', style: Theme.of(context).textTheme.headlineSmall),
-          const SizedBox(height: 4),
-          Text('天津仁爱学院 · 常用服务入口', style: Theme.of(context).textTheme.bodySmall),
-          const SizedBox(height: 20),
-          Text('教务查询', style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 8),
-          portalCard(key: const ValueKey('open-grades'), icon: Icons.assessment_outlined, title: '成绩查询', subtitle: state.gradeMeta == null ? '登录教务后查看各学期成绩' : '已缓存 ${state.grades.length} 条 · ${state.gradeMeta!.termLabel}', onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => GradesScreen(state: state)))),
-          const SizedBox(height: 8),
-          portalCard(key: const ValueKey('open-exams'), icon: Icons.event_note_outlined, title: '考试安排', subtitle: state.examMeta == null ? '查看考试时间、地点与说明' : '已缓存 ${state.exams.length} 条 · ${state.examMeta!.termLabel}', onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => ExamScreen(state: state)))),
+          Text('校园', style: warmPageTitleStyle(context)),
           const SizedBox(height: 22),
-          Text('易校园', style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 8),
-          portalCard(key: const ValueKey('open-xiaofubao-paycode'), icon: Icons.qr_code_2_rounded, title: '付款码', subtitle: '唤起易校园付款码（需已安装并登录）', onTap: () => _openXiaofubao(context)),
-          const SizedBox(height: 8),
-          portalCard(key: const ValueKey('xiaofubao-water-placeholder'), icon: Icons.water_drop_outlined, title: '用水码', subtitle: '深链参数待后续阶段探明', onTap: null),
-          const SizedBox(height: 8),
-          portalCard(key: const ValueKey('xiaofubao-electricity-placeholder'), icon: Icons.electric_bolt_outlined, title: '电费', subtitle: '宿舍电费查询待后续阶段接入', onTap: null),
-          const SizedBox(height: 24),
-          const NoticeBanner(text: '教务查询均为只读：只读取课表、成绩和考试安排，不触发选课、退课、评教或改密。'),
+          Text('学业速览', style: warmSectionTitleStyle(context)),
+          const SizedBox(height: 10),
+          WarmGroupedCard(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _GradesOverviewBlock(
+                  state: state,
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute<void>(
+                      builder: (_) => GradesScreen(state: state),
+                    ),
+                  ),
+                ),
+                const WarmCardDivider(indent: 16, endIndent: 16),
+                _ExamsOverviewBlock(
+                  state: state,
+                  now: now,
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute<void>(
+                      builder: (_) => ExamScreen(state: state),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 22),
+          Text('本学期进度', style: warmSectionTitleStyle(context)),
+          const SizedBox(height: 10),
+          _SemesterProgressCard(
+            state: state,
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute<void>(
+                builder: (_) => SchoolCalendarScreen(
+                  initialSemester: defaultCalendarSemester,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 22),
+          Text('校园工具', style: warmSectionTitleStyle(context)),
+          const SizedBox(height: 10),
+          WarmGroupedCard(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _CampusCompactActionRow(
+                  rowKey: const ValueKey('campus-empty-rooms'),
+                  icon: CupertinoIcons.square_grid_2x2,
+                  warmForeground: const Color(0xFF2B6E4A),
+                  darkForeground: const Color(0xFF7FD1A0),
+                  title: '空教室查询',
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute<void>(
+                      builder: (_) => EmptyClassroomScreen(state: state),
+                    ),
+                  ),
+                ),
+                const WarmCardDivider(),
+                _CampusCompactActionRow(
+                  rowKey: const ValueKey('campus-notices'),
+                  icon: CupertinoIcons.news,
+                  warmForeground: const Color(0xFF3E5C76),
+                  darkForeground: const Color(0xFF9EC5E5),
+                  title: '教务公告',
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute<void>(
+                      builder: (_) => const AcademicNoticesScreen(),
+                    ),
+                  ),
+                ),
+                const WarmCardDivider(),
+                _CampusCompactActionRow(
+                  rowKey: const ValueKey('campus-map'),
+                  icon: CupertinoIcons.map,
+                  warmForeground: const Color(0xFF8A5A3B),
+                  darkForeground: const Color(0xFFE2B48D),
+                  title: '校园地图',
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute<void>(
+                      builder: (_) => const CampusMapScreen(),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 22),
+          Text('校园直达', style: warmSectionTitleStyle(context)),
+          const SizedBox(height: 10),
+          WarmGroupedCard(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) ...[
+                  const YixiaoyuanExternalRow(),
+                  const WarmCardDivider(),
+                ],
+                _CampusCompactActionRow(
+                  rowKey: const ValueKey('campus-jwxt'),
+                  icon: CupertinoIcons.desktopcomputer,
+                  warmForeground: const Color(0xFF4A5568),
+                  darkForeground: const Color(0xFFB3C0D4),
+                  title: '教务系统',
+                  external: true,
+                  onTap: () => openCampusExternalUrl(
+                    context,
+                    campusJwxtUrl,
+                    launcher: urlLauncher,
+                  ),
+                ),
+                const WarmCardDivider(),
+                _CampusCompactActionRow(
+                  rowKey: const ValueKey('campus-website'),
+                  icon: CupertinoIcons.globe,
+                  warmForeground: const Color(0xFF3B6B6B),
+                  darkForeground: const Color(0xFF8CCACA),
+                  title: '学校官网',
+                  external: true,
+                  onTap: () => openCampusExternalUrl(
+                    context,
+                    campusOfficialWebsiteUrl,
+                    launcher: urlLauncher,
+                  ),
+                ),
+              ],
+            ),
+          ),
         ],
       ),
     );

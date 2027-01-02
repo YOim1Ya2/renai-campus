@@ -49,16 +49,16 @@ abstract final class TjracMapper {
   }
 
   static List<int> parseWeeks(Object? raw) {
-    var text = _text(raw)
+    final text = _text(raw)
         .replaceAll('周', '')
         .replaceAll('第', '')
         .replaceAll('（', '(')
         .replaceAll('）', ')');
-    final odd = text.contains('单');
-    final even = text.contains('双');
-    text = text.replaceAll(RegExp(r'[单双()\s]'), '');
     final result = <int>{};
-    for (final part in text.split(RegExp(r'[,，、;；]+'))) {
+    for (final rawPart in text.split(RegExp(r'[,，、;；]+'))) {
+      final odd = rawPart.contains('单');
+      final even = rawPart.contains('双');
+      final part = rawPart.replaceAll(RegExp(r'[单双()\s]'), '');
       final match = RegExp(r'^(\d+)(?:\s*[-~至]\s*(\d+))?').firstMatch(part);
       if (match == null) continue;
       final start = int.parse(match.group(1)!);

@@ -22,6 +22,10 @@ class ScheduleSessionExpiredException extends ScheduleException {
   const ScheduleSessionExpiredException([super.message = '教务登录状态已失效，请重新登录']);
 }
 
+class ScheduleParseException extends ScheduleException {
+  const ScheduleParseException([super.message = '教务返回数据异常，请稍后重试']);
+}
+
 class TjracApi {
   TjracApi({CookieSession? session}) : session = session ?? CookieSession();
 
@@ -34,35 +38,57 @@ class TjracApi {
 
   bool loadCookies(String raw) => session.loadCookieHeader(raw);
 
+  static bool _looksLikeSessionExpiredText(String text) =>
+      text.contains('login_slogin') ||
+      text.contains('会话失效') ||
+      text.contains('登录超时') ||
+      text.contains('请重新登录');
+
   Map<String, dynamic> _decode(http.Response response, Set<String> requiredKeys) {
     final status = response.statusCode;
     final location = response.headers['location'] ?? '';
     final body = utf8.decode(response.bodyBytes, allowMalformed: true).trim();
     final contentType = response.headers['content-type'] ?? '';
-    if (status == 901 || status == 302 || status == 301 || status == 303 || status == 307 || status == 308 || status == 401 || status == 403) {
+    if (status == 901 ||
+        status == 302 ||
+        status == 301 ||
+        status == 303 ||
+        status == 307 ||
+        status == 308 ||
+        status == 401) {
       throw const ScheduleSessionExpiredException();
     }
     if (location.contains('login_slogin') ||
         contentType.toLowerCase().contains('text/html') ||
         body.startsWith('<') ||
-        body.contains('login_slogin')) {
+        _looksLikeSessionExpiredText(body)) {
       throw const ScheduleSessionExpiredException();
+    }
+    if (status == 403) {
+      throw const ScheduleException('教务访问受限（HTTP 403），请稍后再试');
     }
     if (status < 200 || status >= 300) {
       throw ScheduleException('教务服务暂时不可用（HTTP $status）');
     }
-    try {
-      final decoded = jsonDecode(body);
-      if (decoded is! Map) throw const FormatException();
-      final map = Map<String, dynamic>.from(decoded);
-      for (final key in requiredKeys) {
-        if (!map.containsKey(key)) throw const FormatException();
-      }
-      return map;
-    } catch (_) {
-      // The portal occasionally answers expired AJAX calls with non-JSON noise.
-      throw const ScheduleSessionExpiredException();
+    if (body.isEmpty) {
+      throw const ScheduleParseException('教务返回内容为空，请稍后重试');
     }
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(body);
+    } on FormatException {
+      throw const ScheduleParseException('教务返回数据格式异常，请稍后重试');
+    }
+    if (decoded is! Map) {
+      throw const ScheduleParseException('教务返回数据结构异常，请稍后重试');
+    }
+    final map = Map<String, dynamic>.from(decoded);
+    for (final key in requiredKeys) {
+      if (!map.containsKey(key)) {
+        throw const ScheduleParseException('教务返回数据缺少必要字段，请稍后重试');
+      }
+    }
+    return map;
   }
 
   Future<Map<String, dynamic>> _post(
@@ -123,7 +149,7 @@ class TjracApi {
         const {'items'},
       );
       final rawItems = json['items'];
-      if (rawItems is! List) throw const ScheduleSessionExpiredException();
+      if (rawItems is! List) throw const ScheduleParseException('教务返回数据格式异常，请稍后重试');
       final pageItems = rawItems.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
       items.addAll(pageItems);
       final total = _intOf(json['totalCount']) ?? _intOf(json['totalResult']) ?? items.length;
@@ -153,7 +179,7 @@ class TjracApi {
         const {'items'},
       );
       final rawItems = json['items'];
-      if (rawItems is! List) throw const ScheduleSessionExpiredException();
+      if (rawItems is! List) throw const ScheduleParseException('教务返回数据格式异常，请稍后重试');
       final pageItems = rawItems.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
       items.addAll(pageItems);
       final total = _intOf(json['totalCount']) ?? _intOf(json['totalResult']) ?? items.length;

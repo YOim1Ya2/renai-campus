@@ -3,4 +3,6 @@
     <string name="app_name">仁爱校园</string>
     <string name="widget_schedule_title">今日课表</string>
     <string name="widget_schedule_description">离线显示今日课程、教室与时间</string>
+    <string name="campus_assist_label">仁爱校园快捷助手</string>
+    <string name="campus_assist_description">读取当前窗口控件并模拟点击，用于在受支持的应用启动时自动跳过开屏广告，可随时在应用设置中关闭或配置白名单。</string>
 </resources>

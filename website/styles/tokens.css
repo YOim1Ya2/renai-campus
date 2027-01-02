@@ -1,0 +1,226 @@
+/* ==========================================================================
+   Renai Campus — Warm Stone Paper × Apple Cinema Design Tokens
+   7-Palette Dual-Tone Support aligned 100% with lib/theme/palette.dart
+   ========================================================================== */
+
+:root {
+  color-scheme: light dark;
+
+  /* --- Default Warm Stone Paper (Light) --- */
+  --bg: #F2F0EA;
+  --surface: #FFFEFC;
+  --surface-soft: #E8E5DC;
+  --surface-subtle: #F7F5F0;
+  --screen-bg: #F2F0EA;
+
+  --text: #181816;
+  --text-secondary: #5E5B55;
+  --text-muted: #6C6961;
+
+  --hairline: rgba(24, 24, 22, 0.10);
+  --hairline-soft: rgba(24, 24, 22, 0.06);
+
+  --cta-bg: #181816;
+  --cta-bg-hover: #2E2D29;
+  --cta-text: #FFFEFC;
+
+  --accent-green: #137336;
+  --accent-green-soft: #E7F3EC;
+  --accent-exam: #B03706;
+  --water-blue: #1E8EFF;
+
+  /* --- Active Palette Tint & Ambient Halo --- */
+  --palette-accent: #181816;
+  --palette-accent-soft: rgba(24, 24, 22, 0.08);
+  --picker-halo: rgba(45, 130, 84, 0.22);
+  --picker-tint: transparent;
+  --picker-tint-opacity: 0;
+
+  /* --- Studio Modal Scrim Surface (Harmonizes with water/express modals) --- */
+  --studio-scrim-bg: #BEBCB5;
+
+  /* --- Translucent Glass (Nav Bar, Carousel Arrows, Dialogs) --- */
+  --nav-glass: rgba(242, 240, 234, 0.76);
+  --nav-solid: #F2F0EA;
+  --dialog-glass: rgba(255, 254, 252, 0.88);
+  --dialog-solid: #FFFEFC;
+  --backdrop-scrim: rgba(24, 24, 22, 0.38);
+
+  /* --- Mid-Page Dark Cinema Interlude (Always Deep Warm Charcoal) --- */
+  --cinema-bg: #111110;
+  --cinema-surface: #1A1A18;
+  --cinema-text: #F5F4EF;
+  --cinema-text-secondary: #B8B4AA;
+  --cinema-text-muted: #8E8A82;
+  --cinema-hairline: rgba(255, 255, 255, 0.11);
+
+  /* --- Sculpted Titanium Hardware Frame --- */
+  --device-bezel: linear-gradient(155deg, #3D3B37 0%, #1C1B19 46%, #2C2A27 100%);
+  --device-rim: rgba(255, 255, 255, 0.20);
+  --device-shadow-primary:
+    0 2px 6px rgba(24, 24, 22, 0.07),
+    0 22px 44px -14px rgba(24, 24, 22, 0.20),
+    0 48px 96px -28px rgba(24, 24, 22, 0.22);
+  --device-shadow-side:
+    0 2px 4px rgba(24, 24, 22, 0.05),
+    0 18px 36px -14px rgba(24, 24, 22, 0.15),
+    0 34px 68px -24px rgba(24, 24, 22, 0.15);
+
+  /* --- Semester Fluid Silk Palette (Dark Cinema Defaults; Synced Live by Palette) --- */
+  --fluid-base: #171715;
+  --fluid-deep: #0E3B25;
+  --fluid-mid: #2EC478;
+  --fluid-highlight: #72E8AB;
+
+  /* --- Active Theme Silk Ribbon Stops (Light Mode Default) --- */
+  --silk-deep: #1A5C39;
+  --silk-mid: #2D8254;
+  --silk-highlight: #A8DFBE;
+
+  /* --- Typography (Zero External Fonts) --- */
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text",
+    "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Segoe UI",
+    "Noto Sans CJK SC", system-ui, sans-serif;
+  --font-serif: "Songti SC", "STSong", "Noto Serif CJK SC", "Source Han Serif SC",
+    "SimSun", Georgia, "Times New Roman", serif;
+  --font-mono: ui-monospace, "SFMono-Regular", "Cascadia Mono", "Consolas", monospace;
+
+  /* --- Editorial Geometry --- */
+  --max-width: 1120px;
+  --gutter: clamp(20px, 4.5vw, 44px);
+  --radius-card: 32px;
+  --radius-dialog: 28px;
+  --radius-pill: 999px;
+
+  /* --- Motion Curves --- */
+  --ease-apple: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-press: cubic-bezier(0.2, 0, 0, 1);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #141413;
+    --surface: #1E1E1C;
+    --surface-soft: #292926;
+    --surface-subtle: #191917;
+    --screen-bg: #141413;
+
+    --text: #F5F4EF;
+    --text-secondary: #C6C2B8;
+    --text-muted: #98948C;
+
+    --hairline: rgba(255, 255, 255, 0.11);
+    --hairline-soft: rgba(255, 255, 255, 0.07);
+
+    --cta-bg: #F3F0EA;
+    --cta-bg-hover: #FFFFFF;
+    --cta-text: #161614;
+
+    --accent-green: #30C858;
+    --accent-green-soft: rgba(48, 200, 88, 0.15);
+    --accent-exam: #F08B63;
+    --water-blue: #58ACFF;
+
+    --palette-accent: #F5F4EF;
+    --palette-accent-soft: rgba(245, 244, 239, 0.12);
+    --picker-halo: rgba(46, 196, 120, 0.24);
+    --studio-scrim-bg: #262522;
+
+    --nav-glass: rgba(20, 20, 19, 0.78);
+    --nav-solid: #141413;
+    --dialog-glass: rgba(30, 30, 28, 0.90);
+    --dialog-solid: #1E1E1C;
+    --backdrop-scrim: rgba(0, 0, 0, 0.66);
+
+    --device-bezel: linear-gradient(155deg, #43413D 0%, #242320 48%, #34322E 100%);
+    --device-rim: rgba(255, 255, 255, 0.18);
+    --device-shadow-primary:
+      0 2px 8px rgba(0, 0, 0, 0.34),
+      0 28px 60px -14px rgba(0, 0, 0, 0.65);
+    --device-shadow-side:
+      0 2px 6px rgba(0, 0, 0, 0.26),
+      0 20px 44px -14px rgba(0, 0, 0, 0.52);
+
+    --silk-deep: #0E3B25;
+    --silk-mid: #2EC478;
+    --silk-highlight: #72E8AB;
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --bg: #141413;
+  --surface: #1E1E1C;
+  --surface-soft: #292926;
+  --surface-subtle: #191917;
+  --screen-bg: #141413;
+
+  --text: #F5F4EF;
+  --text-secondary: #C6C2B8;
+  --text-muted: #98948C;
+
+  --hairline: rgba(255, 255, 255, 0.11);
+  --hairline-soft: rgba(255, 255, 255, 0.07);
+
+  --cta-bg: #F3F0EA;
+  --cta-bg-hover: #FFFFFF;
+  --cta-text: #161614;
+
+  --accent-green: #30C858;
+  --accent-green-soft: rgba(48, 200, 88, 0.15);
+  --accent-exam: #F08B63;
+  --water-blue: #58ACFF;
+
+  --palette-accent: #F5F4EF;
+  --palette-accent-soft: rgba(245, 244, 239, 0.12);
+  --picker-halo: rgba(46, 196, 120, 0.24);
+  --studio-scrim-bg: #262522;
+
+  --nav-glass: rgba(20, 20, 19, 0.78);
+  --nav-solid: #141413;
+  --dialog-glass: rgba(30, 30, 28, 0.90);
+  --dialog-solid: #1E1E1C;
+  --backdrop-scrim: rgba(0, 0, 0, 0.66);
+
+  --device-bezel: linear-gradient(155deg, #43413D 0%, #242320 48%, #34322E 100%);
+  --device-rim: rgba(255, 255, 255, 0.18);
+  --device-shadow-primary:
+    0 2px 8px rgba(0, 0, 0, 0.34),
+    0 28px 60px -14px rgba(0, 0, 0, 0.65);
+  --device-shadow-side:
+    0 2px 6px rgba(0, 0, 0, 0.26),
+    0 20px 44px -14px rgba(0, 0, 0, 0.52);
+
+  --silk-deep: #0E3B25;
+  --silk-mid: #2EC478;
+  --silk-highlight: #72E8AB;
+}
+
+/* --- Native View Transitions Circular Shockwave --- */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+  z-index: 1;
+}
+
+::view-transition-new(root) {
+  z-index: 2;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}

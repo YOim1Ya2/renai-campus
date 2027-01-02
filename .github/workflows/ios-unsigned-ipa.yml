@@ -1,0 +1,83 @@
+name: Build iOS Unsigned IPA
+
+on:
+  workflow_dispatch:
+    inputs:
+      flutter_version:
+        description: "Flutter SDK 版本（需与 pubspec.yaml 约束匹配）"
+        required: false
+        default: "3.50.4"
+        type: string
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-ios-unsigned:
+    runs-on: macos-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: 拉取代码
+        uses: actions/checkout@v4
+
+      - name: 检查 ios 目录是否存在
+        run: |
+          if [ ! -d "ios" ]; then
+            echo "::error::未找到 ios/ 目录，请先完成 iOS 工程骨架初始化后再运行本工作流。"
+            exit 1
+          fi
+
+      - name: 安装匹配版本的 Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: "stable"
+          flutter-version: ${{ inputs.flutter_version || '3.50.4' }}
+          cache: true
+
+      - name: 检查构建环境
+        run: |
+          flutter --version
+          xcodebuild -version
+          pod --version || echo "CocoaPods not installed (SPM build)"
+
+      - name: 获取 Dart 依赖
+        run: flutter pub get
+
+      - name: 安装 iOS CocoaPods 依赖（如存在 Podfile）
+        run: |
+          if [ -f "ios/Podfile" ]; then
+            cd ios
+            pod install --repo-update
+          else
+            echo "Skip CocoaPods (SPM project, no ios/Podfile)"
+          fi
+
+      - name: 编译未签名 iOS Release 包
+        run: flutter build ios --release --no-codesign
+
+      - name: 封装为标准未签名 .ipa
+        run: |
+          if [ ! -d "build/ios/iphoneos/Runner.app" ]; then
+            echo "::error::未找到 build/ios/iphoneos/Runner.app"
+            exit 1
+          fi
+          rm -rf build/ios/ipa_unsigned
+          mkdir -p build/ios/ipa_unsigned/Payload
+          cp -R build/ios/iphoneos/Runner.app build/ios/ipa_unsigned/Payload/
+          cd build/ios/ipa_unsigned
+          zip -ry -9 Renai-unsigned.ipa Payload
+          ls -lh Renai-unsigned.ipa
+
+      - name: 上传 .ipa 产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: Renai-unsigned-ipa
+          path: build/ios/ipa_unsigned/Renai-unsigned.ipa
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14

@@ -2,6 +2,10 @@
 <network-security-config>
     <base-config cleartextTrafficPermitted="false" />
     <domain-config cleartextTrafficPermitted="true">
-        <domain includeSubdomains="false">jwgl.tjrac.edu.cn</domain>
+        <!-- 仁爱学院校内域：正方教务(jwgl)、一卡通水控落地(ykt)、教务公告及内联资源(www等) -->
+        <domain includeSubdomains="true">tjrac.edu.cn</domain>
+        <!-- 易校园/校付宝水控鉴权跳转链路（兼容明文跳转或混合资源） -->
+        <domain includeSubdomains="false">open.xiaofubao.com</domain>
+        <domain includeSubdomains="false">compus.xiaofubao.com</domain>
     </domain-config>
 </network-security-config>

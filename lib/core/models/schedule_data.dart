@@ -133,10 +133,37 @@ class ScheduleData {
 }
 
 class SemesterCalendar {
-  const SemesterCalendar._();
+  const SemesterCalendar(this.start);
+
+  final DateTime start;
+
+  int weekAt(DateTime date) => weekForDate(date, start);
+
+  List<DateTime> dates(int week) {
+    final monday = startOfWeek(start, week);
+    return List.generate(7, (i) => shift(monday, i));
+  }
+
+  static DateTime shift(DateTime date, int days) =>
+      DateTime(date.year, date.month, date.day + days);
+
+  static DateTime inferStart(DateTime today, int week) =>
+      shift(mondayOf(today), -7 * (week - 1));
+
+  static String dateKey(DateTime date) =>
+      date.toIso8601String().split('T').first;
+
+  static DateTime? parseStart(Object? raw) {
+    if (raw is! String || raw.length != 10) return null;
+    final date = DateTime.tryParse(raw);
+    if (date == null || dateKey(date) != raw || date.weekday != DateTime.monday) {
+      return null;
+    }
+    return date;
+  }
 
   /// Fall term starts around the first Monday on/after Sep 5, spring term
-  /// around the first Monday on/after Feb 20. It can be overridden in settings.
+  /// around the first Monday on/after Feb 20. It can be calibrated from the timetable.
   static DateTime defaultStart(String semester) {
     final match = RegExp(r'^(\d{4})-(\d{4})-([12])$').firstMatch(semester);
     if (match == null) return mondayOf(DateTime.now());
@@ -147,25 +174,20 @@ class SemesterCalendar {
   }
 
   static DateTime mondayOf(DateTime date) {
-    final day = DateTime(date.year, date.month, date.day);
-    return day.subtract(Duration(days: day.weekday - DateTime.monday));
+    return shift(date, DateTime.monday - date.weekday);
   }
 
-  static DateTime mondayOnOrAfter(DateTime date) {
-    final day = DateTime(date.year, date.month, date.day);
-    final delta = (DateTime.monday - day.weekday) % 7;
-    return day.add(Duration(days: delta));
-  }
+  static DateTime mondayOnOrAfter(DateTime date) =>
+      shift(date, (DateTime.monday - date.weekday) % 7);
 
-  static DateTime startOfWeek(DateTime semesterStart, int week) {
-    return mondayOf(semesterStart).add(Duration(days: (week - 1) * 7));
-  }
+  static DateTime startOfWeek(DateTime semesterStart, int week) =>
+      shift(mondayOf(semesterStart), (week - 1) * 7);
 
   static int weekForDate(DateTime date, DateTime semesterStart) {
-    final start = mondayOf(semesterStart);
-    final day = DateTime(date.year, date.month, date.day);
-    final diff = day.difference(start).inDays;
-    if (diff < 0) return 1;
-    return diff ~/ 7 + 1;
+    // Compare civil Mondays in UTC so daylight saving cannot shorten a week.
+    DateTime civilMonday(DateTime d) =>
+        DateTime.utc(d.year, d.month, d.day - d.weekday + 1);
+    final days = civilMonday(date).difference(civilMonday(semesterStart)).inDays;
+    return days ~/ 7 + 1;
   }
 }
